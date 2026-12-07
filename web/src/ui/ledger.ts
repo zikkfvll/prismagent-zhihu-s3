@@ -181,8 +181,6 @@ export function Thinking({React,H,matterId,messageId,finished,pending}: Runtime 
   const [,render] = React.useState(0)
   const [open,setOpen] = React.useState(false)
   const [now,setNow] = React.useState(()=>Date.now())
-  const [sawPending,setSawPending] = React.useState(!!pending)
-  if (pending && !sawPending) setSawPending(true)
   const entry = thinkingStore.get(matterId,messageId)
   const done = !pending && (!!finished || entry?.ms !== undefined)
   const id = 'prism-thinking-'+messageId
@@ -202,7 +200,7 @@ export function Thinking({React,H,matterId,messageId,finished,pending}: Runtime 
     const body = open ? document.getElementById(id) : null
     if (body && body.dataset.stick!=='off') body.scrollTop = body.scrollHeight
   },[open,shown.length])
-  if (!entry && !sawPending) return null
+  if (!pending && !entry?.text.trim()) return null
   const canExpand = !!entry?.text.trim()
   const expanded = canExpand && open
   const seconds = entry && elapsedSeconds(entry,now,done)
