@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { createRemoteClient, SseParser } from '../../src/api/remote.ts'
 import { frame, streamOf, vectors } from './sse-vectors.mjs'
@@ -183,13 +184,19 @@ test('04 §4.10 command table and §4.8 explanation envelope', async () => {
       assert.deepEqual(body.command, { type })
     }
   }
-  await client.explainChanges('v/1', 'v2', true, null)
-  assert.deepEqual(calls.at(-1)[1].command, {type: 'explainChanges', target: 'v2', authorized: true, matterId: null})
-  await client.explainChanges('v/1', 'current', true, 'm')
+  const signature = 'diff-signature'
+  const digest = createHash('sha256').update(signature).digest('hex')
+  await client.changeExplanation('v/1', 'v2', null, signature, { type: 'explainChanges', authorized: true })
+  assert.deepEqual(calls.at(-1)[1].command, {
+    type: 'explainChanges', target: 'v2', authorized: true, matterId: null, signature: digest,
+  })
+  await client.changeExplanation('v/1', 'current', 'm', signature, { type: 'readChangeConfirmations' })
   const [path, { requestId, ...body }] = calls.at(-1)
   assert.ok(requestId)
   assert.equal(path, '/api/versions/v%2F1/explanations')
-  assert.deepEqual(body, { command: { type: 'explainChanges', target: 'matter', authorized: true, matterId: 'm' } })
+  assert.deepEqual(body, {
+    command: { type: 'readChangeConfirmations', target: 'matter', matterId: 'm', signature: digest },
+  })
 })
 
 test('execute preserves the observed object revision on the first write and on transport retry', async () => {

@@ -28,19 +28,19 @@ test.each([4, 5])('旧库从版本 %d 升级：新增可空 headline_text，原�
     sql.exec(`INSERT INTO evidence_relation(relation_id,matter_id,evidence_id,claim_node_id,relation,supports_text,review_status,created_at)
       VALUES('r','m','e','c','supports','旧的支持说明','valid',?)`, now)
     const transaction = <T>(work: () => T): T => ctx.storage.transactionSync(work)
-    expect(ensureSchema(sql, now, transaction)).toBe(9)
+    expect(ensureSchema(sql, now, transaction)).toBe(10)
     expect(columns(sql)).toContain('headline_text')
     expect(sql.exec('SELECT relation,supports_text,headline_text FROM evidence_relation').one())
       .toEqual({ relation: 'supports', supports_text: '旧的支持说明', headline_text: null })
     expect(sql.exec('SELECT version,name FROM schema_migration WHERE version=6').one())
       .toEqual({ version: 6, name: '0006_evidence_headline' })
-    expect(ensureSchema(sql, now, transaction)).toBe(9)
+    expect(ensureSchema(sql, now, transaction)).toBe(10)
   })
 })
 
 test('空库初始化直接得到 headline_text', async () => {
   await runInDurableObject(matters.getByName('headline-fresh-' + uuidv7()), (_, ctx) => {
-    expect(ensureSchema(ctx.storage.sql, Date.now(), work => ctx.storage.transactionSync(work))).toBe(9)
+    expect(ensureSchema(ctx.storage.sql, Date.now(), work => ctx.storage.transactionSync(work))).toBe(10)
     expect(columns(ctx.storage.sql)).toContain('headline_text')
   })
 })

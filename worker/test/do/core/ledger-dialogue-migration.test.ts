@@ -51,7 +51,7 @@ it('0008 升级到 0009 后，七槽位、原话出处、未关联理由和实�
       routes: routes.map(route => route.label).join(' / ') }
     const notes = Object.fromEntries(rows.filter(row => row.note_status).map(row =>
       [row.slot, { status: row.note_status, source: row.source_message_id }]))
-    expect(ensureSchema(sql, 10, work => storage.transactionSync(work))).toBe(9)
+    expect(ensureSchema(sql, 10, work => storage.transactionSync(work))).toBe(10)
     expect(projectKnown(sql, 'm')).toEqual(known)
     expect(projectKnownNotes(sql, 'm')).toEqual(notes)
     expect(projectMatter(sql, 'm', 6)).toMatchObject({
@@ -72,7 +72,7 @@ it('0008 升级到 0009 后，七槽位、原话出处、未关联理由和实�
 
 it('0009 能初始化空库', async () => {
   await runInDurableObject(matters.getByName('l3-empty'), (_, { storage }) => {
-    expect(ensureSchema(storage.sql, 1, work => storage.transactionSync(work))).toBe(9)
+    expect(ensureSchema(storage.sql, 1, work => storage.transactionSync(work))).toBe(10)
     expect(storage.sql.exec('SELECT * FROM checklist_item').toArray()).toEqual([])
     expect(storage.sql.exec('PRAGMA foreign_key_check').toArray()).toEqual([])
   })
@@ -91,7 +91,7 @@ it('0009 写版本时被中断会原子回滚，重新升级后保留旧笔记',
     expect(() => ensureSchema(interrupted, 2, tx)).toThrow('0009 interrupted')
     expect(sql.exec('SELECT MAX(version) AS version FROM schema_migration').one().version).toBe(8)
     expect(sql.exec('SELECT * FROM checklist_item ORDER BY slot').toArray()).toEqual(before)
-    expect(ensureSchema(sql, 3, tx)).toBe(9)
+    expect(ensureSchema(sql, 3, tx)).toBe(10)
     expect(projectKnown(sql, 'm').reason).toBe('我能联系上受访者')
     expect(sql.exec('PRAGMA foreign_key_check').toArray()).toEqual([])
   })

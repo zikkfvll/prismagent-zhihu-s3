@@ -1,6 +1,8 @@
 import type { ComponentType, ReactNode, Ref } from 'react'
-import type { Note, OfflineReason, PlanReview } from '../domain/types'
+import type { Note, OfflineReason, PlanReview, RuleMatter } from '../domain/types'
+import type { Command } from '../api/client'
 import { useV2Session } from '../ui/context'
+import { LabResultExplanation } from '../ui/explanations'
 import '../ui/labActions.css'
 import '../ui/labSummary.css'
 
@@ -25,6 +27,8 @@ type LabReadingProps = ReadingContext & {
   assistant: () => void
   judge: () => void
   notice?: string
+  matter: Pick<RuleMatter, 'id' | 'seq' | 'messages' | 'clues' | 'conditions' | 'facts'>
+  run: (command: Command, expectedRevision?: number) => Promise<unknown>
 }
 
 function labReadingReason(plan: PlanReview, changedVariable: string | null | undefined, sources: OfflineReason[]) {
@@ -68,7 +72,7 @@ export function UnassociatedReasons({ reasons }: { reasons: (Note & Pick<Offline
 
 export function LabReading({
   topic, plans, active, graphic, icon: Icon, compareRef, select, adjust, suggestionCount,
-  compare, inspect, explore, assistant, judge, notice, changedVariable, reasons,
+  compare, inspect, explore, assistant, judge, notice, changedVariable, reasons, matter, run,
 }: LabReadingProps) {
   const letter = (index: number) => String.fromCharCode(65 + index)
   const current = letter(plans.indexOf(active))
@@ -109,7 +113,10 @@ export function LabReading({
             <strong><span className="sr-only">路线 {current}，</span>{active.feasibility}</strong>
             <p>{notice || labReadingReason(active, changedVariable, reasons)}</p>
           </div>
-          <button type="button" className="lab-text-action" aria-haspopup="dialog" onClick={inspect}>查看依据 <span aria-hidden="true">↗</span></button>
+          <div className="lab-result-actions">
+            <button type="button" className="lab-text-action" aria-haspopup="dialog" onClick={inspect}>查看依据 <span aria-hidden="true">↗</span></button>
+            <LabResultExplanation matter={matter} plan={active} run={run} />
+          </div>
         </div>
       </section>
     </div>

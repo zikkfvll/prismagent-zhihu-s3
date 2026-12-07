@@ -51,10 +51,11 @@ export function referenceConditionIds(kv: Kv, ref: string): Map<string, string> 
 export function removeLabReferenceCopies(sql: SqlExecutor, kv: Kv, matterId: string, ref: string, now: number) {
   kv.delete(referenceMapKey(ref))
   kv.delete('reference-conditions:' + ref)
-  for (const row of sql.exec("SELECT message_id FROM message WHERE matter_id=? AND kind='explain'", matterId).toArray()) {
+  for (const row of sql.exec("SELECT message_id,lab_ask_json FROM message WHERE matter_id=? AND kind='explain'", matterId).toArray()) {
     const key = 'lab:ask-refs:' + row.message_id
-    if (!kv.get<string[]>(key)?.includes(ref)) continue
-    sql.exec("UPDATE message SET text='本次解释使用的历史引用已撤销。',action=NULL,is_done=1,updated_at=? WHERE message_id=?", now,row.message_id)
+    const routedRefs: string[] = row.lab_ask_json ? JSON.parse(String(row.lab_ask_json)).references : []
+    if (!kv.get<string[]>(key)?.includes(ref) && !routedRefs.includes(ref)) continue
+    sql.exec("UPDATE message SET text='本次解释使用的历史引用已撤销。',action=NULL,lab_ask_json=NULL,explanation_json=NULL,is_done=1,updated_at=? WHERE message_id=?", now,row.message_id)
     kv.delete(key)
   }
 }

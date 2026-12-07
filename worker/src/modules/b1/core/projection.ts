@@ -140,6 +140,11 @@ function failedTurn(sql: SqlExecutor, matterId: string) {
     ORDER BY m.rowid DESC LIMIT 1`, matterId)?.message_id
 }
 
+function labAskProjection(value: unknown) {
+  const { routeId, signature } = JSON.parse(String(value))
+  return { routeId, signature }
+}
+
 function messages(sql: SqlExecutor, matterId: string): unknown[] {
   const failed = failedTurn(sql, matterId)
   return rows(sql, `SELECT * FROM message WHERE matter_id = ? AND NOT (kind = 'note' AND text = '' AND is_done = 1) ORDER BY created_at, message_id`, matterId).map((item) => ({
@@ -151,6 +156,8 @@ function messages(sql: SqlExecutor, matterId: string): unknown[] {
     ...(item.via ? { via: text(item.via) } : {}),
     place: text(item.place) || 'chat',
     ...(item.assist_mode ? { assistMode: text(item.assist_mode) } : {}),
+    ...(item.lab_ask_json ? { labAsk: labAskProjection(item.lab_ask_json) } : {}),
+    ...(item.explanation_json ? { explanation: JSON.parse(text(item.explanation_json)) } : {}),
     ...(item.action ? { action: text(item.action) } : {}),
     ...(item.slot ? { slot: text(item.slot) } : {}),
     ...(item.why ? { why: text(item.why) } : {}),

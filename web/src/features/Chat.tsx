@@ -10,6 +10,7 @@ import { I } from '../ui/art'
 import { Bar } from '../ui/Bar'
 import { Dialog } from '../ui/Dialog'
 import { AiMsg, UserMsg } from '../ui/Messages'
+import { ExplanationDetails } from '../ui/explanations'
 import { useMedia, PHONE } from '../ui/useMedia'
 import { useSpeech } from '../ui/useSpeech'
 import { ChatTrail } from './Trail'
@@ -129,6 +130,7 @@ export function Chat() {
         live={x === prompt || (x === last && !x.done)}
         note={x.kind === 'note' || !!x.via}
       >
+        <ExplanationDetails matter={m} message={x} />
         {x.kind === 'intro' && !!m.profiles.length && (
           <div className="profile-note">
             <p>这些来自你的个人资料，已经算进了解清单。不适用的可以去掉：</p>

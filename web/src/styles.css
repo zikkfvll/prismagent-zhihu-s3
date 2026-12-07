@@ -1311,6 +1311,84 @@ blockquote {
   font-weight: 500;
 }
 
+/* ---------- 实验解释与变化解释 ---------- */
+.lab-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+}
+.lab-explanation-control {
+  display: grid;
+  gap: 8px;
+}
+.lab-explanation-control p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.lab-explanation-answer {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+}
+.lab-explanation-answer > p {
+  color: var(--text, inherit);
+}
+.experiment-explanation {
+  display: grid;
+  gap: 8px;
+}
+.experiment-explanation dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+.experiment-explanation dt {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.experiment-explanation dd {
+  margin: 0;
+}
+.experiment-explanation summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.experiment-explanation ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+.experiment-explanation blockquote {
+  margin: 4px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--primary-line);
+  color: var(--muted);
+}
+.change-explanation {
+  display: grid;
+  gap: 10px;
+}
+.change-suggestion-basis {
+  margin: 2px 0;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+.change-suggestion-basis strong {
+  font-weight: 500;
+}
+
 /* ---------- 形成我的判断（面板） ---------- */
 .dialog input,
 .dialog select,

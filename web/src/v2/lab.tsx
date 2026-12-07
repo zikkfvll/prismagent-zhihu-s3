@@ -664,6 +664,7 @@ export function V2LabPage() {
       graphic={<Road plans={plans} active={active.route.id} point={selectedPoint?.id} changed={changed} onSelect={choose}/>}
       select={choose} adjust={()=>setPanel("conditions")} suggestionCount={matter.conditionSuggestions?.length ?? 0}
       compare={()=>setPanel("compare")} inspect={()=>setPanel("detail")}
+      matter={matter} run={run}
       explore={returnForClue} assistant={assistant} judge={openJudge}
       notice={lacksLink?"已记录「"+last.label+"」，暂缺它与当前道路的关联依据。":undefined}/>
     {panel==="conditions" && <LabDialog title="调整条件" close={()=>setPanel(null)} mode="drawer">

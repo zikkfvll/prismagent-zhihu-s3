@@ -362,6 +362,20 @@ export function V2LabPlans(matter: any,scenario: any,variables: any,values: any)
   });
 }
 
+export function labExplanationKey(plan: PlanReview) {
+  return JSON.stringify([plan.route.text, plan.feasibility, plan.signature])
+}
+
+export function labExplanationFallback(plan?: PlanReview) {
+  return {
+    basis: plan?.conditions.length ? plan.conditions.join('；') : '当前实验条件和关联理由。',
+    cannotJudge: plan?.uncertain[0]?.text || '这些条件能否在实际执行中成立。',
+    howToVerify: plan?.verification[0] || '向相关人员确认仍未核实的条件。',
+    citedIds: [],
+    fallback: true as const,
+  }
+}
+
 export function V2LabScenarioName(existing: any) {
   let index=existing.length+1;
   while (existing.some((item: any)=>item.name==="情景 "+index)) index++;

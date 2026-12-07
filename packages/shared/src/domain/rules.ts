@@ -331,6 +331,16 @@ export function changes(a: Judgment, b: Judgment) {
     })
   })
 }
+export type JudgmentDiff = ReturnType<typeof changes>[number]
+
+/**
+ * 用户确认的变化类型绑定到这一组差异的实际内容：差异增删或文字变化即失效。
+ * 只按差异本身计算，浏览器与服务端才能算出同一个值——引用授权编号只有服务端知道。
+ */
+export function comparisonSignature(diffs: JudgmentDiff[]) {
+  return JSON.stringify(diffs.map(({ id, left, right }) => [id, left ?? null, right ?? null]).sort())
+}
+
 export function sessionNotes(m: Matter) {
   // This is the only history-backed input available to the scripted explanation.
   return {

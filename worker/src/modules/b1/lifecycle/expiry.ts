@@ -73,6 +73,7 @@ export function retireExpiredDraft(sql: SqlExecutor, userId: string, matterId: s
 }
 
 export function revokeDraftComparisons(sql: SqlExecutor, userId: string, matterId: string, now: number) {
+  sql.exec("DELETE FROM comparison_confirmation WHERE user_id=? AND target_kind='matter' AND target_id=?", userId, matterId)
   sql.exec(`UPDATE authorization_record SET status='revoked',revoked_at=? WHERE user_id=?
     AND purpose='judgment_comparison' AND target_kind='matter' AND target_id=? AND status='authorized'`,
     now, userId, matterId)

@@ -41,7 +41,7 @@ test('0007 升级 0006，保留关系与理由外键，只补可证明的版本'
   await runInDurableObject(matters.getByName('claim-revision-upgrade'), (_, ctx) => {
     const sql = ctx.storage.sql, tx = <T>(work: () => T) => ctx.storage.transactionSync(work)
     legacy(sql)
-    expect(ensureSchema(sql, 2, tx)).toBe(9)
+    expect(ensureSchema(sql, 2, tx)).toBe(10)
     expect(sql.exec('SELECT relation_id,claim_revision FROM evidence_relation ORDER BY relation_id').toArray()).toEqual([
       { relation_id: 'r1', claim_revision: 1 }, { relation_id: 'r2', claim_revision: null },
     ])
@@ -49,13 +49,13 @@ test('0007 升级 0006，保留关系与理由外键，只补可证明的版本'
     expect(sql.exec('SELECT reason_id FROM reason_condition').one().reason_id).toBe('reason')
     expect(sql.exec('SELECT from_reason_id FROM pending_change').one().from_reason_id).toBe('reason')
     expect(sql.exec('PRAGMA foreign_key_check').toArray()).toEqual([])
-    expect(ensureSchema(sql, 3, tx)).toBe(9)
+    expect(ensureSchema(sql, 3, tx)).toBe(10)
   })
 })
 
 test('0007 空库初始化', async () => {
   await runInDurableObject(matters.getByName('claim-revision-empty'), (_, ctx) => {
-    expect(ensureSchema(ctx.storage.sql, 1, work => ctx.storage.transactionSync(work))).toBe(9)
+    expect(ensureSchema(ctx.storage.sql, 1, work => ctx.storage.transactionSync(work))).toBe(10)
     expect(columns(ctx.storage.sql)).toContain('claim_revision')
   })
 })
@@ -72,6 +72,6 @@ test('0007 写版本前失败时回滚，重试可正常升级', async () => {
     expect(version(sql)).toBe(6)
     expect(columns(sql)).not.toContain('claim_revision')
     expect(sql.exec('SELECT from_reason_id FROM pending_change').one().from_reason_id).toBe('reason')
-    expect(ensureSchema(sql, 3, tx)).toBe(9)
+    expect(ensureSchema(sql, 3, tx)).toBe(10)
   })
 })

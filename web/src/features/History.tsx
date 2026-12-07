@@ -4,6 +4,7 @@ import { changes, draftJudgment, slots } from '../domain/rules'
 import { useSession } from '../ui/context'
 import { I } from '../ui/art'
 import { Dialog } from '../ui/Dialog'
+import { ChangeComparison } from '../ui/explanations'
 import { PinCard } from './Lab'
 import { V2LabArchives, V2LabPinView } from '../v2/lab'
 import { V2ProfileLegacyShortcut, V2ProfileScrollTarget, V2SavedProfileContext } from '../v2/center'
@@ -66,11 +67,8 @@ function Compare({
   target: string
   onTargetChange: (id: string) => void
 }) {
-  const { view, m, api, notify } = useSession(),
+  const { view, m, api } = useSession(),
     others = view.state.versions.filter((n) => n.id !== v.id)
-  const [consent, setConsent] = useState(false)
-  const [suggest, setSuggest] = useState<Record<string, string>>({}),
-    [confirmed, confirm] = useState<string[]>([])
   const b: Judgment | undefined =
     target === 'current' && m
       ? draftJudgment(m, view.scenarios[m.scenario])
@@ -85,9 +83,6 @@ function Compare({
           value={target}
           onChange={(e) => {
             onTargetChange(e.target.value)
-            setSuggest({})
-            confirm([])
-            setConsent(false)
           }}
         >
           {m && <option value="current">当前事项</option>}
@@ -110,60 +105,9 @@ function Compare({
           </p>
         </div>
       )}
-      {delta.map((d) => (
-        <div key={d.id} className="diff">
-          <b>
-            {d.kind} · {d.name}
-          </b>
-          {d.left && <p>原先 · {d.left}</p>}
-          {d.right && <p>现在 · {d.right}</p>}
-          {suggest[d.id] && (
-            <div className="actions">
-              <select
-                aria-label="变化类型"
-                value={suggest[d.id]}
-                disabled={confirmed.includes(d.id)}
-                onChange={(e) => setSuggest({ ...suggest, [d.id]: e.target.value })}
-              >
-                {['事实变了', '条件变了', '偏好变了', '原先理解有误'].map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-              <button
-                disabled={confirmed.includes(d.id)}
-                onClick={() => confirm([...confirmed, d.id])}
-              >
-                {confirmed.includes(d.id) ? '已确认' : '确认此类型'}
-              </button>
-            </div>
-          )}
-        </div>
-      ))}
+      <ChangeComparison api={api} sourceId={v.id} target={target} matterId={m?.id ?? null} diffs={delta} />
       {b && !delta.length && <p>两者的理由和条件一致。</p>}
       {!b && <p>还需要另一个版本或当前事项。</p>}
-      {delta.length > 0 && <button onClick={() => setConsent(true)}>请 AI 解释变化</button>}
-      {consent && (
-        <Dialog title="授权解释本次对照" close={() => setConsent(false)}>
-          <p>
-            允许本次解释使用「{v.topic} · V{v.number}
-            」与所选对照内容的差异？授权仅用于这一次解释。
-          </p>
-          <button
-            className="primary"
-            onClick={async () => {
-              try {
-                const notes = await api.explainChanges(v.id, target, true, m?.id ?? null)
-                setSuggest(Object.fromEntries(notes.map((n) => [n.id, n.text])))
-                setConsent(false)
-              } catch (e) {
-                notify(String(e))
-              }
-            }}
-          >
-            授权这一次
-          </button>
-        </Dialog>
-      )}
     </section>
   )
 }

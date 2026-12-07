@@ -38,7 +38,7 @@ test('0008 沿用旧路线和条件编号，迁移理由外键与游标', async 
     seedV7(sql)
     const oldNodes = sql.exec("SELECT node_id AS nodeId,text FROM strata_node WHERE matter_id='m' AND kind='route' ORDER BY node_id").toArray()
     const oldRoutes = sql.exec("SELECT route_id AS routeId,text FROM lab_route WHERE matter_id='m' ORDER BY route_id").toArray()
-    expect(ensureSchema(sql, 2, work => storage.transactionSync(work))).toBe(9)
+    expect(ensureSchema(sql, 2, work => storage.transactionSync(work))).toBe(10)
     expect(sql.exec('SELECT DISTINCT text FROM strata_node WHERE route_id IS NOT NULL').toArray()).toEqual([{text:'路线'}])
     const clues = projectClues(sql, 'm')
     const exported = exportMatter(sql, 'm')
@@ -68,7 +68,7 @@ test('0008 沿用旧路线和条件编号，迁移理由外键与游标', async 
 
 test('0008 可初始化空库，旧库升级失败会整体回滚', async () => {
   await runInDurableObject(matters.getByName('ledger-empty'), (_, { storage }) => {
-    expect(ensureSchema(storage.sql, 1, work => storage.transactionSync(work))).toBe(9)
+    expect(ensureSchema(storage.sql, 1, work => storage.transactionSync(work))).toBe(10)
     expect(storage.sql.exec('SELECT * FROM matter_route').toArray()).toEqual([])
   })
   await runInDurableObject(matters.getByName('ledger-rollback'), (_, { storage }) => {
@@ -81,7 +81,7 @@ test('0008 可初始化空库，旧库升级失败会整体回滚', async () => 
     expect(() => ensureSchema(interrupted, 2, tx)).toThrow('migration interrupted')
     expect(sql.exec('SELECT MAX(version) AS version FROM schema_migration').one().version).toBe(7)
     expect(sql.exec('SELECT text FROM lab_route').one().text).toBe('养狗')
-    expect(ensureSchema(sql, 3, tx)).toBe(9)
+    expect(ensureSchema(sql, 3, tx)).toBe(10)
     expect(sql.exec('PRAGMA foreign_key_check').toArray()).toEqual([])
   })
 })

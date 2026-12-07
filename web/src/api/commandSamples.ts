@@ -92,6 +92,7 @@ export const commandSamples = [
   { type: 'board' },
   { type: 'carryToExplore' },
   { type: 'assist', mode: 'add', text: '导师下周出差', place: 'board', kind: '可能原因' },
+  { type: 'assist', mode: 'ask', text: '请解释这条路线的结果。', place: 'lab', routeId: 'a' },
   { type: 'reset' },
   { type: 'askSlot', slot: 'experience' },
   { type: 'clue', id: 'n3', op: 'edit', text: '能联系到同学，未必能覆盖目标人群' },

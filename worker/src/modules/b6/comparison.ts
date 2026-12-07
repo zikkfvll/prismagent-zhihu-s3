@@ -1,14 +1,17 @@
-import { bool, compile, lit, nullable, obj, str } from '@earendil-works/pi-schema'
+import { bool, compile, lit, nullable, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
 import type { A6 } from '@prism/shared'
 import {
   changes,
+  comparisonSignature,
   draftJudgment,
   scenarioGuides,
   UUID_V7_PATTERN,
   type Judgment,
   type Matter,
-  type Note,
+  type JudgmentDiff,
 } from '@prism/shared/domain'
+import { changeTypes, type ChangeType } from '@prism/shared/domain/types'
+import { sha256Hex } from '../../lib/json'
 import { assemblePrompt } from '../../ai/assemble'
 import { settleCommittedAttempt } from '../../ai/accounting'
 import type { ComparisonGrant, RunCode, RunResult, RunSpec } from '../../ai/attempt'
@@ -30,29 +33,23 @@ import { readGrants, grantsCurrent } from './judgment-snapshot'
 import { scopeNotes } from './references'
 
 const id = str({ minLength: 1 })
-const schema = compile(
-  obj({
-    requestId: str({ pattern: UUID_V7_PATTERN }),
-    command: obj({
-      type: lit('explainChanges'),
-      target: id,
-      authorized: bool(),
-      matterId: nullable(id),
-    }),
-  }),
-)
+const targetFields = { target: id, matterId: nullable(id) }
+const signature = str({ pattern: '^[0-9a-f]{64}$' })
+const schema = compile(obj({
+  requestId: str({ pattern: UUID_V7_PATTERN }),
+  command: union([
+    obj({ ...targetFields, type: lit('explainChanges'), authorized: bool(), signature: opt(signature) }),
+    obj({ ...targetFields, type: lit('readChangeConfirmations'), signature }),
+    obj({ ...targetFields, type: lit('confirmChange'), signature, diffId: id, classification: oneOf(changeTypes) }),
+  ]),
+}))
 const policy = CALL_POLICY.A6
 const scope = { reasons: true, conditions: true }
-const replay = () => ({ notes: [] as Note[], notice: '解释已生成过，重新授权可再看一次' })
+const replay = () => ({ suggestions: [], notice: '解释已生成过，重新授权可再看一次' })
 const missing = () => new ApiError(404, 'NOT_FOUND', '对照记录不存在。')
 const denied = () => new ApiError(422, 'RULE_VIOLATION', '需要对此记录单独授权。', { reason: 'not_authorized' })
+const stale = () => new ApiError(409, 'REVISION_CONFLICT', '对照内容已变化，请查看最新差异。')
 const getRun = (env: Env, id: string) => (env.PI_RUNS as DurableObjectNamespace<PiRunDO>).getByName(id)
-const labels = {
-  fact_changed: '事实变了',
-  condition_changed: '条件变了',
-  preference_changed: '偏好变了',
-  misunderstood: '原先理解有误',
-}
 
 function versionRow(sql: SqlExecutor, userId: string, id: string) {
   return sql
@@ -112,6 +109,46 @@ function savedJudgment(snapshot: Record<string, unknown>): Judgment {
   }
 }
 
+async function loadDraft(env: Env, sql: SqlExecutor, comparison: ComparisonGrant) {
+  if (comparison.targetKind !== 'matter') return null
+  await flushReferenceRevocations(env, sql, comparison.targetId)
+  const draft = await (env.MATTERS as DurableObjectNamespace<MatterDO>)
+    .getByName(comparison.targetId).comparisonTarget(comparison.userId)
+  if (!draft) throw missing()
+  if (!grantsCurrent(sql, comparison.userId, comparison.targetId, draft.grants)) throw denied()
+  return draft
+}
+
+function diffSignature(diffs: JudgmentDiff[]) {
+  return comparisonSignature(diffs)
+}
+
+async function changeConfirmations(
+  ctx: DurableObjectState, sql: SqlExecutor, comparison: ComparisonGrant, draft: DraftComparison | null,
+  diffs: JudgmentDiff[], command: { type: 'readChangeConfirmations' } |
+    { type: 'confirmChange'; diffId: string; classification: ChangeType },
+) {
+  const selected = command.type === 'confirmChange' ? diffs.find(diff => diff.id === command.diffId) : undefined
+  if (command.type === 'confirmChange' && !selected) throw stale()
+  const hashes = new Map(await Promise.all(diffs.map(async diff => [diff.id, await sha256Hex(diffSignature([diff]))] as const)))
+  const keys = [comparison.userId, comparison.versionId, comparison.targetKind, comparison.targetId]
+  return ctx.storage.transactionSync(() => {
+    assertVisible(sql, comparison)
+    if (draft && !grantsCurrent(sql, comparison.userId, comparison.targetId, draft.grants)) throw denied()
+    if (command.type === 'confirmChange' && selected) {
+      sql.exec(`INSERT INTO comparison_confirmation
+        (user_id,source_version_id,target_kind,target_id,diff_id,diff_digest,confirmed_type)
+        VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,source_version_id,target_kind,target_id,diff_id)
+        DO UPDATE SET diff_digest=excluded.diff_digest,confirmed_type=excluded.confirmed_type`,
+        ...keys, selected.id, hashes.get(selected.id), command.classification)
+    }
+    const rows = sql.exec(`SELECT diff_id,diff_digest,confirmed_type FROM comparison_confirmation
+      WHERE user_id=? AND source_version_id=? AND target_kind=? AND target_id=?`, ...keys).toArray()
+    return { confirmations: rows.flatMap(row => hashes.get(String(row.diff_id)) === row.diff_digest
+      ? [{ id: String(row.diff_id), type: row.confirmed_type as ChangeType }] : []) }
+  })
+}
+
 function priorReceipt(sql: SqlExecutor, userId: string, requestId: string, digest: string) {
   const prior = sql
     .exec(
@@ -129,13 +166,12 @@ function priorReceipt(sql: SqlExecutor, userId: string, requestId: string, diges
 type Evidence = { quote?: unknown; publishedAt?: unknown; retrievedAt?: unknown; nodeIds?: unknown }
 function buildSpec(
   left: Judgment,
-  right: Judgment,
+  diffs: JudgmentDiff[],
   evidence: Evidence[],
   savedAt: number,
   comparison: ComparisonGrant,
   deadlineAt: number,
 ): RunSpec {
-  const diffs = changes(left, right)
   // Only an association frozen with the original reason can establish that evidence concerned this difference.
   const changed = new Set(diffs.map((diff) => diff.id))
   const reasonIds = new Set(left.reasons.map((note) => note.id))
@@ -223,7 +259,7 @@ export async function explainChanges(
   const input = schema.validate(body)
   if (!input.ok) throw new ApiError(400, 'INVALID_ARGUMENT', '对照请求参数无效。')
   const { requestId, command } = input.value
-  if (!command.authorized) throw denied()
+  if (command.type === 'explainChanges' && !command.authorized) throw denied()
   if (command.target === sourceId) throw new ApiError(400, 'INVALID_ARGUMENT', '请选择另一个版本。')
   const current = command.target === 'matter'
   if (current && !command.matterId) throw missing()
@@ -234,22 +270,21 @@ export async function explainChanges(
     targetId: current ? command.matterId! : command.target,
     scope,
   }
-  const digest = await requestDigest(input.value, { user: userId, sourceId })
   assertVisible(sql, comparison)
-  if (priorReceipt(sql, userId, requestId, digest)) return replay()
-  let draft: DraftComparison | null = null
-  if (current) {
-    await flushReferenceRevocations(env, sql, comparison.targetId)
-    draft = await (env.MATTERS as DurableObjectNamespace<MatterDO>)
-      .getByName(comparison.targetId)
-      .comparisonTarget(userId)
-    if (!draft) throw missing()
-  }
+  const digest = await requestDigest(input.value, { user: userId, sourceId })
+  if (command.type === 'explainChanges' && priorReceipt(sql, userId, requestId, digest)) return replay()
+  const draft = await loadDraft(env, sql, comparison)
   assertVisible(sql, comparison)
   const source = versionRow(sql, userId, sourceId)!
+  const targetVersion = current ? null : versionRow(sql, userId, comparison.targetId)!
   const snapshot = JSON.parse(String(source.snapshot_json))
-  const right =
-    draft?.judgment ?? savedJudgment(JSON.parse(String(versionRow(sql, userId, comparison.targetId)!.snapshot_json)))
+  const left = savedJudgment(snapshot)
+  const right = draft?.judgment ?? savedJudgment(JSON.parse(String(targetVersion!.snapshot_json)))
+  const diffs = changes(left, right)
+  const expected = diffSignature(diffs)
+  if (command.signature && command.signature !== await sha256Hex(expected)) throw stale()
+  if (command.type !== 'explainChanges')
+    return changeConfirmations(ctx, sql, comparison, draft, diffs, command)
   const started = Date.now(),
     deadline = started + policy.timeoutMs
   const task = uuidv7(started),
@@ -257,14 +292,14 @@ export async function explainChanges(
   const epoch = await openRunEpoch(env, userId)
   if (epoch === null) throw recoveryUnavailable()
   const spec = buildSpec(
-    savedJudgment(snapshot),
-    right,
+    left,
+    diffs,
     Array.isArray(snapshot.evidence) ? snapshot.evidence : [],
     Number(source.saved_at),
     comparison,
     deadline,
   )
-  spec.modelMatterId = comparison.targetKind==='matter' ? comparison.targetId : String(versionRow(sql,userId,comparison.targetId)!.matter_id)
+  spec.modelMatterId = comparison.targetKind==='matter' ? comparison.targetId : String(targetVersion!.matter_id)
   spec.recoveryOwner = { userId, epoch }
   spec.format = deepSeekRunFormat(spec.kind, env.DEEPSEEK_JSON_KINDS)
   let { inputDigest } = await assemblePrompt(spec)
@@ -315,7 +350,7 @@ export async function explainChanges(
     return true
   })
   if (!fresh) return replay()
-  if (!spec.ids?.diffs?.length) return { notes: [] }
+  if (!spec.ids?.diffs?.length) return { suggestions: [] }
   for (let attempt = 1; attempt <= policy.maxAttempts; attempt++) {
     const now = Date.now(),
       runId = spec.runId
@@ -431,10 +466,17 @@ export async function explainChanges(
     )
       throw denied()
     if (code || result.status !== 'done') throw publicError(code ?? 'UPSTREAM_ERROR')
+    if (draft) {
+      const latest = await loadDraft(env, sql, comparison)
+      assertVisible(sql, comparison)
+      if (!grantsCurrent(sql, userId, comparison.targetId, draft.grants)) throw denied()
+      if (!latest || diffSignature(changes(left, latest.judgment)) !== expected) throw stale()
+    }
     return {
-      notes: (result.output as A6).items.map((item) => ({
+      suggestions: (result.output as A6).items.map((item) => ({
         id: item.diff_id,
-        text: labels[item.suggested_type] + ' · ' + item.basis,
+        type: item.suggested_type,
+        basis: item.basis,
       })),
     }
   }

@@ -24,7 +24,7 @@
 | G5 | 写入结果明确：同一次写入的所有重试用同一个 requestId，收到 409 后将冲突交给页面。页面读回最新状态并确认新修订号后，才以新 requestId 提交。结果只能是三种之一：成功（2xx 且 `ok:true`）；确定失败（400、409、422，前提是服务端先查幂等记录再做规则校验，待 T04a 确认）；带原 requestId 的“结果不明”。401、404、429、5xx、超时都不算确定失败 |
 | G6 | 不空转：每次网络等待都有时限；两次请求之间必经过一次退避或一个外部事件；命令重试不超过 `commandRetries` 次，401 续期不超过 `maxAuthRenewals` 次，订阅退避间隔封顶 10 秒；以协议错误结束的连接不清零退避；空闲关闭后，到页面可见或下一次操作之前不发请求 |
 | G7 | 停止必告知：因不可重试错误、`gone`/404、续期用尽、连续 5 次协议错误而停止时，带原因通知页面；watch 的 `gone` 恰好交付一次；是否重建由 T11 决定 |
-| G8 | 请求符合 04：命令按 §4.10 走访客级或事项级通道；`reset`、`profileImport`、`profileAppearance` 在本地拒绝、零请求，旧命令返回 400；请求使用同源凭据，透传调用方的 `expectedRevision`；事项订阅有已应用游标时，`since` 与 `Last-Event-ID` 同值，无游标取快照时两者都省略；`explainChanges` 按 §4.8 的信封发送，并把 `"current"` 映射为 `"matter"` |
+| G8 | 请求符合 04：命令按 §4.10 走访客级或事项级通道；`reset`、`profileImport`、`profileAppearance` 在本地拒绝、零请求，旧命令返回 400；请求使用同源凭据，透传调用方的 `expectedRevision`；事项订阅有已应用游标时，`since` 与 `Last-Event-ID` 同值，无游标取快照时两者都省略；`changeExplanation` 按 §4.8 的信封发送（签名先做 sha256），并把 `"current"` 映射为 `"matter"` |
 | G9 | 离线不回归：`test:commands`、`test:acceptance` 原样通过 |
 
 ## 服务端违反协议时：只有一条规则

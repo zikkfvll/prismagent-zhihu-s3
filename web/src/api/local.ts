@@ -1,5 +1,7 @@
 import { demoUnderstanding, topicQuestion } from '@prism/shared/domain/scenarios'
-import { fallbackQuestion } from '@prism/shared/domain/rules'
+import { comparisonSignature, fallbackQuestion } from '@prism/shared/domain/rules'
+import { labExplanationFallback, labExplanationKey, V2LabPlans, V2LabValues, V2LabVariables } from '@prism/shared/domain/lab'
+import type { ChangeConfirmation, ChangeType } from '@prism/shared/domain/types'
 import { admitDemoMatter } from './modelSettings'
 import { ApiError } from './remote'
 import { uid } from '../domain/id'
@@ -709,12 +711,22 @@ export function apply(s: Workspace, cmd: Command, id: string | null, expectedRev
           place: cmd.place,
           ...extra,
         })
-      log('user', said)
+      const routeId = 'routeId' in cmd ? cmd.routeId : undefined
+      const variables = routeId && V2LabVariables(m, script)
+      const plan = variables && m.labReady
+        ? V2LabPlans(m, script, variables, V2LabValues(m, variables)).find(plan => plan.route.id === routeId)
+        : undefined
+      if (routeId && !plan) throw Error('路线结果已变化，请查看最新的实验结果。')
+      log('user', said, { assistMode: cmd.mode })
       if (cmd.mode === 'ask' || /上次.*判断|用.*历史判断/.test(said)) {
-        const answer = explainText(m, said)
+        const answer = plan ? { text: '程序结果：' + plan.feasibility + '。', history: false } : explainText(m, said)
         const id = uid()
+        const explanation = labExplanationFallback(plan)
+        delete (explanation as Partial<typeof explanation>).fallback
         pendingText(id, answer.text)
-        log('ai', '', { id, kind: 'explain', done: false, action: answer.history ? 'history' : undefined })
+        log('ai', '', { id, kind: 'explain', done: false, assistMode: 'ask', explanation,
+          labAsk: plan ? { routeId: plan.route.id, signature: labExplanationKey(plan) } : undefined,
+          action: answer.history ? 'history' : undefined })
         return
       }
       const reply =
@@ -722,7 +734,7 @@ export function apply(s: Workspace, cmd: Command, id: string | null, expectedRev
           ? apply(s, { type: 'factText', text: said }, id, undefined, highs)
           : cmd.place === 'lab'
             ? apply(s, { type: 'addCondition', text: said }, id)
-            : apply(s, { type: 'addClue', text: said, kind: cmd.kind ?? '可能原因' }, id)
+            : apply(s, { type: 'addClue', text: said, kind: 'kind' in cmd ? cmd.kind ?? '可能原因' : '可能原因' }, id)
       log('ai', reply || '已记录。')
       return reply || undefined
     }
@@ -1300,19 +1312,50 @@ export const localClient: PrismClient = {
       }
     }
   },
-  async explainChanges(version, target, authorized, id) {
-    if (!authorized) throw Error('需要对此记录单独授权。')
-    const s = await load(),
-      a = s.versions.find((v) => v.id === version),
-      m = s.matters.find((m) => m.id === id)
-    const b =
-      target === 'current' && m
-        ? draftJudgment(m, scripts[m.scenario])
-        : s.versions.find((v) => v.id === target)
-    if (!a || !b) throw Error('对照记录不存在。')
-    return changes(a, b).map((c) => ({
-      id: c.id,
-      text: c.name === '条件' ? '条件变了' : '原先理解有误',
-    }))
+  async changeExplanation(source, target, id, signature, action) {
+    const current = target === 'current'
+    const pairTarget = current ? id : target
+    if (!pairTarget || source === target) throw Error('对照记录不存在。')
+    function readPair(s: Workspace) {
+      const a = s.versions.find(v => v.id === source)
+      const m = current ? s.matters.find(m => m.id === id) : undefined
+      const b = m ? draftJudgment(m, scripts[m.scenario]) : s.versions.find(v => v.id === target)
+      if (!a || !b) throw Error('对照记录不存在。')
+      const diffs = changes(a, b)
+      if (comparisonSignature(diffs) !== signature) throw Error('对照内容已变化，请查看最新差异。')
+      return { diffs }
+    }
+    if (action.type === 'explainChanges') {
+      if (!action.authorized) throw Error('需要对此记录单独授权。')
+      const { diffs } = readPair(await load())
+      return { suggestions: diffs.flatMap(diff => {
+        if (diff.name !== '条件') return []
+        const type: ChangeType = 'condition_changed'
+        return [{ id: diff.id, type, basis: '这项记录的成立条件在两次对照间发生了变化。' }]
+      }), notice: '离线演示可以按差异标出条件变化。可逐条确认其余变化类型。' }
+    }
+    const samePair = (row: NonNullable<Workspace['changeConfirmations']>[number]) =>
+      row.source === source && row.current === current && row.target === pairTarget
+    let confirmations: ChangeConfirmation[] = []
+    function readConfirmations(s: Workspace) {
+      const { diffs } = readPair(s)
+      confirmations = (s.changeConfirmations ?? []).filter(row => samePair(row) && diffs.some(diff =>
+        diff.id === row.id && comparisonSignature([diff]) === row.signature))
+        .map(({ id, type }) => ({ id, type }))
+    }
+    if (action.type === 'confirmChange') {
+      await transact(s => {
+        const { diffs } = readPair(s)
+        const diff = diffs.find(item => item.id === action.diffId)
+        if (!diff) throw Error('对照内容已变化，请查看最新差异。')
+        s.changeConfirmations = [
+          ...(s.changeConfirmations ?? []).filter(row => !(samePair(row) && row.id === diff.id)),
+          { source, target: pairTarget, current, id: diff.id, type: action.classification, signature: comparisonSignature([diff]) },
+        ]
+        readConfirmations(s)
+      })
+    } else readConfirmations(await load())
+    return { confirmations }
   },
+
 }

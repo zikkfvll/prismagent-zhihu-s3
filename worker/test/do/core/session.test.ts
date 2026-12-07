@@ -165,7 +165,7 @@ test('T04a session, workspace, start, watch, idempotency and revision conflicts'
     expect(row.seq_high).toBeGreaterThanOrEqual(2)
     expect(state.storage.sql.exec('SELECT version, name FROM schema_migration').toArray()).toEqual(MIGRATIONS.map(({version,name})=>({version,name})))
     expect(state.storage.sql.exec('PRAGMA foreign_keys').one().foreign_keys).toBe(1)
-    expect(ensureSchema(state.storage.sql)).toBe(9)
+    expect(ensureSchema(state.storage.sql)).toBe(10)
     expect(state.storage.sql.exec('SELECT COUNT(*) AS count FROM schema_migration').one().count).toBe(MIGRATIONS.length)
     expect(() => state.storage.sql.exec(`INSERT INTO message (message_id, matter_id, role, kind, text, is_done, place, created_at, updated_at)
       VALUES ('bad', 'missing-matter', 'user', 'answer', 'x', 1, 'chat', 0, 0)`)).toThrow()
@@ -224,15 +224,15 @@ test('T04a 旧库按版本补迁移，执行与版本行同事务，重复调用
   const id = namespace.idFromName(`upgrade-${crypto.randomUUID()}`)
   await runInDurableObject(namespace.get(id), (_instance, state) => {
     const transaction = <T>(work: () => T): T => state.storage.transactionSync(work)
-    expect(ensureSchema(state.storage.sql, Date.now(), transaction)).toBe(9)
+    expect(ensureSchema(state.storage.sql, Date.now(), transaction)).toBe(10)
     const migrations = MIGRATIONS as unknown as Migration[]
     migrations.push({
-      version: 10,
-      name: '0010_test_only',
+      version: 11,
+      name: '0011_test_only',
       sql: 'CREATE TABLE t04a_upgrade_probe (id INTEGER PRIMARY KEY) STRICT;',
     })
     try {
-      expect(ensureSchema(state.storage.sql, Date.now(), transaction)).toBe(10)
+      expect(ensureSchema(state.storage.sql, Date.now(), transaction)).toBe(11)
       expect(state.storage.sql.exec('SELECT version, name FROM schema_migration ORDER BY version').toArray()).toEqual([
         { version: 1, name: '0001_init' },
         { version: 3, name: '0003_strata_review' },
@@ -242,14 +242,15 @@ test('T04a 旧库按版本补迁移，执行与版本行同事务，重复调用
         { version: 7, name: '0007_claim_revision' },
         { version: 8, name: '0008_matter_ledger' },
         { version: 9, name: '0009_ledger_dialogue' },
-        { version: 10, name: '0010_test_only' },
+        { version: 10, name: '0010_explanations' },
+        { version: 11, name: '0011_test_only' },
       ])
       expect(state.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 't04a_upgrade_probe'").toArray()).toHaveLength(1)
-      expect(ensureSchema(state.storage.sql, Date.now(), transaction)).toBe(10)
-      migrations.push({ version: 11, name: '0011_broken', sql: 'CREATE TABLE t04a_broken (id INTEGER); THIS IS NOT SQL;' })
+      expect(ensureSchema(state.storage.sql, Date.now(), transaction)).toBe(11)
+      migrations.push({ version: 12, name: '0012_broken', sql: 'CREATE TABLE t04a_broken (id INTEGER); THIS IS NOT SQL;' })
       expect(() => ensureSchema(state.storage.sql, Date.now(), transaction)).toThrow()
       migrations.pop()
-      expect(state.storage.sql.exec('SELECT MAX(version) AS version FROM schema_migration').one().version).toBe(10)
+      expect(state.storage.sql.exec('SELECT MAX(version) AS version FROM schema_migration').one().version).toBe(11)
       expect(state.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 't04a_broken'").toArray()).toHaveLength(0)
     } finally {
       migrations.pop()

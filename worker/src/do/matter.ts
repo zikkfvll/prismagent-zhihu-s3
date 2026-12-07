@@ -14,7 +14,7 @@ import { installSelectedProfiles, type SelectedProfile } from '../modules/b7/sel
 import { detachProfile, carryToExplore } from '../modules/b2/context-return'
 import { deliverClaimTitle, editClaim, reframeTopic, repairOldClaim } from '../modules/b2/edit-claim'
 import { askSlot, retractAnswer } from '../modules/b2/targeted-question'
-import { assistLab } from '../modules/b5/assistant'
+import { assistLab, routeAskCurrent } from '../modules/b5/assistant'
 import { carryFromBoard } from '../modules/b5/carry'
 import { addVariable, removeVariable, resetLab, editReason, linkReason } from '../modules/b5/controls'
 import { referenceMissing, requestedLabReferences } from '../modules/b5/reference-conditions'
@@ -369,8 +369,10 @@ export class MatterDO extends DurableObject<Env> {
       WHERE t.matter_id=? AND t.target_id=? AND t.purpose='assist_answer' AND m.is_done=0
       AND r.run_id=? AND r.status='running' AND t.status='running' AND r.attempt=t.attempt_count AND t.input_digest=? AND t.deadline_at>?`,
       matterId,target,runId,digest,Date.now()).toArray()[0]
-    return !!task && referencesAllowed(sql, this.env, matterId, String(task.user_id),
-      this.ctx.storage.kv.get<string[]>('lab:ask-refs:' + target) ?? [])
+    return !!task && routeAskCurrent(sql, matterId, target) &&
+      await referencesAllowed(sql, this.env, matterId, String(task.user_id),
+        this.ctx.storage.kv.get<string[]>('lab:ask-refs:' + target) ?? []) &&
+      routeAskCurrent(sql, matterId, target)
   }
 
   private async command(request: Request, traceId: string): Promise<Response> {

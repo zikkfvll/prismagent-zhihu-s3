@@ -7,6 +7,7 @@ import { I } from '../ui/art'
 import { Dialog } from '../ui/Dialog'
 import { FactEditor, kindClass } from './Board'
 import { AiMsg, UserMsg } from '../ui/Messages'
+import { ExplanationDetails } from '../ui/explanations'
 
 export function JudgmentPanel({ close }: { close: () => void }) {
   const { m, view, run, history, home } = useSession(),
@@ -211,6 +212,7 @@ export function Bubble({ close }: { close: () => void }) {
             <UserMsg key={e.id}>{e.text}</UserMsg>
           ) : (
             <AiMsg key={e.id} text={e.text} done={e.done} live={e === last}>
+              <ExplanationDetails matter={m} message={e} />
               {e.action === 'history' && (
                 <button
                   className="sm"

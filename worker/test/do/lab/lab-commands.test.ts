@@ -194,6 +194,12 @@ it.each(scenes)('AT08 $scenario 助手提问经 A5 推送文本和历史入口�
   expect(after.conditions).toEqual(before.conditions)
   expect(after.values).toEqual(before.values)
   const explanation = after.messages.at(-1)!
+  // 三项不确定性随消息持久化，刷新后仍能区分依据与待核实事项。
+  expect(explanation.explanation).toMatchObject({
+    basis: '本次保存的条件取值',
+    cannotJudge: '尚未核实的前提',
+    howToVerify: '向当事人核实条件。',
+  })
   let streamed = ''
   for await (const frame of matterEvents(f.cookie, f.id, before.seq)) {
     if (frame.type === 'text' && frame.message === explanation.id) {
@@ -206,6 +212,29 @@ it.each(scenes)('AT08 $scenario 助手提问经 A5 推送文本和历史入口�
     }
   }
   expect(streamed).toBe(explanation.text)
+})
+
+it.each(scenes)('AT08 $scenario 结果旁按路线提问只解释该路线，结果变化后拒绝', async scene => {
+  const f = await openMatter(scene)
+  await accepted(await configureFixture(f, config(scene.route, scene.label)))
+  const before = await f.snapshot()
+  const route = before.routes[0]
+  vi.mocked(fakeCompletion).mockClear()
+  const command = { type: 'assist', mode: 'ask', place: 'lab', text: '请解释这条路线的结果。', routeId: route.id }
+  const receipt = await accepted(await f.post(command, uuidv7(), before.seq))
+  await f.wait(receipt.data.taskId)
+  const after = await f.snapshot()
+  const answer = after.messages.at(-1)!
+  expect(answer.labAsk).toEqual({ routeId: route.id, signature: expect.any(String) })
+  expect(answer.explanation).toMatchObject({
+    basis: expect.any(String), cannotJudge: expect.any(String), howToVerify: expect.any(String),
+  })
+  const spec = vi.mocked(fakeCompletion).mock.calls.at(-1)![0]
+  expect(JSON.stringify((spec.state as { plans?: unknown }).plans)).toContain(route.text)
+  // 路线结果变了还拿旧修订号提问：拒绝，而不是解释一个已经过期的结果。
+  const condition = before.conditions[0]
+  await accepted(await f.post({ type: 'correct', condition: condition.id, value: 1 }, undefined, condition.revision))
+  expect((await f.post(command, uuidv7(), before.seq)).status).toBe(409)
 })
 
 it.each(scenes)('AT08 $scenario 助手 A5 非法输出重试后回到同一条模板解释', async scene => {

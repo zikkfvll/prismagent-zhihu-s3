@@ -101,9 +101,10 @@ export const COMMANDS_NO_INTERFACE: readonly CommandName[] = commandNames.filter
 /** 无条件必填；条件命令须用 requiresRevision 检查实际操作。 */
 export const REVISION_REQUIRED_COMMANDS: readonly CommandName[] = commandNames.filter(name => specs[name].revision === 'always')
 
-export function requiresRevision<C extends { type: CommandName; op?: string; id?: string; key?: string; mode?: string }>(command: C): boolean {
+export function requiresRevision<C extends { type: CommandName; op?: string; id?: string; key?: string; mode?: string; routeId?: string }>(command: C): boolean {
   const rule = specs[command.type].revision
-  if (rule === 'onEffects') return command.mode === 'effects'
+  // 指定路线的提问绑定那一刻的实验结果；结果一变就要重新提问，不能沿用旧修订号。
+  if (rule === 'onEffects') return command.mode === 'effects' || (command.mode === 'ask' && command.routeId !== undefined)
   if (rule === 'onReview') return command.key === 'decision-review'
   if (rule === 'onEdit') return command.type === 'clue' ? command.op === 'edit' : command.id !== undefined
   return rule === 'always'

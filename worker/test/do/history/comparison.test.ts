@@ -36,16 +36,16 @@ it.each(cases)('AT09 $scenario T15 同义改写、T16 保存后得知及单次�
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({
       data: {
-        notes: [
-          { id: 'reasonsr', text: expect.stringContaining('措辞调整') },
-          { id: 'conditionsc', text: expect.stringContaining('无法证明当时已知') },
+        suggestions: [
+          { id: 'reasonsr', type: 'condition_changed', basis: expect.stringContaining('措辞调整') },
+          { id: 'conditionsc', type: 'condition_changed', basis: '无法证明当时已知' },
         ],
       },
     })
-    const replay = await (await explain(args, request)).json() as { data: { notes: unknown[] } }
-    expect(replay.data.notes).toEqual([])
+    const replay = await (await explain(args, request)).json() as { data: { suggestions: unknown[] } }
+    expect(replay.data.suggestions).toEqual([])
     console.info('T13_OBS '+JSON.stringify({part:'revoke-authorization',scenario:example.scenario,runId:request,
-      traceId:denial.traceId,unauthorized:[denied.status,denial.error.details.reason],replayedNotes:replay.data.notes}))
+      traceId:denial.traceId,unauthorized:[denied.status,denial.error.details.reason],replayedSuggestions:replay.data.suggestions}))
     expect((await explain({ ...args, target: 'matter', matterId }, request)).status).toBe(409)
     expect(sends).toBe(1)
     await runInDurableObject(visitor, (_, ctx) => {
@@ -87,8 +87,15 @@ it.each(cases)('AT09 $scenario 有关联、已取得的依据；旧版无关联�
       const { target, explain } = await referenceFixture(example, { nodeIds, acquiredOffset: when })
       const response = await explain({ type: 'explainChanges', target, authorized: true, matterId: null })
       expect(response.status).toBe(200)
-      expect(await response.json()).toMatchObject({
-        data: { notes: [{ id: 'reasonsr', text: expect.stringContaining(expected) }, { id: 'conditionsc' }] },
+      const body = (await response.json()) as {
+        data: { suggestions: { id: string; type: string; basis: string }[] }
+      }
+      const reasonable = body.data.suggestions.find((item) => item.id === 'reasonsr')!
+      expect(reasonable.type).toBe(expected === '原先理解有误' ? 'misunderstood' : 'condition_changed')
+      if (expected === '无法证明当时已知') expect(reasonable.basis).toBe('无法证明当时已知')
+      expect(body.data.suggestions.find((item) => item.id === 'conditionsc')).toMatchObject({
+        type: 'condition_changed',
+        basis: '后续安排变动',
       })
     }
   } finally {

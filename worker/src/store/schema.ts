@@ -8,6 +8,8 @@ import claimRevisionSql from '../../../scripts/sql/migrations/0007_claim_revisio
 import matterLedgerSql from '../../../scripts/sql/migrations/0008_matter_ledger.sql'
 import ledgerDialogueSql from '../../../scripts/sql/migrations/0009_ledger_dialogue.sql'
 
+import explanationsSql from '../../../scripts/sql/migrations/0010_explanations.sql'
+
 export interface SqlCursor {
   toArray(): Record<string, unknown>[]
   one(): Record<string, unknown>
@@ -32,6 +34,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 7, name: '0007_claim_revision', sql: claimRevisionSql },
   { version: 8, name: '0008_matter_ledger', sql: matterLedgerSql },
   { version: 9, name: '0009_ledger_dialogue', sql: ledgerDialogueSql },
+  { version: 10, name: '0010_explanations', sql: explanationsSql },
 ]
 
 function hasTable(sql: SqlExecutor, name: string): boolean {
