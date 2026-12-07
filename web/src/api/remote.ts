@@ -1,7 +1,7 @@
 // 待 T02 替换本地协议类型；T11 负责确认修订号、显示终止原因。
 import type { Command, MatterConnection, OnlineMatterEvent, OnlinePrismClient, Reply } from './client'
 import type { ThinkingEvent } from '@prism/shared'
-import type { Note, View, Workspace } from '@prism/shared/domain/types'
+import type { ChangeExplanation, ChangeExplanationAction, View, Workspace } from '@prism/shared/domain/types'
 
 import type { ApiErrorBody, CommandData, CommandEnvelope, RemoteOptions, SseFrame, StopReason, WorkspaceEvent } from './wire'
 import { uid as uuidv7 } from '@prism/shared/domain/id'
@@ -743,13 +743,16 @@ export function createRemoteClient(options: RemoteOptions = {}) {
         if (browser) window.removeEventListener('storage', resetDeletedWorkspace)
       }
     },
-    async explainChanges(version: string, target: string, authorized: boolean, matterId: string | null) {
+    async changeExplanation(version: string, target: string, matterId: string | null,
+      signature: string, action: ChangeExplanationAction) {
       nudge()
-      const command = { type: 'explainChanges', target: target === 'current' ? 'matter' : target, authorized, matterId }
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(signature))
+      const command = { ...action, target: target === 'current' ? 'matter' : target, matterId,
+        signature: Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('') }
       const commandId = id()
-      const receipt = await request<{ notes: Note[] }>('/versions/' + encodeURIComponent(version) + '/explanations', { requestId: commandId, command })
+      const receipt = await request<ChangeExplanation>('/versions/' + encodeURIComponent(version) + '/explanations', { requestId: commandId, command })
       if (!current(receipt.generation)) throw new WriteOutcomeUnknownError(commandId)
-      return receipt.data.notes
+      return receipt.data
     },
     async exportWorkspace() {
       const result = await request<Record<string, unknown>>('/me/export', undefined, generation || undefined)

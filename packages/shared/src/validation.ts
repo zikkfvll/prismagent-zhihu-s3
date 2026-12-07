@@ -102,6 +102,7 @@ const schemas = {
   carryToExplore: command('carryToExplore', {}),
   assist: union([
     command('assist',{ mode:oneOf(['fact','add','ask']),text:nonEmptyText,place:oneOf(['board','lab']),kind:opt(kind) }),
+    command('assist',{ mode:lit('ask'),place:lit('lab'),text:nonEmptyText,routeId:id }),
     command('assist',{ mode:lit('effects'),conditionId:id }),
   ]),
   resolvePendingChange: command('resolvePendingChange', { id, decision: oneOf(['confirm', 'keep']) }),

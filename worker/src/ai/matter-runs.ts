@@ -26,7 +26,7 @@ import { projectGeneration } from '../modules/b1/core/projection'
 import { A3_BATCH } from './validate'
 import { retryGuidance, TRUNCATED_OUTPUT } from './retry-guidance'
 import { metricIssueCodes } from '../../../scripts/sql/0003_metric_issue_codes.mjs'
-import { askDelta, askMessage, askSpec, finishAsk } from '../modules/b5/assistant'
+import { askDelta, askMessage, askSpec, finishAsk, routeAskCurrent } from '../modules/b5/assistant'
 import { referencesAllowed, sourcesAllowed } from '../modules/b5/scenario'
 import { explanationSpec, finishExplanation } from '../modules/b5/explanation'
 import type { StreamEvent } from './stream-json'
@@ -241,7 +241,9 @@ export class MatterRuns {
       }
       if (!prior && !spec.replaySample) spec.format = spec.chat ? 'tool' : deepSeekRunFormat(spec.kind, this.env.DEEPSEEK_JSON_KINDS)
       const refs = ask && prior ? this.state.storage.kv.get<string[]>(refsKey) ?? [] : spec.manifest.references
-      const askAllowed = () => referencesAllowed(this.sql, this.env, task.matter_id, task.user_id, refs).catch(() => false)
+      const askAllowed = async () => routeAskCurrent(this.sql, task.matter_id, task.target_id) &&
+        await referencesAllowed(this.sql, this.env, task.matter_id, task.user_id, refs).catch(() => false) &&
+        routeAskCurrent(this.sql, task.matter_id, task.target_id)
       const retryIssuesKey = 'retry-issues:' + taskId
       const targetSlot = spec.kind === 'A1' ? (spec.state as { requestedSlot?: string }).requestedSlot : undefined
       const guidance = retryGuidance(spec.kind, issues, targetSlot, spec.chat) || (kv.get<string>(retryIssuesKey) ?? '')

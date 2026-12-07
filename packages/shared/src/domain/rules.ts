@@ -331,6 +331,15 @@ export function changes(a: Judgment, b: Judgment) {
     })
   })
 }
+export type JudgmentDiff = ReturnType<typeof changes>[number]
+
+export function comparisonSignature(diffs: JudgmentDiff[], referenceIds: string[] = []) {
+  return JSON.stringify([
+    diffs.map(({ id, left, right }) => [id, left ?? null, right ?? null]).sort(),
+    [...referenceIds].sort(),
+  ])
+}
+
 export function sessionNotes(m: Matter) {
   // This is the only history-backed input available to the scripted explanation.
   return {

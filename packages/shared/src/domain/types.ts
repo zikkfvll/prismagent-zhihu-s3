@@ -306,6 +306,19 @@ export interface Correction {
   undone: boolean
 }
 /** 对话里的一条消息。AI 消息逐字到达：done 为 false 时 text 只是已到达的部分。 */
+export interface LabAsk {
+  routeId: string
+  signature: string
+}
+
+export interface ExperimentExplanation {
+  basis: string
+  cannotJudge: string
+  howToVerify: string
+  citedIds: string[]
+  fallback?: true
+}
+
 export interface Message {
   id: string
   role: 'ai' | 'user'
@@ -322,6 +335,8 @@ export interface Message {
   options?: { multi: boolean; items: { text: string; alone?: boolean }[] }
   /** 勘探助手问答模式（04 §7.3 #4）。 */
   assistMode?: 'fact' | 'add' | 'ask'
+  labAsk?: LabAsk
+  explanation?: ExperimentExplanation
   /** A1.chat 提问前的一句复述（T-CHAT）。 */
   reflection?: string
   /** 这一轮提问失败，可用 continueChat 重试（C5）。 */
@@ -551,7 +566,39 @@ export interface ExperimentArchive extends Pin {
   known: Partial<Record<Slot, string>>
 }
 
+export const changeTypes = ['fact_changed', 'condition_changed', 'preference_changed', 'misunderstood'] as const
+export type ChangeType = typeof changeTypes[number]
+export const changeTypeLabels: Record<ChangeType, string> = {
+  fact_changed: '事实变了',
+  condition_changed: '条件变了',
+  preference_changed: '偏好变了',
+  misunderstood: '原先理解有误',
+}
+export interface ChangeConfirmation {
+  id: string
+  type: ChangeType
+}
+export interface ChangeSuggestion extends ChangeConfirmation {
+  basis: string
+}
+export type ChangeExplanationAction =
+  | { type: 'readChangeConfirmations' }
+  | { type: 'confirmChange'; diffId: string; classification: ChangeType }
+  | { type: 'explainChanges'; authorized: boolean }
+export interface ChangeExplanation {
+  confirmations?: ChangeConfirmation[]
+  suggestions?: ChangeSuggestion[]
+  notice?: string
+}
+export interface LocalChangeConfirmation extends ChangeConfirmation {
+  source: string
+  target: string
+  current: boolean
+  signature: string
+}
+
 export interface Workspace {
+  changeConfirmations?: LocalChangeConfirmation[]
   revision: number
   matters: MatterSummary[]
   versions: Version[]
