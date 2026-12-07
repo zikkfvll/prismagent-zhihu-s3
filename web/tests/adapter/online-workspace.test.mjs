@@ -13,7 +13,7 @@ const bundle = await build({
 })
 const code = bundle.output.find(item=>item.type==='chunk' && item.isEntry).code
 
-test('线上 App 从完整快照离开岔路、从摘要显示资产、解除理由关联并校正冲突文本', {timeout:30_000}, async t => {
+test('线上 App 从完整快照离开岔路、打开认知档案、解除理由关联并校正冲突文本', {timeout:30_000}, async t => {
   const mac='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE || (existsSync(mac) ? mac : undefined)})
   t.after(()=>browser.close())
@@ -46,7 +46,9 @@ test('线上 App 从完整快照离开岔路、从摘要显示资产、解除理
   assert.deepEqual(lab.errors,[])
 
   const assets=await open('/#/profile/assets')
-  await assets.page.getByText('线上已保存判断',{exact:true}).first().waitFor()
+  await assets.page.getByRole('heading',{name:'个人中心',exact:true}).waitFor()
+  assert.deepEqual(await assets.page.getByRole('navigation',{name:'个人中心导航'}).getByRole('button').allTextContents(),
+    ['认知档案', '个性化设置'])
   assert.deepEqual(await assets.page.evaluate(()=>window.cursors),[])
   assert.deepEqual(assets.errors,[])
 

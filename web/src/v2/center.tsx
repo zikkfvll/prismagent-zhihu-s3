@@ -19,11 +19,8 @@ import { V2El, V2Glyph } from './workspace'
 import { ModelSettings } from './ModelSettings'
 
 export const V2ProfileTabs=[
-  {id:"api",label:"自定义 API",icon:"link"},
-  {id:"profile",label:"长期档案",icon:"person"},
-  {id:"assets",label:"认知资产",icon:"strata"},
-  {id:"theme",label:"个性化设置",icon:"spark"},
-  {id:"data",label:"数据管理",icon:"document"},
+  {id:"profile",label:"认知档案",icon:"person"},
+  {id:"data",label:"个性化设置",icon:"document"},
 ];
 
 export function V2ProfileEditor({profile,category,close}: any) {
@@ -257,15 +254,15 @@ export function V2ProfileData() {
 }
 
 export function V2ProfileCenter({initialTab="profile"}: any) {
-  const {view,run,openAsset,appearance,setMotionLevel,api,resumeDraft}=E();
-  const [tab,setTab]=l.useState(initialTab);
+  const {view,appearance,setMotionLevel,api,resumeDraft}=E();
+  const [tab,setTab]=l.useState(initialTab==="profile"||initialTab==="assets"?"profile":"data");
   const profileCount=view.state.profiles.length;
   const assetCount=view.state.versions.length;
   return V2El("main",{className:"v2-profile-center",id:"v2-main","aria-labelledby":"v2-profile-title"},
     V2El("header",{className:"v2-profile-head"},
       V2El("div",null,V2El("p",{className:"v2-section-tag"},V2El(V2Glyph,{name:"person",size:18}),"我的空间"),
         V2El("h1",{id:"v2-profile-title"},"个人中心"),
-        V2El("p",null,"管理会在决策中复用的背景与线索。")),
+        V2El("p",null,"管理可在决策中复用的个人背景。")),
       V2El("div",{className:"v2-profile-overview","aria-label":"个人中心概览"},
         V2El("span",null,V2El("strong",null,profileCount),"条档案"),
         V2El("span",null,V2El("strong",null,assetCount),"条已保存判断"),
@@ -278,12 +275,10 @@ export function V2ProfileCenter({initialTab="profile"}: any) {
         V2El("p",null,view.demo?"数据保存在当前浏览器。你可以导出备份，或随时清除。":"决策记录保存在服务端，可在数据管理中导出。")),
       V2El("div",{className:"v2-profile-panel","data-profile-tab":tab},
         tab==="profile"&&V2El(V2ProfileDirectory,{profiles:view.state.profiles}),
-        tab==="api"&&V2El(ModelSettings,{demo:view.demo,used:view.demo?view.state.demoFreeUsed:0,service:api.modelSettings,resumeDraft}),
-        tab==="assets"&&V2El(V2ProfileAssets,{state:view.state,openAsset,
-          onSaveReflection:async (entry: any, revision?: number)=>Boolean(await run({type:"profileReflect",...entry},revision)),
-          onDeleteReflection:async (id: any)=>Boolean(await run({type:"profileRemoveReflection",id}))}),
-        tab==="theme"&&V2El(V2MotionPicker,{level:appearance.motionLevel,onChange:setMotionLevel}),
-        tab==="data"&&V2El(V2ProfileData))));
+        tab==="data"&&V2El(l.Fragment,null,
+          V2El(ModelSettings,{demo:view.demo,used:view.demo?view.state.demoFreeUsed:0,service:api.modelSettings,resumeDraft}),
+          V2El(V2MotionPicker,{level:appearance.motionLevel,onChange:setMotionLevel}),
+          V2El(V2ProfileData)))));
 }
 
 export function V2SavedProfileContext({profiles}: any) {

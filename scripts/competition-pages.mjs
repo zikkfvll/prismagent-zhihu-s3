@@ -189,7 +189,7 @@ export function connect(ui, adapter, mobile = false) {
     ['用自己的问题比较不同路径，也可以先体验一个演示。','用自己的问题比较不同路径。'],
     ['`演示分析`','`分析线索`'],
     ['`演示样例`','`示例材料`'],
-    ['demo:true,used:t.state.demoFreeUsed??0','demo:false,service:competition.modelSettings'],
+    ['demo:true,used:t.state.demoFreeUsed??0','react:y,demo:false,service:competition.modelSettings'],
     ['H("p", { className: "model-trial" }', 'status?.testerUntil?H("p",{className:"model-trial"},"团队测试权限已启用"):H("p", { className: "model-trial" }'],
     [')), /* @__PURE__ */ H("p", { className: "v2-profile-muted" }, "\\u540C\\u4E00', ')), status?.testerUntil?H("p",{className:"v2-profile-muted"},"此浏览器新建的测试事项可以继续使用团队 API。"):H("p", { className: "v2-profile-muted" }, "\\u540C\\u4E00'],
     ['status && /* @__PURE__ */ H("p", { className: "model-balance" }', 'status && !status.testerUntil && H("p", { className: "model-balance" }'],
@@ -325,19 +325,11 @@ export function connect(ui, adapter, mobile = false) {
     ]),
     [',{id:`api`,label:`自定义 API`,icon:`link`}',''],
     ['y.useState(e==="theme"?"data":e)','y.useState(e==="theme"||e==="api"?"data":e)'],
-    ['c===`api`&&H(PrismPersonalAPI.ModelSettings,','c===`data`&&H("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,22rem),1fr))",gap:"24px",alignItems:"start"}},H(PrismPersonalAPI.ModelSettings,'],
+    ['c===`api`&&H(PrismPersonalAPI.ModelSettings,','c===`data`&&H("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,22rem),1fr))",gap:"24px",alignItems:"start"}},H(ModelSettings,'],
     ['}),c===`data`&&H(y.Fragment,null,H(PrismMotionPicker,{settings:i,onChange:f}),H(mn))','}),H(onlineDataPanel,{React:y,H,api:competition,notify}))'],
-    ['{id:`assets`,label:`实验记录`,icon:`fork`}', '{id:`assets`,label:`认知资产`,icon:`strata`}'],
-    ['管理会在决策中复用的背景、线索和实验记录。', '管理会在决策中复用的背景与线索。'],
-    ['c===`assets`&&H(y.Fragment,null,H(PrismExperiments),H("details",{className:"prism-profile-assets"},H("summary",null,"全部认知资产"),H(wn,',
-     'c===`assets`&&H(wn,'],
-    ['n({type:`profileRemoveReflection`,id:e})}))),c===', 'n({type:`profileRemoveReflection`,id:e})}),c==='],
-    ['E=w.filter(e=>{if(a!==`all`&&e.kind!==a)', 'E=w.filter(e=>{if(e.kind===`scenario`||a!==`all`&&e.kind!==a)'],
-    ['[{id:`all`,label:`全部`},...yn].map', '[{id:`all`,label:`全部`},...yn.filter(item=>item.id!==`scenario`)].map'],
-    ['查找你在决策、勘探和实验中留下的记录。', '查找你在决策和勘探中留下的记录。'],
-    ['搜索事项、线索、变量或情景', '搜索事项、线索或变量'],
-    ['试试决策主题、情景名称或其他关键字。', '试试决策主题、线索或其他关键字。'],
-    ['保存一项判断、勘探线索或实验情景后，可在这里集中回看。', '保存判断或勘探线索后，可以在这里回看。'],
+    [',{id:`assets`,label:`实验记录`,icon:`fork`}', ''],
+    ['管理会在决策中复用的背景、线索和实验记录。', '管理可在决策中复用的个人背景。'],
+    ['c===`assets`&&H(y.Fragment,null,H(PrismExperiments),H("details",{className:"prism-profile-assets"},H("summary",null,"全部认知资产"),H(wn,{state:t.state,openAsset:r,onSaveReflection:async e=>!!await n({type:`profileReflect`,...e}),onDeleteReflection:async e=>!!await n({type:`profileRemoveReflection`,id:e})}))),', ''],
     ['function Ci(){let[,e,t,n,r]=location.hash.split(`/`)',
      'function Ci(){if(location.hash==="#/profile/assets")history.replaceState(history.state,"","#/time/experiments");let[,e,t,n,r]=location.hash.split(`/`)'],
     ['function TimeArchivedScenarios({archives,pinned,openScenario,openMatter,remove})',
@@ -378,7 +370,7 @@ export function connect(ui, adapter, mobile = false) {
   if(compareStart<0||compareEnd<0)throw Error('Unexpected comparison table integration point')
   ui=ui.slice(0,compareStart)+'function Or({columns:e,scenario:t=!1}){return H(LedgerCompareTable,{H,columns:e,scenario:t})}'+ui.slice(compareEnd)
   for (const [from,to] of edits) ui = replaceOnce(ui,from,to)
-  return `import {createCompetitionClient,observeWorkspace,commandRevision,labGuide,uid,onlineDataPanel,useExperimentRecords,waitForReview,waitForMatterSeq,exampleWeeks,filterQuestionOptions,boardLimitText,canGenerateBoard,hasCurrentBoard,missingCoreSlots,progress,isPending,layerOf,pendingSlotOf,evidenceRelation,evidenceLimitation,EVIDENCE_FOLD,EvidenceComparison,savedEvidenceComparison,BoardWaitLayer,lockedLayers,LOCK_HINT,presentLabConditions,RouteLedger,ConditionLedger,LedgerCompareTable,LedgerNotebookReasons,LedgerReasonEdit,TopicBasisBanner,TopicChangeChoices,duplicateScenarioNotice,withThinking,V2LabPlans} from "./${adapter}";\nconst competition=createCompetitionClient();
+  return `import {ModelSettings,createCompetitionClient,observeWorkspace,commandRevision,labGuide,uid,onlineDataPanel,useExperimentRecords,waitForReview,waitForMatterSeq,exampleWeeks,filterQuestionOptions,boardLimitText,canGenerateBoard,hasCurrentBoard,missingCoreSlots,progress,isPending,layerOf,pendingSlotOf,evidenceRelation,evidenceLimitation,EVIDENCE_FOLD,EvidenceComparison,savedEvidenceComparison,BoardWaitLayer,lockedLayers,LOCK_HINT,presentLabConditions,RouteLedger,ConditionLedger,LedgerCompareTable,LedgerNotebookReasons,LedgerReasonEdit,TopicBasisBanner,TopicChangeChoices,duplicateScenarioNotice,withThinking,V2LabPlans} from "./${adapter}";\nconst competition=createCompetitionClient();
 function filteredReviewData(matter) {
   const data=matter.geoV2?.annotations?.[reviewKey]?.review ?? {};
   if(!data.premises?.length) return data;
@@ -440,6 +432,7 @@ export async function buildCompetitionPages(root, output) {
   const dir = join(output,'v21')
   await mkdir(dir,{recursive:true})
   const bundle = await build({configFile:false,root:join(root,'web'),logLevel:'error',
+    define:{'process.env.NODE_ENV':'"production"'},
     build:{target:'safari16.4',lib:{entry:join(root,'web/src/api/competition.ts'),formats:['es'],fileName:'adapter'},write:false,minify:true}})
   const assets = new Map()
   function put(bytes, ext) {

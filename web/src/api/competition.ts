@@ -1,3 +1,4 @@
+export { ModelSettings } from '../v2/ModelSettings'
 export { ConditionLedger, LedgerCompareTable, LedgerNotebookReasons, LedgerReasonEdit, RouteLedger, Thinking, TopicBasisBanner, TopicChangeChoices, duplicateScenarioNotice, withThinking } from '../ui/ledger'
 import type { ConditionSuggestions } from './conditionView'
 export { presentLabConditions } from './conditionView'

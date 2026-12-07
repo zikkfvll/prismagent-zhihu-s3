@@ -270,7 +270,7 @@ async function verify(width, scenario) {
     await snap('09-time-machine')
     await click('关闭', dialog('认知时间机器'))
 
-    // 路径五（仅 1280 研究场景）：个人中心——长期档案、开始时选择引用、认知资产、反思、外观、清除本地数据（W7）
+    // 路径五（仅 1280 研究场景）：个人中心——长期档案、开始时选择引用、外观、清除本地数据（W7）
     if (width === 1280 && scenario.id === 'research') {
       await click('个人中心')
       await heading('个人中心')
@@ -280,29 +280,8 @@ async function verify(width, scenario) {
       await click('保存资料')
       await page.getByText('每周只能投入两个晚上，八周后要交初稿').first().waitFor()
       await snap('10-profile')
-      await click('认知资产')
-      await page.getByRole('heading', { name: '我的认知资产' }).waitFor()
-      await snap('11-assets')
-      await click('追加反思')
-      const targets = page.locator('.v2-asset-reflection-form').getByRole('combobox')
-      const versionIds = await targets.evaluate(select => Array.from(select.options, o => o.value).filter(Boolean))
-      assert.ok(versionIds.length && versionIds.every(v => v.startsWith('version:')), 'new reflections must select a saved version')
-      await targets.selectOption(versionIds[0])
-      await page.getByLabel('反思内容').fill('下次先核实样本渠道')
-      await click('保存反思')
-      await page.locator('.v2-asset-reflection-form').waitFor({state:'hidden'})
-      await click('认知时间机器')
-      const newest = page.locator('.record').first()
-      await click('查看判断', newest)
-      await click('删除此版本', newest)
-      const confirmation = dialog('确认删除？')
-      await confirmation.getByText(/关联的 1 条反思也会删除/).waitFor()
-      await click('关闭', confirmation)
-      await click('删除此版本', newest)
-      await confirmation.getByText(/关联的 1 条反思也会删除/).waitFor()
-      await click('确认删除', confirmation)
-      await page.waitForFunction(() => !JSON.parse(localStorage.getItem('prismagent.demo.v2')).reflections?.length)
-      await click('关闭', dialog('认知时间机器'))
+      assert.deepEqual(await page.getByRole('navigation', {name:'个人中心导航'}).getByRole('button').allTextContents(),
+        ['认知档案', '个性化设置'])
       await click('个性化设置')
       const motion = (name) => page.getByRole('radio', { name })
       assert.equal(await page.locator('.v2-theme-preset,input[type=color],input[type=file][accept*="image"]').count(), 0)
@@ -348,7 +327,7 @@ async function verify(width, scenario) {
         return [state.matters.length, state.demoFreeUsed, state.matters[0].scenario]
       }), [3, 2, 'career'])
       await click('个人中心')
-      await click('数据管理')
+      await click('个性化设置')
       await click('清除本地数据')
       await snap('14-reset-confirm')
       await page.getByRole('button', { name: /^确认清除/ }).click()
@@ -361,7 +340,7 @@ async function verify(width, scenario) {
       await click('认知时间机器')
       await click('未保存的事项')
       assert.equal(await page.locator('.record').count(), 0)
-      console.log('PASS extended: profile, profile selection, assets, motion, experiment archive, reset')
+      console.log('PASS extended: profile, profile selection, motion, experiment archive, reset')
     }
     assert.deepEqual(errors, [])
     console.log('PASS', scenario.id, width)

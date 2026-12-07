@@ -1,4 +1,4 @@
-import * as React from 'react'
+import * as defaultReact from 'react'
 import { DEEPSEEK_API_URL } from '@prism/shared'
 import {
   demoModelStatus,
@@ -9,25 +9,27 @@ import {
 } from '../api/modelSettings'
 
 export function ModelSettings({
+  react = defaultReact,
   demo,
   used = 0,
   service,
   resumeDraft,
 }: {
+  react?: Pick<typeof defaultReact, 'useState' | 'useRef' | 'useEffect'>
   demo: boolean
   used?: number
   service?: ModelService
   resumeDraft?: () => void
 }) {
-  const [status, setStatus] = React.useState<ModelStatus | null>(null)
-  const [editing, setEditing] = React.useState(false)
-  const [busy, setBusy] = React.useState(false)
-  const [error, setError] = React.useState('')
-  const [notice, setNotice] = React.useState('')
-  const [reload, setReload] = React.useState(0)
-  const keyInput = React.useRef<HTMLInputElement>(null)
-  const lock = React.useRef(false)
-  React.useEffect(() => {
+  const [status, setStatus] = react.useState<ModelStatus | null>(null)
+  const [editing, setEditing] = react.useState(false)
+  const [busy, setBusy] = react.useState(false)
+  const [error, setError] = react.useState('')
+  const [notice, setNotice] = react.useState('')
+  const [reload, setReload] = react.useState(0)
+  const keyInput = react.useRef<HTMLInputElement>(null)
+  const lock = react.useRef(false)
+  react.useEffect(() => {
     let alive = true
     setStatus(null)
     setError('')
