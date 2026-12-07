@@ -119,7 +119,7 @@ export function Chat() {
       >
         {x.text}
       </UserMsg>
-    ) : withThinking({React:{useState,useEffect},H:createElement,matterId:m.id,message:x,node:(
+    ) : withThinking({React:{useState,useEffect},H:createElement,matterId:m.id,message:x,active:x===last&&m.generating,node:(
       <AiMsg
         key={x.id}
         text={x === prompt && atLimit && x.done ? boardLimitText(canGenerate && !existingBoard) : x.text}

@@ -221,10 +221,12 @@ export function Thinking({React,H,matterId,messageId,finished,pending}: Runtime 
 }
 
 /** 用消息 ID 固定思考行，问题定稿后在它下面显示。 */
-export function withThinking({React,H,matterId,message,node}: Runtime & {
-  matterId:string;message:{id:string;kind:string;done?:boolean};node:ReactNode
+export function withThinking({React,H,matterId,message,node,active}: Runtime & {
+  matterId:string;message:{id:string;kind:string;done?:boolean};node:ReactNode;active:boolean
 }) {
-  const pending = message.done === false && (message.kind === 'question' || message.kind === 'limit')
+  const unfinished = message.done === false && (message.kind === 'question' || message.kind === 'limit')
+  if (unfinished && !active) return null
+  const pending = unfinished && active
   return H('div',{key:message.id,className:'prism-thinking-group'},
     H(Thinking,{React,H,matterId,messageId:message.id,finished:message.done,pending}),pending ? null : node)
 }
