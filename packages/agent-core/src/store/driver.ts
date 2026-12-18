@@ -8,7 +8,8 @@ import type {
 export interface RecoverableRunStore extends RunStore {
   unsettled(scope: Scope): Promise<AttemptCharge[]>
   recoverable(scope: Scope): Promise<RunTarget[]>
-  expire(target: RunTarget, reason?: 'blocked_version'): Promise<RunRecord>
+  // orphaned_chat 只供进程启动时收回上一进程遗留的对话。对话没有续跑路径，租约持有者已随进程退出。
+  expire(target: RunTarget, reason?: 'blocked_version' | 'orphaned_chat'): Promise<RunRecord>
   setGrantVersion(scope: Scope, expected: number, next: number): Promise<void>
   revokeLedger(input: RevokeLedgerInput): Promise<{ matterVersion: number, revision: number }>
 }

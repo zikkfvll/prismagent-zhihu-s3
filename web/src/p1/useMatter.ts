@@ -157,7 +157,9 @@ export function useMatter(id: string, mode: Mode, reset: DecisionProps['deleted'
       const after = await refresh().catch(handle)
       if (kind === 'chat' && after && !lifecycle.signal.aborted && ticket === serial.current && token === epoch.current) {
         show(transientAnswer(before, after, requestId, result))
-        if ((result as { source?: string })?.source === 'stale') setProblem('本轮没有可恢复的回复，请核对原话和权限。')
+        const source = (result as { source?: string })?.source
+        if (source === 'stale') setProblem('本轮没有可恢复的回复，请核对原话和权限。')
+        if (source === 'interrupted') setProblem('本轮已中断，没有生成回复。原话已保存，请重新发送。')
       }
       return result
     } catch (error) {

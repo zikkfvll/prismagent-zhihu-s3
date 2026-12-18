@@ -4,7 +4,8 @@ import test from 'node:test'
 import { sql } from 'kysely'
 import { taskVersionPin } from '@prism/agent-core'
 import { mysqlRunStore } from '@prism/db'
-import { barrier, first, fixture, job, listen, scripted } from '../testing/wiring.ts'
+import { barrier, first, fixture, job, listen, paragraph, scripted } from '../testing/wiring.ts'
+import { startApi } from '../src/start.ts'
 import { inputFor, quote } from '../src/routes/runtime.ts'
 import { userId } from '../src/routes/store.ts'
 
@@ -85,6 +86,55 @@ test('任务在途热关闭结清已派发一笔，停止下一笔并释放任�
   assert.equal(result.budget.pending,0)
   assert.equal((await f.snapshot()).activeTask,null)
   assert.equal((await f.post(job)).status,503)
+})
+
+test('进程重启时在途对话：启动扫描收回并按缺票对账，同号重放明确要求重发，不重派、不重复扣费',{timeout:30_000},async t=>{
+  const reached = barrier(), release = barrier()
+  let calls = 0
+  const f = await fixture(t,{modelFor(ctx) {
+    if (ctx.lane !== 'body') return
+    return {async *generate(req,signal,first) {
+      calls++
+      reached.open()
+      await release.wait
+      yield* scripted(r=>paragraph(r,'这句不该送达。')).generate(req,signal,first)
+    },discardReasoning(){}}
+  }})
+  // 旧进程停在「已派发未回执」：主路已交给模型端口，模型尚未回任何一帧。
+  const lost = f.post(first).catch(()=>undefined)
+  await reached.wait
+  const replay = (origin:string) => fetch(origin+'/api/p1/matters/'+f.matterId+'/commands',{method:'POST',
+    headers:{cookie:f.cookie,'content-type':'application/json'},body:JSON.stringify({topic:1,...first})})
+  const next = await startApi(f.env,0,{sweepMs:0})
+  try {
+    const response = await replay(next.origin)
+    assert.equal(response.status,200)
+    const body = await response.json()
+    assert.equal(body.source,'interrupted')
+    const {rows:[run]} = await sql<{status:string}>`select status from agent_run where run_id=${body.runId}`.execute(next.db)
+    assert.equal(run.status,'failed')
+    const holds = async () => (await sql<{step:number,state:string,original:number,reserved:number,settled:number,pending:number,released:number}>`
+      select step_no step,state,original,reserved,settled,pending,released from attempt_hold where run_id=${body.runId}`.execute(next.db)).rows
+    const reaped = (await holds()).filter(h=>h.step===1)
+    assert.ok(reaped.length>0)
+    for (const h of reaped) assert.deepEqual([h.state,h.reserved,h.pending],['pending',0,h.original])
+    assert.equal(calls,1)
+    // 旧进程迟到的回执只能核销待核的那一笔，不能再扣一次，也不能写入答复。
+    release.open()
+    await lost
+    for (const h of await holds()) {
+      assert.equal(h.reserved,0)
+      assert.equal(h.settled+h.pending+h.released,h.original)
+    }
+    const {rows:events} = await sql<{n:number}>`select count(*) n from budget_event where run_id=${body.runId}
+      and kind='settle' group by step_no,attempt_no,layer,subject_key,period having n>1`.execute(next.db)
+    assert.equal(events.length,0)
+    assert.equal((await (await replay(next.origin)).json()).source,'interrupted')
+    assert.equal(calls,1)
+  } finally {
+    release.open()
+    await next.close()
+  }
 })
 
 test('派发等待结束时复查任务开关，429 释放槽且重启扫描不会把拒绝的请求重新派发',async t=>{

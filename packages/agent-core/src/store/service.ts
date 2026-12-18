@@ -283,7 +283,7 @@ function validateChatCommit(s: Locked, r: RunRecord, cc: ChatCommit) {
 
 export function storeFor(driver: Driver): RecoverableRunStore {
   // 在异步加锁之前复制输入。调用方在等待期间修改参数不会改变已经申请的派发或结算。
-  function end(target: RunTarget, command: 'cancel' | 'expire', blocked = false) {
+  function end(target: RunTarget, command: 'cancel' | 'expire', forced?: 'blocked_version' | 'orphaned_chat') {
     const { runId, scope, expectedVersion } = structuredClone(target)
     return driver.execute({ runId, scope }, (s, changes) => {
       // 允许按原运行和原题目的精确键回收过期任务，绝不将旧内容返回新题。
@@ -291,7 +291,8 @@ export function storeFor(driver: Driver): RecoverableRunStore {
       const r = saved.record
       if (!sameScope(scope, r.scope)) reject('not_found')
       if (r.version !== expectedVersion || !['running', 'paused'].includes(r.status)) reject('conflict')
-      if (command === 'expire' && live(s, r) && !timedOut(r, s.now) && !(blocked && r.budget.profile.mode === 'task')) reject('conflict')
+      if (command === 'expire' && live(s, r) && !timedOut(r, s.now) && !(forced === 'blocked_version' && r.budget.profile.mode === 'task') &&
+        !(forced === 'orphaned_chat' && r.budget.profile.mode === 'chat' && r.status === 'running')) reject('conflict')
       stop(saved, command === 'cancel' ? 'cancelled' : 'failed')
       r.version++
       changes.save = saved
@@ -411,7 +412,7 @@ export function storeFor(driver: Driver): RecoverableRunStore {
       })
     },
     cancel: target => end(target, 'cancel'),
-    expire: (target, reason) => end(target, 'expire', reason === 'blocked_version'),
+    expire: (target, reason) => end(target, 'expire', reason),
     finish(input, status, observation, commit) {
       const guard = structuredClone(input)
       const note = { callId: observation.callId, text: observation.text }
