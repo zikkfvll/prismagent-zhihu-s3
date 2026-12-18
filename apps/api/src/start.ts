@@ -1,4 +1,4 @@
-import { createServer } from 'node:http'
+import { traceServer } from './internal/server.ts'
 import { once } from 'node:events'
 import { healthy } from '@prism/contracts/health'
 import { checkSchema, connect, DataError } from '@prism/db'
@@ -27,7 +27,7 @@ export async function startApi(env = process.env, port = 8790, options:ApiOption
     throw error
   }
   const api = routes(db,env,boundary?.options ?? options,boundary)
-  const server = createServer(async (req, res) => {
+  const server = traceServer(db,env,async (req, res) => {
     if (req.url?.startsWith('/api/p1/')) return api.handle(req,res)
     if (!boundary && req.method === 'POST' && req.url === '/api/session') {
       res.setHeader('Cache-Control', 'no-store')
