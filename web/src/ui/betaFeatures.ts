@@ -292,6 +292,8 @@ function TaskCard({ React, H, matter, beta, task }: Props & { beta: P1BetaClient
     task.report && H('div', { className: 'prism-task-report' }, H('p', null, task.report.summary),
       task.report.findings.map((f, i) => H('p', { key: i }, f.text, H('small', null, f.confidence === 'verified' ? ' · 已核对' : ' · 仍需核对'))),
       task.report.open_questions.length > 0 && H('small', null, '尚待确认：' + task.report.open_questions.join('、'))),
+    !active && (task.missing?.length ?? 0) > 0 && H('ul', { className: 'prism-task-missing', 'aria-label': '未完成原因' },
+      task.missing!.map((m, i) => H('li', { key: i }, m))),
     task.status === 'stale' && H('small', null, '事项或授权已变化，旧任务内容不可再读取。'),
     task.status === 'migration_required' && H('small', null, '任务版本已更新，旧任务不会自动续跑，请取消后按新计划重新开始。'),
     !asking && cancel,
@@ -355,10 +357,11 @@ export function BetaDockStatus({ React, H, matter, beta }: Props) {
           H('button', { type: 'button', className: 'ghost sm', onClick: () => setDeclined(permission.runId) }, '先不用'))))
     }
   }
-  const task = state.activeTask ?? state.tasks.find(t => t.runId !== seenTask && ['done', 'partial'].includes(t.status) && t.report)
+  // 进行中的任务一直显示；结束的任务（含部分完成、取消、依据已变化）显示最近一个，本人收起后不再出现。
+  const task = state.activeTask ?? state.tasks.find(t => t.runId !== seenTask && !['running', 'paused', 'migration_required'].includes(t.status))
   if (flags.taskMode && task) rows.push(H('div', { key: 'task', className: 'prism-task-wrap' },
     H(TaskCard, { React, H, matter, beta, task }),
-    !state.activeTask && H('button', { type: 'button', className: 'text-link', onClick: () => setSeenTask(task.runId) }, '收起报告')))
+    !state.activeTask && H('button', { type: 'button', className: 'text-link', onClick: () => setSeenTask(task.runId) }, task.report ? '收起报告' : '收起')))
   if (error) rows.push(H('small', { key: 'err', role: 'alert' }, error))
   return rows.length ? H('div', { className: 'prism-dock-status' }, ...rows) : null
 }

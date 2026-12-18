@@ -203,3 +203,5 @@ span.prism-basis { cursor: default; }
 .v2-lab-variable-editor .prism-var-advanced[open]>summary{margin-bottom:6px}
 .v2-lab-variable-editor .prism-var-advanced-body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-width:0}
 @media (max-width:720px){.v2-lab-variable-editor .prism-var-advanced-body{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.prism-task-card .prism-task-missing { margin: 0; padding-left: 18px; color: var(--muted, #6f766d); font-size: 13px; line-height: 1.6; }

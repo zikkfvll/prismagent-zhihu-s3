@@ -124,6 +124,8 @@ export interface P1Task {
   report?: { summary: string; findings: { text: string; confidence?: string }[]; open_questions: string[] }
   pause?: { action: 'ask_user' | 'request_permission'; payload: { question?: string; why?: string; purpose?: string; reason?: string } }
   budget?: { limit: number; reserved: number; pending: number; settled: number }
+  /** 服务端给出的未完成原因（部分完成、取消、费用待核等）。 */
+  missing?: string[]
   notice?: string
 }
 
