@@ -2,7 +2,7 @@
 // React 与 createElement 由定稿页面传入，和 ledger.ts 的写法一致。数据来自 api/recall.ts（模拟适配层）。
 import type { createElement, MouseEvent, ReactNode } from 'react'
 import {
-  citeState, fold, kindLabels, memoryOf, recallFocus, recordConfirm, recordCorrection, slotLabels, slotOf, statusLabels,
+  canRevise, citeState, fold, kindLabels, memoryOf, recallFocus, recordConfirm, recordRevision, slotLabels, slotOf, statusLabels,
   turnEvents, version, type Cite, type MemoryItem, type RecallMatter, type RecallMessage,
 } from '../api/recall'
 
@@ -41,7 +41,7 @@ export function RecallAnswer({ H, matter, message }: Rt & { matter: RecallMatter
       }),
       old && H('span', { className: 'prism-recall-stale' }, '依据已被更正',
         old.now && H('button', { type: 'button', className: 'text-link',
-          onClick: (event: MouseEvent<HTMLElement>) => jump(old.now!.source, event.currentTarget) }, '，现为「' + old.now.text + '」'))]
+          onClick: (event: MouseEvent<HTMLElement>) => jump(old.now!.source, event.currentTarget) }, (old.now.latestPart ? '，最近一项为「' : '，现为「') + (old.now.latestPart ?? old.now.text) + '」'))]
     return reflection
       ? H('p', { key: segment.idx, className: 'ai-text reflection prism-recall-seg', 'data-stale': old ? '' : undefined }, ...body)
       : H('span', { key: segment.idx, className: 'prism-recall-seg', 'data-stale': old ? '' : undefined }, ...body)
@@ -84,20 +84,22 @@ function Badge({ H, item }: Pick<Rt, 'H'> & { item: MemoryItem }) {
   return H('span', { className: 'prism-recall-badge', 'data-status': item.status }, kindLabels[item.kind] + ' · ' + statusLabels[item.status])
 }
 
-function Source({ H, matter, cite, close }: Pick<Rt, 'H'> & { matter: RecallMatter; cite: Cite; close?: () => void }) {
-  if (!cite.messageId) return H('small', { className: 'prism-recall-source' }, '来自个人资料')
+function Source({ H, matter, cite, close, latest, profile }: Pick<Rt, 'H'> & {
+  matter: RecallMatter; cite: Cite; close?: () => void; latest?: boolean; profile?: boolean
+}) {
+  if (!cite.messageId) return H('small', { className: 'prism-recall-source' }, profile ? '来自个人资料' : '暂无可定位的原话')
   const { state, quote } = citeState(matter, cite)
   return H('button', { type: 'button', className: 'prism-recall-source', disabled: state === 'missing',
-    'aria-label': '定位到原话「' + (quote ?? '') + '」',
-    onClick: () => { close?.(); jump(cite, null, state === 'corrected') } }, '原话', H('q', null, quote ?? '已不可用'))
+    'aria-label': (latest ? '定位到最近原话「' : '定位到原话「') + (quote ?? '') + '」',
+    onClick: () => { close?.(); jump(cite, null, state === 'corrected') } }, latest ? '最近原话' : '原话', H('q', null, quote ?? '已不可用'))
 }
 
 /** 「我记住了什么」里的一项：现值、种类与状态、原话出处、旧值和更正入口。 */
 export function RecallValue({ React, H, matter, slot, text, run, close, update }: Rt & {
-  matter: RecallMatter & { topicBasis?: { needsReframe?: boolean }; knownNotes?: Record<string, { carriedFromTopicRevision?: number } | undefined> }
+  matter: RecallMatter
   slot: string; text: string; run: Run; close: () => void; update: () => void
 }) {
-  const [draft, setDraft] = React.useState<string | null>(null)
+  const [edit, setEdit] = React.useState<{ id: string; version: number; text: string } | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [, refresh] = React.useState(0)
   const lock = React.useRef(false)
@@ -106,10 +108,12 @@ export function RecallValue({ React, H, matter, slot, text, run, close, update }
   if (!item) return H('p', null, text)
   const olds = memory.filter(i => i.status === 'corrected' && slotOf(i) === slot).reverse()
   const source = matter.messages.find(m => m.id === item.source.messageId)
-  const first = matter.messages.find(m => m.role === 'user' && !m.via)
-  const revisable = !!source && source !== first && source.role === 'user' && !source.via && (source.kind === 'answer' || source.kind === 'skip')
-  const carried = (matter.knownNotes?.[slot] as { carriedFromTopicRevision?: number } | undefined)?.carriedFromTopicRevision
-  const cancel = () => setDraft(null)
+  const revisable = !!source && canRevise(matter, source)
+  const carried = matter.knownNotes?.[slot]?.carriedFromTopicRevision
+  // 改答期间如果另一页换了来源或更新了原话，不能把旧草稿写进新回答。
+  const draft = edit && edit.id === source?.id && edit.version === item.source.version ? edit.text : null
+  const setDraft = (text: string) => setEdit({ id: item.source.messageId, version: item.source.version, text })
+  const cancel = () => setEdit(null)
   async function submit(event: Event) {
     event.preventDefault()
     const value = draft?.trim()
@@ -117,10 +121,9 @@ export function RecallValue({ React, H, matter, slot, text, run, close, update }
     if (value === source.text) return cancel()
     lock.current = true
     setBusy(true)
-    const before = source.text
     try {
       if (await run({ type: 'reviseAnswer', target: source.id, text: value })) {
-        recordCorrection(matter.id, { slot, messageId: source.id, before, oldValue: item!.text })
+        recordRevision(matter, source.id)
         cancel()
       }
     } finally {
@@ -131,17 +134,20 @@ export function RecallValue({ React, H, matter, slot, text, run, close, update }
   const children: ReactNode[] = [
     H('p', { key: 'value', className: 'prism-recall-value', title: item.status === 'pending' ? 'AI 根据你的回答整理，还没经你确认' : undefined },
       H('span', null, item.text), H(Badge, { H, item })),
+    item.latestPart && H('small', { key: 'summary' }, '综合整理，仅标出最近一条回答的出处。'),
     carried && H('small', { key: 'carried' }, '含旧题内容'),
     carried && !matter.topicBasis?.needsReframe && H('button', { key: 'update', className: 'ghost', onClick: update }, '更新这项'),
     H('div', { key: 'meta', className: 'prism-recall-meta' },
-      H(Source, { H, matter, cite: item.source, close }),
+      H(Source, { H, matter, cite: item.source, close, latest: !!item.latestPart,
+        profile: matter.profiles?.some(p => p.slot === slot && p.text === item.text) }),
       item.status === 'pending' && H('button', { type: 'button', className: 'text-link',
-        onClick: () => { recordConfirm(matter.id, slot); refresh(n => n + 1) } }, '确认'),
+        onClick: () => { recordConfirm(matter, item); refresh(n => n + 1) } }, '确认'),
       revisable && draft === null && H('button', { type: 'button', className: 'text-link prism-recall-edit',
-        'aria-label': '更正「' + item.text + '」', onClick: () => setDraft(source!.text) }, '更正')),
+        'aria-label': item.latestPart ? '更正最近一条回答「' + source!.text + '」' : '更正「' + item.text + '」',
+        onClick: () => setDraft(source!.text) }, item.latestPart ? '更正最近一条' : '更正')),
     ...olds.map(old => H('p', { key: old.id, className: 'prism-recall-old' },
       H('s', null, old.text), H(Badge, { H, item: old }), H(Source, { H, matter, cite: old.source, close }))),
-    draft !== null && H('form', { key: 'form', className: 'prism-recall-form', onSubmit: submit },
+    draft !== null && revisable && H('form', { key: 'form', className: 'prism-recall-form', onSubmit: submit },
       // 更正改写的是整条回答，所以预填这条回答的原话。
       H('input', { 'aria-label': '把回答「' + source!.text + '」更正为', value: draft, autoFocus: true, disabled: busy,
         onChange: (event: { target: HTMLInputElement }) => setDraft(event.target.value),

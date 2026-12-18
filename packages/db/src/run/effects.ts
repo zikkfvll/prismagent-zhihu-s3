@@ -1,6 +1,6 @@
-import { digest, reject, type Message, type OperationRecord } from '@prism/agent-core/run-store'
+import { digest, opObjectKey, reject, type Message, type OperationRecord } from '@prism/agent-core/run-store'
 import type { RunRecord } from '@prism/agent-core/ports'
-import type { MatterKey, OpKey, RunTx } from './schema.ts'
+import type { MatterKey, RunTx } from './schema.ts'
 
 export async function lockMessages(tx: RunTx, key: MatterKey, ids: readonly string[]) {
   const messages = new Map<string, Message>()
@@ -13,11 +13,14 @@ export async function lockMessages(tx: RunTx, key: MatterKey, ids: readonly stri
   return messages
 }
 
-function objectKey(id: OpKey, op: OperationRecord) {
-  if (op.op === 'set_lean') return digest(['slot', 'lean'])
-  if (op.op === 'set_fact' || op.op === 'mark') return digest(['slot', op.args.slot])
-  if (op.op === 'resolve_gap') return digest(['gap', op.args.gap])
-  return digest([id.run_id, id.step_no, id.op_no])
+export async function lockLedgerHeads(tx: RunTx, key: MatterKey, keys: readonly string[]) {
+  const heads = new Map<string, number>()
+  for (const ok of keys) {
+    const row = await tx.selectFrom('ledger_head').select('revision')
+      .where(e => e.and({ ...key, object_key: ok })).forUpdate().executeTakeFirst()
+    if (row) heads.set(ok, row.revision)
+  }
+  return heads
 }
 
 // 一次业务提交只升一个事项版本。结构化操作与旧的纯文本 candidate 隔离。
@@ -46,7 +49,7 @@ export async function writeOperations(
       await tx.insertInto('op_effect').values({ ...id, ...effect, state: direct ? 'applied' : 'pending' }).execute()
       // 待确认的归属与理由内容是两个效果，确认前绝不把归属推进到当前指针。
       if (!direct) continue
-      const object = { ...matter, object_key: objectKey(id, op) }
+      const object = { ...matter, object_key: opObjectKey(id.run_id, id.step_no, id.op_no, op) }
       const current = await tx.selectFrom('ledger_head').select('revision')
         .where(e => e.and(object)).forUpdate().executeTakeFirst()
       const revision = (current?.revision ?? 0) + 1

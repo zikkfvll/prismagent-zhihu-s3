@@ -115,7 +115,9 @@ export function toolScope(
   return {
     mode: profile.mode, role: ctx.role, grantVersion: ctx.grantVersion, invocation, purpose,
     allowed: registry.map(entry => entry.name).filter(name =>
-      name === 'read_source' || name === 'locate_quote' ? reads.includes(name) : actions.includes(name)),
+      name === 'read_source' || name === 'locate_quote' || name === 'search_materials'
+        ? reads.includes(name) && (name !== 'search_materials' || profile.mode === 'chat' && ctx.role === 'main')
+        : actions.includes(name)),
     readable: refs.filter(row => ctx.readableRefs.includes(row.ref)),
   }
 }

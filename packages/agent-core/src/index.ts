@@ -8,9 +8,14 @@ export * from './gaps.ts'
 export * from './context.ts'
 export * from './check-actions.ts'
 export * from './run-chat.ts'
-export * from './delivery-guard.ts'
-export { nativeBody, type DeliveryCut, type DeliveryStats, type Removal } from './delivery.ts'
+export * from './guard-client.ts'
+export {
+  hasInvalidQuote, nativeBody, quotations, reasonFor, stripMessageRefs,
+  type ClaimChecker, type DeliveryCut, type DeliveryStats, type Removal, type TextViolation,
+} from './delivery.ts'
+export type { ChatBoundaries, ChatChoice, ChatPrompt } from './chat-context.ts'
 export { splitToolMarkup } from './tool-markup.ts'
 export type { LoopInput, LoopPorts } from './step.ts'
 export { collect } from './stream.ts'
 export * from './run-task.ts'
+export * from './delegate.ts'

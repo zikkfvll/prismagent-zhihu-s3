@@ -26,14 +26,10 @@ export function blind(person: Person): Timeline {
   return { owner, name, twin, events: person.events.map(({ expected: _, ...e }) => e),
     checks: person.checks.map(({ after, date, known, words, purpose }) => ({ after, date, known, words, purpose })) }
 }
+export const HOLDOUT_V2_SHA256 = 'ca2075658c93de9190ffd52ff0753bc16dd2fdcd926d8607238b0ec7b45cac4f'
 const read = (file: string) => readFileSync(new URL('./corpus/' + file, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
-export function loadFrozen(split: Split): Person[] {
-  const body = read(split + '.json')
-  const hash = createHash('sha256').update(body).digest('hex')
-  assert.ok(read('SHA256.txt').split('\n').includes(hash + '  ' + split + '.json'), '语料校验不通过')
-  if (split === 'holdout') assert.equal(hash, 'e4709b1923e836d2fa30e6c02ef00f9e89dd80620e5b7857669e45d885f5399e')
-  const people: Person[] = JSON.parse(body)
-  assert.equal(people.length, split === 'development' ? 12 : 6)
+function validatePeople(people: Person[], expectedCount: number) {
+  assert.equal(people.length, expectedCount)
   assert.equal(new Set(people.map(p => p.owner)).size, people.length)
   for (const p of people) {
     assert.equal(p.checks.length, 5)
@@ -45,6 +41,20 @@ export function loadFrozen(split: Split): Person[] {
     }
   }
   return people
+}
+export function loadFrozen(split: Split): Person[] {
+  const body = read(split + '.json')
+  const hash = createHash('sha256').update(body).digest('hex')
+  assert.ok(read('SHA256.txt').split('\n').includes(hash + '  ' + split + '.json'), '语料校验不通过')
+  if (split === 'holdout') assert.equal(hash, 'e4709b1923e836d2fa30e6c02ef00f9e89dd80620e5b7857669e45d885f5399e')
+  return validatePeople(JSON.parse(body), split === 'development' ? 12 : 6)
+}
+export function loadHoldoutV2(): Person[] {
+  const body = read('holdout-v2.json')
+  const hash = createHash('sha256').update(body).digest('hex')
+  assert.ok(read('SHA256.txt').split('\n').includes(hash + '  holdout-v2.json'), '新留出集校验不通过')
+  assert.equal(hash, HOLDOUT_V2_SHA256)
+  return validatePeople(JSON.parse(body), 12)
 }
 
 type Revision = {

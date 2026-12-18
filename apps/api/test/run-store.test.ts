@@ -8,11 +8,11 @@ import {
   type ContextRow, type TaskPorts,
 } from '@prism/agent-core'
 import { fakeModel } from '@prism/model/fake'
-import type { RecoverableRunStore, StoreOptions } from '@prism/agent-core/run-store'
+import { opObjectKey, type RecoverableRunStore, type StoreOptions } from '@prism/agent-core/run-store'
 import {
   begin, bill, commit, firstMessage, input as createTask, only, op, report, start, startMs, storeContract, target,
 } from '@prism/api/testing/store-contract'
-import { answer, ask, authority, call, message, options, script, taskReport } from '@prism/api/testing'
+import { ask, authority, call, message, options, script, taskReport } from '@prism/api/testing'
 import type { RunTables } from '../../../packages/db/src/run/schema.ts'
 import { up } from '../../../packages/db/migrations/002.ts'
 import { sessionFor } from '../src/session/index.ts'
@@ -55,6 +55,8 @@ async function fixture(t: TestContext, options?: StoreOptions) {
       })
     }
     return {
+      revokeLedger: (...args) => withClock(s => s.revokeLedger(...args)),
+      chatHistory: (...args) => withClock(s => s.chatHistory(...args)),
       create: (...args) => withClock(s => s.create(...args)),
       get: (...args) => withClock(s => s.get(...args)),
       claim: (...args) => withClock(s => s.claim(...args)),
@@ -96,6 +98,11 @@ async function fixture(t: TestContext, options?: StoreOptions) {
 }
 
 storeContract('MySQL', fixture)
+
+function response(value:unknown):ReturnType<typeof script> {
+  return {events:[{type:'text_delta',text:JSON.stringify(value)},
+    {type:'usage',usage:{inputMissTokens:100,inputHitTokens:10,outputTokens:20}},{type:'done',stopReason:'stop'}]}
+}
 
 async function loop(t: TestContext) {
   const f = await fixture(t)
@@ -140,24 +147,27 @@ test('任务从 MySQL 暂停、重建连接，用 #8 的新增原话接续，终
   assert.equal(final.step, 3)
 })
 
-test('对话经 MySQL 在同一事务提交逐字候选和费用，读取新版本再交付回答', async t => {
+test('对话主旁路分别结票，MySQL 终态同事务提交逐字候选和答复，读取新版本再交付', async t => {
   const { left, a, ports, access, args, first } = await loop(t)
   const created = await left.create({ ...createTask(a), profile: { mode: 'chat', funding: 'team' }, plan: [] })
   const current = await left.claim(target(created), 'owner', 10_000)
-  ports.runs = { ...left, async finishAttempt(input) {
-    const result = await left.finishAttempt(input)
-    if (result.run) access.matterVersion = (await left.get(a, current.runId)).matterVersion
+  ports.runs = { ...left, async finish(...input) {
+    const result = await left.finish(...input)
+    access.matterVersion = (await left.get(a, current.runId)).matterVersion
     return result
   } }
-  ports.model = fakeModel([script(call('propose', { ops: [
-    { op: 'add_route', label: '周六', from: { ref: 'm1', quote: '周六' } },
-  ] }), answer())])
-  assert.equal((await runChat(current, ports, args)).source, 'model')
+  const side={boundaries:{corrections:[],refusals:[],reopened:[],stop_asking:false},
+    ops:[{op:'add_route',label:'周六',from:{ref:'m1',quote:'周六'}}]}
+  ports.modelFor = lane => fakeModel([lane==='body' ?
+    script(call('answer',{segments:[{cites:['m1'],text:'收到。'}],next:[]})) : response(side)])
+  assert.equal((await runChat(current, ports, {...args,independent:true})).source, 'model')
   const final = await left.get(a, current.runId)
   assert.equal(final.status, 'done')
   assert.equal(final.matterVersion, 2)
-  assert.equal(final.budget.calls, 1)
-  assert.equal(final.budget.money.settled, 141)
+  assert.equal(final.budget.calls, 2)
+  assert.equal(final.budget.money.settled, 282)
+  assert.equal(final.step,2)
+  assert.equal((await left.chatHistory(a))[0].checkedMessageIds?.first,1)
   const saved = await first.withTables<RunTables>().selectFrom('op_source').select(['message_id', 'quote'])
     .where('run_id', '=', current.runId).execute()
   assert.deepEqual(saved, [{ message_id: firstMessage.id, quote: '周六' }])
@@ -257,4 +267,51 @@ test('分别中断预留和效果写入都完整回滚，再投同一回执仅�
   const source = await db.selectFrom('op_source').select(['message_id', 'start_offset', 'end_offset', 'quote'])
     .where('run_id', '=', run.runId).execute()
   assert.deepEqual(source, [{ message_id: 'first', start_offset: 4, end_offset: 8, quote: '只有半天' }])
+})
+
+test('MySQL 新拒谈经审核入账，本人撤销是幂等事件，不造来源或付费尝试', async t=>{
+  const {left,a,ports,access,args,first}=await loop(t)
+  const initial=await left.create({...createTask(a),profile:{mode:'chat',funding:'team'},plan:[]})
+  const r=await left.claim(target(initial),'owner',20_000)
+  ports.runs={...left,async finish(...input){
+    const saved=await left.finish(...input)
+    access.matterVersion=saved.matterVersion
+    return saved
+  }}
+  const side={boundaries:{corrections:[],refusals:[{topic:'时长',from:{ref:'m1',quote:'只有半天'}}],reopened:[],stop_asking:false},ops:[]}
+  const verdict={s:[{i:0,f:0,st:0,sr:'ok',rf:0,rr:'ok',hq:0,hr:'ok'}],q:null,fq:null,ro:[]}
+  ports.modelFor=lane=>fakeModel([lane==='body'?script(call('answer',{segments:[{cites:[],text:'已了解。'}],next:[]})):
+    response(lane==='side'?side:verdict)])
+  const out=await runChat(r,ports,{...args,independent:true})
+  assert.equal(out.source,'model')
+  const [record]=await left.chatHistory(a)
+  const key=opObjectKey(r.runId,101,0,record.ops[0])
+  const command={scope:a,requestId:'withdraw',expectedMatterVersion:2,targetObjectKey:key,targetRevision:1,action:'withdraw' as const}
+  const result=await left.revokeLedger(command)
+  assert.deepEqual(result,{matterVersion:3,revision:2})
+  assert.deepEqual(await left.revokeLedger(command),result)
+  assert.equal((await left.chatHistory(a))[1].ops[0].op,'revoke_ledger')
+  const db=first.withTables<RunTables>()
+  const event=await db.selectFrom('run_request').select('run_id').where('owner_id','=',a.userId)
+    .where('request_id','=','withdraw').executeTakeFirstOrThrow()
+  assert.equal((await left.get(a,event.run_id)).step,2)
+  for(const table of ['op_source','run_attempt'] as const){
+    assert.deepEqual(await db.selectFrom(table).select('run_id').where('run_id','=',event.run_id).execute(),[])
+  }
+})
+test('MySQL 在创建日账时遭遇死锁，仅重试短事务，不重发模型或重复占用',async t=>{
+  const {first,client,session,left,a,dailyHolds}=await fixture(t)
+  const r=await start(left,a)
+  let count=0
+  const injected=client(first.withPlugin({
+    transformQuery({node}){
+      if(node.kind==='InsertQueryNode'&&node.into?.table.identifier.name==='budget_bucket'&&++count===1)
+        throw Object.assign(new Error('retry transaction'),{code:'ER_LOCK_DEADLOCK'})
+      return node
+    },async transformResult({result}){return result},
+  }),session)
+  assert.equal((await injected.beginAttempt(begin(r))).kind,'started')
+  assert.equal(count,3)
+  assert.deepEqual(await dailyHolds(),[[46000,0,0],[46000,0,0]])
+  assert.equal((await left.get(a,r.runId)).budget.calls,1)
 })

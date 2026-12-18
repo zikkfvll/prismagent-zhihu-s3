@@ -204,3 +204,27 @@ test('补充句的跨事项范围取两条原话的交集，删副本后不得�
     await verify()
   }
 })
+
+test('本人管理与模型读权分离，单轮摘录自然过期不撤销保留，显式撤权不复活',async ()=>{
+  const {memory:m,lab} = example()
+  const saveOnly = {...allow,cite:false,recommend:false}
+  await m.grant(0,saveOnly)
+  const stored = await add(m)
+  const here = lab.open('own',{...binding,turn:'new'})
+  const scope = {...binding.scope,matterId:'other'}
+  lab.seed('own',scope,[])
+  const peer = lab.open('own',{...binding,scope})
+  await peer.grant(1,allow)
+  assert.deepEqual(await peer.manage(),[])
+  assert.deepEqual((await here.manage()).map(f=>f.id),stored.ids)
+  assert.deepEqual(await here.review(),[])
+  assert.deepEqual(await here.visible(q),[])
+  assert.equal(await here.quote(stored.ids[0],q),null)
+  await here.grant(2,{...saveOnly,excerpt:false,cite:true})
+  assert.equal((await here.quote(stored.ids[0],q))?.id,stored.ids[0])
+  await here.grant(3,{...saveOnly,excerpt:false,retain:false})
+  assert.deepEqual(await here.manage(),[])
+  await here.grant(4,allow)
+  assert.deepEqual(await here.manage(),[])
+  assert.deepEqual(await here.visible(q),[])
+})

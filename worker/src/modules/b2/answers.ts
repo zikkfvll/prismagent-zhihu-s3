@@ -93,7 +93,7 @@ export function reviseAnswer(context: CommandContext): CommandResult {
   const { sql, command, now } = context, matterId = context.matterId!
   const state = sql.exec('SELECT turn_allowance,dialogue_topic_revision,topic_basis_revision FROM matter_state WHERE matter_id=?', matterId).one()
   if (state.dialogue_topic_revision !== state.topic_basis_revision) throw new ApiError(422,'RULE_VIOLATION','请先重新梳理新题。')
-  const target = sql.exec(`SELECT message_id,slot,text,reply_to_message_id FROM message WHERE matter_id=? AND message_id=?
+  const target = sql.exec(`SELECT message_id,slot,reply_to_message_id FROM message WHERE matter_id=? AND message_id=?
     AND role='user' AND kind IN ('answer','skip') AND via IS NULL AND topic_revision=${CURRENT_TOPIC}`, matterId, String(command.target)).toArray()[0]
   if (!target) throw new ApiError(404, 'NOT_FOUND', '找不到要修改的回答。')
   if (!target.reply_to_message_id) {
@@ -113,8 +113,8 @@ export function reviseAnswer(context: CommandContext): CommandResult {
       WHERE message_id=?`, now, String(item.message_id))
     retired.push(String(item.message_id))
   }
-  // 先按改前的原话撤掉这条回答在三项背景里的内容，其他回答的内容保留；A1 结合新回答重新记。
-  dropAnswerFromBackground(sql, matterId, messageId, String(target.text), now)
+  // 先按来源撤掉这条回答在三项背景里的内容，其他回答的内容保留；A1 结合新回答重新记。
+  const notice = dropAnswerFromBackground(sql, matterId, messageId, now)
   sql.exec('UPDATE message SET kind=?,text=?,updated_at=? WHERE message_id=?', skip ? 'skip' : 'answer', text, now, messageId)
   if (skip) {
     sql.exec(`DELETE FROM checklist_item WHERE matter_id=? AND topic_revision=${CURRENT_TOPIC} AND source_message_id=?
@@ -123,28 +123,27 @@ export function reviseAnswer(context: CommandContext): CommandResult {
       WHERE matter_id=? AND topic_revision=${CURRENT_TOPIC} AND source_message_id=? AND status<>'irrelevant'`, now, matterId, messageId)
   } else if (slot) {
     // 这一项若已由其他回答或实验更新，保留其当前值。
-    const prior = sql.exec(`SELECT source_message_id,value_text FROM checklist_item WHERE matter_id=?
+    const prior = sql.exec(`SELECT source_message_id FROM checklist_item WHERE matter_id=?
       AND topic_revision=${CURRENT_TOPIC} AND slot=?`, matterId, slot).toArray()[0]
     if (prior?.source_message_id === messageId || (!prior && (slot !== 'reason' || currentReasons(sql, matterId).length === 0))) {
-      // 三项背景里其他回答的内容已在上面保留下来，新文字接在后面。
-      const rest = prior && ['limit', 'deadline', 'experience'].includes(slot) ? String(prior.value_text) + '；' : ''
-      saveAnswerSlot(sql, matterId, slot, rest + text, messageId, now)
+      saveAnswerSlot(sql, matterId, slot, text, messageId, now)
     }
   }
   sql.exec("UPDATE matter_state SET loss_note='',understanding_reason='',is_understanding_enough=0,updated_at=? WHERE matter_id=?", now, matterId)
   const noteId = uuidv7(now)
+  const update = '这一题的回答已更新，AI 会结合新的回答继续提问。' + (notice ?? '其余回答已保留。')
   sql.exec(`INSERT INTO message(message_id,matter_id,role,kind,text,place,created_at,updated_at)
-    VALUES(?,?,'ai','note','这一题的回答已更新，AI 会结合新的回答继续提问；其余回答已保留。','chat',?,?)`,
-    noteId, matterId, now, now)
+    VALUES(?,?,'ai','note',?,'chat',?,?)`,
+    noteId, matterId, update, now, now)
   const taskId = enqueueQuestion(sql, matterId, context.userId, 'ask_next', context.requestId, now, messageId)
   if (projectDialogue(sql, matterId).length >= Number(state.turn_allowance)) {
     sql.exec("UPDATE message SET kind='limit' WHERE task_id=?", taskId)
   }
   const snapshot = projectMatter(sql, matterId, 0)
-  return { userCommit: true, data: { taskId }, events: [
+  return { userCommit: true, data: { taskId, notice }, events: [
     ...retired.map(id => ({ type: 'message', payload: { message: { id, role: 'ai', kind: 'note', text: '', place: 'chat', done: true } } })),
     { type: 'message', payload: { message: { id: messageId, role: 'user', kind: skip ? 'skip' : 'answer', text, ...(slot ? { slot } : {}), place: 'chat', done: true } } },
-    { type: 'message', payload: { message: { id: noteId, role: 'ai', kind: 'note', text: '这一题的回答已更新，AI 会结合新的回答继续提问；其余回答已保留。', place: 'chat', done: true } } },
+    { type: 'message', payload: { message: { id: noteId, role: 'ai', kind: 'note', text: update, place: 'chat', done: true } } },
     pendingQuestion(sql, taskId),
     { type: 'patch', payload: { set: { known: snapshot.known, knownNotes: snapshot.knownNotes, dialogue: snapshot.dialogue, clues: snapshot.clues,
       loss: '', understandingReason: '', understandingEnough: false, generating: true } } },
@@ -208,8 +207,10 @@ export function undoAnswer(context: CommandContext): CommandResult {
     sql.exec(`UPDATE gen_task SET target_id=NULL,updated_at=? WHERE task_id=? AND status IN ('pending','running','uncertain')`, now, item.task_id)
     sql.exec(`UPDATE message SET kind='note',text='',slot=NULL,why=NULL,options_json=NULL,reflection_text=NULL,is_done=1,updated_at=? WHERE message_id=?`, now, item.message_id)
   }
-  // 这次回答写进清单的内容一并撤销。
-  sql.exec(`DELETE FROM checklist_item WHERE matter_id=? AND topic_revision=${CURRENT_TOPIC} AND source_message_id=?`, matterId, answer.message_id)
+  // 背景可能还有其他回答的贡献。撤销当前来源，留下其余回答。
+  const notice = dropAnswerFromBackground(sql, matterId, String(answer.message_id), now)
+  sql.exec(`DELETE FROM checklist_item WHERE matter_id=? AND topic_revision=${CURRENT_TOPIC} AND source_message_id=?
+    AND slot NOT IN ('limit','deadline','experience')`, matterId, answer.message_id)
   sql.exec(`UPDATE lab_reason SET status='removed',suggested_route_id=NULL,revision=revision+1,updated_at=?
     WHERE matter_id=? AND topic_revision=${CURRENT_TOPIC} AND source_message_id=? AND status='active'`,now,matterId,answer.message_id)
   const routes = sql.exec(`UPDATE matter_route SET status='withdrawn',is_lean=0,quote='',detail=NULL,
@@ -227,7 +228,7 @@ export function undoAnswer(context: CommandContext): CommandResult {
   sql.exec("UPDATE matter_state SET loss_note='',understanding_reason='',is_understanding_enough=0,updated_at=? WHERE matter_id=?", now, matterId)
   const snapshot = projectMatter(sql, matterId, 0)
   resetMatterEvents(sql, matterId, snapshot, now)
-  return { userCommit: true, data: {}, events: [
+  return { userCommit: true, data: { notice }, events: [
     eventPatch({ known: snapshot.known, knownNotes: snapshot.knownNotes, loss: '', understandingReason: '', understandingEnough: false, generating: false, dialogue: snapshot.dialogue }),
   ] }
 }

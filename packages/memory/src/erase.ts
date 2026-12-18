@@ -9,7 +9,7 @@ function depends(f: Fact, roots: Set<string>) {
   return roots.has(f.rootId) || f.dependsOn?.some(root => roots.has(root))
 }
 // 反向闭包覆盖切片和依赖原话才能成立的补充。独立的显式更正不继承旧文本。
-function closure(facts: Fact[], roots: Set<string>) {
+export function closure(facts: Fact[], roots: Set<string>) {
   let size
   do {
     size = roots.size

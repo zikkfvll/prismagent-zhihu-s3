@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blind, load, loadFrozen, splits } from './corpus.ts'
+import { blind, load, loadFrozen, loadHoldoutV2, splits } from './corpus.ts'
 import { budget, correct, enforce, f1, metrics, type Hit, type Observation, type Sample } from './score.ts'
 import { compare } from './run.ts'
 
@@ -113,4 +113,21 @@ test('开发集四臂重放，按预注册检查授权保护项和可见集合',
     assert.equal(a.result.commands, 58)
   }
   assert.equal(results.arms.find(a => a.arm === 'memory')!.result.visibilityErrors, 0)
+})
+
+test('新留出集 holdout-v2 冻结 12 人 60 问，与原 24 人完全不重叠且执行侧不持有真值', () => {
+  const prev = splits.flatMap(s => load(s))
+  const prevOwners = new Set(prev.map(p => p.owner))
+  const prevNames = new Set(prev.map(p => p.name))
+  const prevSlots = new Set(prev.flatMap(p => p.events.flatMap(e => 'slot' in e ? [e.slot] : [])))
+  const next = loadHoldoutV2()
+  assert.equal(next.length, 12)
+  assert.equal(next.flatMap(p => p.checks).length, 60)
+  assert.equal(next.flatMap(p => p.checks).filter(q => q.refuse).length, 19)
+  for (const person of next) {
+    assert.ok(!prevOwners.has(person.owner))
+    assert.ok(!prevNames.has(person.name))
+    for (const e of person.events) if ('slot' in e) assert.ok(!prevSlots.has(e.slot))
+    assert.doesNotMatch(JSON.stringify(blind(person)), /"(expected|allowed|forbidden|refuse|visible)"/)
+  }
 })

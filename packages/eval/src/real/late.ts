@@ -3,9 +3,16 @@ import type { Model, ModelEvent } from '@prism/model'
 // 评测宿主只在业务截止时分离回执。主动取消仍立刻停止网络。
 // 不重发请求。计时截止后，同一条流只供外层账本对账，不进入下一轮上下文。
 export function deadlineView(inner: Model) {
+  const drains: (() => Promise<void>)[] = []
   let drained: Promise<void> = Promise.resolve()
   let retired = false
   const model: Model = {
+    reasoningBytes: req => inner.reasoningBytes?.(req) ?? 0,
+    fork: inner.fork && (thinking => {
+      const child = deadlineView(inner.fork!(thinking))
+      drains.push(child.drain)
+      return child.model
+    }),
     // runChat 在退出时会清理推理。对已隔离的流，提前清理会令 createModel
     // 终止读取，丢掉同一请求的末帧回执。此时禁止复用，在流结束后清理。
     discardReasoning() { if (!retired) inner.discardReasoning() },
@@ -54,5 +61,5 @@ export function deadlineView(inner: Model) {
       }
     },
   }
-  return { model, drain: () => drained }
+  return { model, drain: async (): Promise<void> => { await Promise.all([drained, ...drains.map(d => d())]) } }
 }

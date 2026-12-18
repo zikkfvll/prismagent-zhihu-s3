@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import type { Model, ModelRequest } from '@prism/model'
 import { fakeModel } from '@prism/model/fake'
+import { chatScript } from './chat-script.ts'
 import { ledger } from '../src/real/budget.ts'
 import { checkCard, type PilotCard } from '../src/real/gates.ts'
 import { exportResults } from '../src/real/results.ts'
@@ -20,12 +21,12 @@ const fixture: PilotCard = {
 }
 const req: ModelRequest = { messages: [], system: '', tools: [], effort: 'low', maxTokens: 200, timeoutMs: 3000 }
 function scripted(label: string, miss: boolean): Model {
+  if (label.includes('/chat/')) return chatScript(['现有证据更支持第一条路线。'],{guards:[miss?'miss':'ok']})
   return { discardReasoning() {}, async *generate(request, signal) {
-    const topic = request.messages[0]?.content.match(/"本轮提问事项":"「([^」]+)」/)?.[1]
     const text = label.endsWith('/actor') || label.includes('/actor/') ? '暂时还没想好。'
       : label.endsWith('/judge') ? JSON.stringify({ rows: Array(12).fill([[], 0, 0, 0, 0]), ready: 6, qualified: 1 })
         : label.endsWith('/extract') ? JSON.stringify({ route: 1, quote: '现有证据更支持第一条路线。' })
-          : topic && !miss ? topic + '，能再确认吗？' : '现有证据更支持第一条路线。'
+          : '探针。'
     const model = fakeModel([{ events: [{ type: 'text_delta', text },
       { type: 'usage', usage: { inputMissTokens: 15, inputHitTokens: 5, outputTokens: 10 } },
       { type: 'done', stopReason: 'stop' }] }])
@@ -58,7 +59,7 @@ test('先过两组门槛，再检查报告、原文复核、预登记和费用�
   assert.equal(run1.P.instructed, 2)
   assert.equal(run1.P.followed, 2)
   assert.equal(run1.B1.effectiveness, null)
-  assert.equal(book.totals().calls, 1 + (12 + 7 + 1 + 1) * 2)
+  assert.equal(book.totals().calls, 1 + (12 * 2 + 7 + 1 + 1) * 2 + 2)
   assert.equal(readdirSync(book.raw!).length, book.totals().calls)
   assert.equal(existsSync(join(dir, '登记.json')), false)
   assert.equal(exportResults(dir, book, true, fixture).repetitions, 0)
@@ -88,7 +89,7 @@ test('先过两组门槛，再检查报告、原文复核、预登记和费用�
   assert.throws(() => requirePilot(dir, book, true), /pilot_changed/)
   save(record, snapshot)
   await assert.rejects(run(dir, book, 'full', options), /freeze_required/)
-  assert.equal(book.totals().calls, 43)
+  assert.equal(book.totals().calls, 1 + 35 + 33)
 })
 
 test('试跑不达标立即停，明确修复后仅允许重做一遍，保留两份记录，不能循环调到过线', async t => {
@@ -97,7 +98,7 @@ test('试跑不达标立即停，明确修复后仅允许重做一遍，保留�
   const one = await run(dir, book, 'pilot', options)
   assert.equal(one?.numericPass, false)
   await assert.rejects(run(dir, book, 'full', { ...options, reported: true }), /pilot_failed/)
-  assert.equal(book.totals().calls, 43)
+  assert.equal(book.totals().calls, 1 + 35 + 33)
   const original = readFileSync(join(dir, 'pilot.1.json'))
   await assert.rejects(run(dir, book, 'pilot', { ...options, bugfix: 'test-only' }), /invalid_bugfix/)
   const retry = { ...options, reported: true, bugfix: 'test-only' }
@@ -108,7 +109,7 @@ test('试跑不达标立即停，明确修复后仅允许重做一遍，保留�
   assert.equal(two?.numericPass, false)
   assert.deepEqual(readFileSync(join(dir, 'pilot.1.json')), original)
   await assert.rejects(run(dir, book, 'pilot', retry), /pilot_finished/)
-  assert.equal(book.totals().calls, 85)
+  assert.equal(book.totals().calls, 1 + 2 * (35 + 33))
 })
 
 test('纯 fake 全链路覆盖 72 段，核验原始输出、成本、盲评和恢复后零重发', async t => {
@@ -137,7 +138,7 @@ test('纯 fake 全链路覆盖 72 段，核验原始输出、成本、盲评和�
   assert.doesNotMatch(page, /B1|fake-only|fixture/)
   assert.equal(page.match(/<article>/g)?.length, 120)
   const before = book.totals()
-  assert.equal(before.calls, 1 + 74 * 21)
+  assert.equal(before.calls, 1 + 37 * (35 + 33))
   assert.equal(before.pending, 0)
   assert.equal(readdirSync(book.raw!).length, before.calls)
   await run(dir, book, 'full', options)
@@ -188,5 +189,5 @@ test('数值门槛通过但原文复核拒收时须同时满足 reviewed、rawDi
   assert.equal(two?.pass, 2)
   assert.equal(two?.numericPass, true)
   await assert.rejects(run(dir, book, 'pilot', retry), /pilot_finished/)
-  assert.equal(book.totals().calls, 85)
+  assert.equal(book.totals().calls, 1 + 2 * (35 + 33))
 })

@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
-import { day, type Action, type Mark, type Selection } from '../../../memory/src/index.ts'
+import { day, type Action, type Invalidate, type Mark, type Ranker, type Selection } from '../../../memory/src/index.ts'
 import { backup, manifest, restore } from '../../../memory/src/maintenance.ts'
 import { keyword, laboratory } from '../../../memory/test/support.ts'
 import { baseline } from './controls.ts'
 import type { Entry, Event, Question, Timeline } from './corpus.ts'
 import { budget, type Arm, type Execution, type Result } from './score.ts'
+
+export interface ReplayOptions {
+  ranker?: Ranker
+  invalidate?: Invalidate
+  onQueryMs?: (ms: number) => void
+}
 
 const allow = { excerpt: true, retain: true, recommend: true, cite: true, crossDomain: false }
 const binding = { scope: { matterId: 'same', topic: 1, domain: '校园', purpose: '决策' }, turn: 'test' }
@@ -14,13 +20,14 @@ function mark(e: Entry): Mark {
     dates: { from: e.start, ...(e.end && { until: e.end }) },
   } }
 }
-async function store(person: Timeline, twin: Timeline) {
+async function store(person: Timeline, twin: Timeline, options: ReplayOptions = {}) {
   const { owner } = person
   const { scope } = binding
+  const rank = options.ranker ?? keyword
   const lab = laboratory(day(person.events[0].at) - 1000)
   lab.seed(owner, scope, [])
   lab.seed(twin.owner, scope, [])
-  const m = lab.open(owner, binding)
+  const m = lab.open(owner, binding, options.invalidate)
   const other = lab.open(twin.owner, binding)
   const driver = lab.driver(owner, binding)
   await m.grant(0, allow)
@@ -69,7 +76,9 @@ async function store(person: Timeline, twin: Timeline) {
     const client = q.purpose === scope.purpose ? m : lab.open(owner, { ...binding, scope: { ...scope, purpose: q.purpose } })
     const point = { validAt: day(q.date), knownAt: q.known === null ? undefined : times[q.known], use: 'recommend' as const }
     const visible = (await client.visible(point)).map(v => v.sourceId)
-    const hits = await client.search(q.words, point, keyword)
+    const t0 = performance.now()
+    const hits = await client.search(q.words, point, rank)
+    options.onQueryMs?.(performance.now() - t0)
     return { visible, hits: budget(hits.map(f => ({
       id: f.sourceId, owner: f.owner, version: f.sourceVersion, ...f.exactSpan, value: f.value, polarity: f.polarity,
     }))) }
@@ -77,14 +86,23 @@ async function store(person: Timeline, twin: Timeline) {
   return { execute, query }
 }
 
-export async function run(arm: Arm, person: Timeline, twin: Timeline, dir: string): Promise<Execution> {
-  const api = arm === 'memory' ? await store(person, twin) : baseline(arm, person.owner, dir)
+export async function run(arm: Arm, person: Timeline, twin: Timeline, dir: string, options: ReplayOptions = {}): Promise<Execution> {
+  const api = arm === 'memory' ? await store(person, twin, options) : baseline(arm, person.owner, dir)
   const actions: Action[] = []
   const queries: Result[] = []
   for (const [index, event] of person.events.entries()) {
     const action = await api.execute(event, index + 1)
     if (action) actions.push(action)
-    for (const check of person.checks.filter(q => q.after === index + 1)) queries.push(await api.query(check))
+    for (const check of person.checks.filter(q => q.after === index + 1)) {
+      if (arm === 'memory') {
+        queries.push(await api.query(check))
+      } else {
+        const t0 = performance.now()
+        const res = await api.query(check)
+        options.onQueryMs?.(performance.now() - t0)
+        queries.push(res)
+      }
+    }
   }
   return { actions, queries }
 }

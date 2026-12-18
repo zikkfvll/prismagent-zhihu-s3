@@ -42,7 +42,8 @@ export function installSelectedProfiles(sql: SqlExecutor, matterId: string, prof
     // for that slot. The topic explicitly entered for this matter always takes precedence.
     sql.exec(`INSERT INTO checklist_item(matter_id,slot,value_text,status,origin,profile_id,updated_at,topic_revision)
       VALUES(?, ?, ?, 'confirmed','profile',?,?,${CURRENT_TOPIC}) ON CONFLICT(matter_id,topic_revision,slot) DO UPDATE SET carried_from_topic_revision=NULL,
-      value_text=excluded.value_text,profile_id=excluded.profile_id,updated_at=excluded.updated_at
+      value_text=excluded.value_text,profile_id=excluded.profile_id,source_message_id=NULL,note_status=NULL,
+      background_sources_json=NULL,updated_at=excluded.updated_at
       WHERE checklist_item.origin='profile'`, matterId, slot, item.text, item.id, now)
   }
 }

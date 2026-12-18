@@ -1,0 +1,106 @@
+/* 沿用桌面与手机定稿的丹青字体、纸色和山水。面板和弹窗保留各自的排版。 */
+html:has(.p1-app), body:has(.p1-app) { overflow: hidden; scrollbar-gutter: auto }
+.p1-app {
+  --paper: #fffaf1;
+  position: fixed; inset: 0; display: flex; flex-direction: column;
+  color: var(--ink, #1f2722); font: 17px/1.75 var(--danqing-dialogue-face, "Prism Danqing Dialogue", serif);
+  background-color: var(--bg, #faf2e5);
+  background-image: linear-gradient(#fcf7f0da, #faf4e8b8 60%, #faf4e891), var(--archive-scene, var(--pdf-paper-image, none));
+  background-position: center bottom; background-size: cover; background-repeat: no-repeat;
+  overflow-wrap: anywhere; padding-bottom: env(safe-area-inset-bottom);
+}
+.p1-app [hidden] { display: none }
+.p1-app > header, .p1-app > header > div, .p1-line, .p1-tools, .p1-input {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+}
+.p1-app > header {
+  justify-content: space-between; padding: 14px clamp(18px, 4vw, 68px); border-bottom: 1px solid var(--line);
+  background: #fcf6eadb; color: var(--primary-deep); font-size: 15px;
+}
+.p1-app > header strong { font: 23px/1.3 Georgia, serif; letter-spacing: -.5px }
+.p1-app > header span { border-inline-start: 1px solid var(--line-strong); padding-left: 14px }
+.p1-status { padding: 10px 20px; background: var(--paper); text-align: center }
+.p1-status[role=alert] { color: #853b26 }
+.p1-layout {
+  flex: 1; min-height: 0; display: grid; grid-template-columns: 192px minmax(0,1fr); gap: 4vw;
+  width: min(100%, 1440px); margin: 0 auto; padding-inline: clamp(16px, 4vw, 60px);
+}
+.p1-layout > nav { padding: 44px 0; display: flex; flex-direction: column; gap: 8px; overflow: auto }
+.p1-layout > main { min-width: 0; min-height: 0; overflow: auto; scrollbar-gutter: stable; scroll-padding-block: 12px }
+.p1-app :where(button:not(.prism-cite)) {
+  cursor: pointer; display: inline-flex; gap: 7px; align-items: center; justify-content: center;
+  border-radius: 9px; border: 1px solid var(--primary-line); padding: 6px 14px; min-height: 39px;
+  color: var(--primary-deep, #214938); background: #fffaf0d9; font: inherit; font-size: 15px;
+}
+.p1-layout > nav button { justify-content: start; gap: 10px; background: transparent; border-color: transparent; padding: 12px; font-size: 17px }
+.p1-app :where(button:hover:not(:disabled,.prism-cite)), .p1-layout > nav button[aria-current] {
+  background-color: var(--primary-soft); color: var(--primary-deep); border-color: #ccd9c7;
+}
+.p1-layout > nav button:not([aria-current]):not(:hover) {
+  background: linear-gradient(95deg, #fffaf1cc, #fffaf19c 76%, transparent);
+}
+.p1-layout > nav button[aria-current] { background: #e6ebdc; border-color: #bacab3 }
+.p1-app .p1-primary { background-color: var(--primary); color: white; border-color: var(--primary) }
+.p1-app .p1-primary:hover:not(:disabled) { background-color: var(--primary-hover) }
+.p1-app :disabled { cursor: default; opacity: .53 }
+.p1-app :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px }
+.p1-panel, .p1-chat { width: min(100%, 850px); margin: 0 auto }
+.p1-panel { padding: 36px 6px 90px }
+.p1-app :is(.p1-chat, .p1-panel) :is(h1,h2) { font-family: "Prism Danqing Kai", serif; font-weight: 400; color: var(--primary-deep) }
+.p1-app :is(.p1-chat, .p1-panel) h1 { font-size: clamp(27px, 3vw, 40px); line-height: 1.3; margin-block: 0 16px }
+.p1-panel h2 { font-size: 23px; margin-block: 18px 8px }
+.p1-app :is(.p1-chat, .p1-panel) small { display: block; color: #53675c; font-size: 14px }
+.p1-app :is(.p1-chat, .p1-panel) :is(input:not([type=checkbox]), textarea, select) {
+  display: block; padding: 10px; resize: vertical; margin-block: 5px; border: 1px solid var(--line-strong);
+  color: inherit; font: inherit; font-size: 16px; width: 100%; min-width: 0; border-radius: 8px; background: #fffdf7;
+}
+.p1-box, .p1-line { margin-block: 12px; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: #fffdf8e8; min-width: 0 }
+.p1-box > * + * { margin-block-start: 10px }
+.p1-box :is(ul,ol), .p1-reply ul { padding-inline-start: 22px }
+.p1-box legend { padding: 1px 10px; font-size: 19px; color: var(--primary-deep) }
+.p1-box legend + .p1-check input { scroll-margin-block-start: 4rem }
+.p1-panel :is(h1,h2)[tabindex]:focus-visible { outline-offset: 0 }
+.p1-line { justify-content: space-between }
+.p1-line > label { flex: 1; min-width: 120px }
+.p1-check { display: flex; gap: 9px; align-items: center; cursor: pointer }
+.p1-check input { width: 18px; height: 18px; accent-color: var(--primary); flex-shrink: 0 }
+.p1-tools { gap: 6px 16px }
+.p1-tools button { background: transparent; padding: 1px 0; min-height: 30px; font-size: 14px; border: 0; color: var(--primary) }
+.p1-chat { height: 100%; display: flex; flex-direction: column; padding: 0 6px 24px }
+.p1-thread { flex: 1; min-height: 0; overflow: auto; padding: 35px 12px 20px; scroll-padding-block: 20px }
+.p1-thread p { white-space: pre-wrap }
+.p1-welcome { text-align: center; min-height: 100%; display: grid; align-content: center; color: var(--ink-2) }
+.p1-seal { margin: 0 auto 23px; padding: 8px; border: 1px solid #99412b; color: #99412b; display: flex; transform: rotate(-5deg) }
+.p1-said, .p1-reply { padding: 13px 20px; width: fit-content; max-width: 88%; margin-bottom: 24px; border-radius: 15px; font-size: 19px }
+.p1-said { margin-inline-start: auto; border-bottom-right-radius: 3px; background: #e3eddf }
+.p1-said:has(form) { width: 100% }
+.p1-reply { background: #fffdf8e8; border: 1px solid var(--line); border-bottom-left-radius: 3px }
+.p1-reply [data-question] { color: var(--primary-deep); font: 23px/1.5 "Prism Danqing Kai", serif; margin-top: 6px }
+.p1-reply .prism-cite { margin-inline: 4px }
+.p1-quote { display: block; padding-left: 12px; margin-top: 7px; border-left: 2px solid var(--line-strong); font-size: 15px }
+.p1-composer { padding-top: 16px; border-top: 1px solid var(--line-strong) }
+.p1-input { background: #fffdf7fa; border: 1px solid #c4d1bd; border-radius: 16px; padding: 10px 14px; box-shadow: 0 7px 20px #4432190a }
+.p1-app .p1-chat .p1-input textarea { flex: 1; margin: 0; border: 0; resize: none; background: transparent; font-size: 18px }
+.p1-composer .p1-check { width: fit-content; padding-top: 8px; font-size: 14px }
+@media (max-width:760px) {
+  .p1-app :where(button:not(.prism-cite)) { min-height: 44px }
+  .p1-app > header { padding: 10px 14px; font-size: 13px }
+  .p1-app > header strong { font-size: 19px }
+  .p1-app > header > div { gap: 8px }
+  .p1-app > header span { padding-left: 8px; font-size: 12px }
+  .p1-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); gap: 0; padding-inline: 10px }
+  .p1-layout > nav { flex-direction: row; padding: 9px 0; gap: 4px; flex-wrap: wrap }
+  .p1-layout > nav button { padding: 3px 8px; min-height: 44px; font-size: 15px; gap: 5px }
+  .p1-layout > nav button:not([aria-current]):not(:hover) { background: #fffaf1bd }
+  .p1-layout > nav .glyph { width: 17px }
+  .p1-panel { padding: 18px 2px 48px }
+  .p1-box, .p1-line { padding: 12px }
+  .p1-chat { padding: 0 1px 10px }
+  .p1-tools button { min-height: 44px; min-width: 44px; padding-inline: 2px }
+  .p1-reply .prism-cite { min-width: 44px; min-height: 44px; border-radius: 22px; font-size: 14px }
+  .p1-reply .prism-cite::after { display: none }
+  .p1-thread { padding: 14px 5px }
+  .p1-input { padding: 6px; gap: 4px }
+  .p1-said, .p1-reply { font-size: 17px; padding: 12px; margin-bottom: 15px; max-width: 94% }
+  .p1-reply [data-question] { font-size: 20px }
+}

@@ -9,6 +9,7 @@ import matterLedgerSql from '../../../scripts/sql/migrations/0008_matter_ledger.
 import ledgerDialogueSql from '../../../scripts/sql/migrations/0009_ledger_dialogue.sql'
 
 import explanationsSql from '../../../scripts/sql/migrations/0010_explanations.sql'
+import backgroundSourcesSql from '../../../scripts/sql/migrations/0011_background_sources.sql'
 
 export interface SqlCursor {
   toArray(): Record<string, unknown>[]
@@ -35,6 +36,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 8, name: '0008_matter_ledger', sql: matterLedgerSql },
   { version: 9, name: '0009_ledger_dialogue', sql: ledgerDialogueSql },
   { version: 10, name: '0010_explanations', sql: explanationsSql },
+  { version: 11, name: '0011_background_sources', sql: backgroundSourcesSql },
 ]
 
 function hasTable(sql: SqlExecutor, name: string): boolean {

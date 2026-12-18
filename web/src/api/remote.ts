@@ -1,5 +1,6 @@
 // 待 T02 替换本地协议类型；T11 负责确认修订号、显示终止原因。
 import type { Command, MatterConnection, OnlineMatterEvent, OnlinePrismClient, Reply } from './client'
+import { deletedWorkspaceKey, forgetRecall, localRecallIds } from './recall.ts'
 import type { ThinkingEvent } from '@prism/shared'
 import type { ChangeExplanation, ChangeExplanationAction, View, Workspace } from '@prism/shared/domain/types'
 
@@ -309,7 +310,6 @@ function transition(state: Cursor, close: Close, applied: number | undefined, pr
 // All tabs share the HttpOnly cookie. Fence a possible replacement before sending POST /session.
 // Browser tests and the server transport use the same check at every delivery boundary.
 const sessionKey = 'prismagent.session-generation'
-const deletedWorkspaceKey = 'prismagent.deleted-workspace'
 const memoryEpochs = new WeakMap<NonNullable<RemoteOptions['fetch']>, string>()
 const startupBackoffs = [1000, 2000, 4000, 8000]
 const startupBudgetMs = 60_000
@@ -535,7 +535,10 @@ export function createRemoteClient(options: RemoteOptions = {}) {
     let bound: string | undefined
     for (;;) {
       try {
-        return await request<CommandData>(path, { requestId: id(), command, expectedRevision: needsRevision ? revision : undefined, matterId: matterId ?? undefined }, bound)
+        const receipt = await request<CommandData>(path, { requestId: id(), command, expectedRevision: needsRevision ? revision : undefined, matterId: matterId ?? undefined }, bound)
+        if (command.type === 'deleteDraft' && 'deleted' in receipt.data && receipt.data.deleted === true) forgetRecall(command.id)
+        if (command.type === 'profileClear' && 'cleared' in receipt.data && receipt.data.cleared === true) forgetRecall()
+        return receipt
       } catch (error) {
         if (!needsRevision || !(error instanceof ApiError) || error.status !== 409 || error.code !== 'REVISION_CONFLICT' || !options.onRevisionConflict || bound !== undefined) throw error
         bound = generation
@@ -683,7 +686,10 @@ export function createRemoteClient(options: RemoteOptions = {}) {
       }
       if (gone !== undefined) {
         stopped('gone')
-        if (!signal.aborted && channel === 'matter') yield { type: 'gone', seq: gone }
+        if (!signal.aborted && channel === 'matter' && matterId) {
+          forgetRecall(matterId)
+          yield { type: 'gone', seq: gone }
+        }
         return
       }
       state = transition(state, close, applied, progress, connected)
@@ -711,7 +717,14 @@ export function createRemoteClient(options: RemoteOptions = {}) {
       const timed = deadline(signal, startupBudgetMs)
       let attempt = 0
       try {
-        return await read({ signal: timed.signal, onRetry: () => onRetry?.(++attempt) })
+        // 只比对打开前已缓存的事项，避免删到另一标签页刚创建、未进本次快照的事项。
+        const existing = localRecallIds()
+        const view = await read({ signal: timed.signal, onRetry: () => onRetry?.(++attempt) })
+        if (existing.size && Array.isArray(view.state?.matters)) {
+          const active = new Set(view.state.matters.map(m => m.id))
+          for (const id of existing) if (!active.has(id)) forgetRecall(id)
+        }
+        return view
       } finally { timed.close() }
     },
     execute,
@@ -764,6 +777,7 @@ export function createRemoteClient(options: RemoteOptions = {}) {
         requestId: id(), command: {type: 'profileClear'},
       }, generation || undefined)
       if (!result.data.cleared) throw new Error('未收到服务端的删除确认。')
+      forgetRecall()
       invalidate()
       if (browser) window.localStorage.setItem(deletedWorkspaceKey, result.requestId!)
     },

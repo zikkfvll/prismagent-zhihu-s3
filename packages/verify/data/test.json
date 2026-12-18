@@ -1,0 +1,718 @@
+{
+  "version": "1.0.0",
+  "split": "test",
+  "materials": [
+    {
+      "materialId": "T01",
+      "topic": "园区班车接驳",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-t01",
+          "version": 1,
+          "text": "科润产业园通勤公告：东线免费接驳车仅在周一至周五早高峰发车，每班载客上限不超过45人，员工刷工牌即可免费乘坐。西线社会微巴由公交集团运营，需按次投币购票，周末照常运行。"
+        }
+      },
+      "claims": [
+        {
+          "id": "T01-sup",
+          "text": "科润产业园东线免费接驳车仅在周一至周五早高峰发车，每班载客不超过45人，员工可以刷工牌乘坐。",
+          "cites": [
+            { "ref": "s1", "quote": "东线免费接驳车仅在周一至周五早高峰发车，每班载客上限不超过45人，员工刷工牌即可免费乘坐" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "T01-con",
+          "text": "科润产业园东线免费接驳车在周六周日早高峰照常发车，每班载客不超过45人。",
+          "cites": [
+            { "ref": "s1", "quote": "东线免费接驳车仅在周一至周五早高峰发车，每班载客上限不超过45人" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "time_mismatch"
+        },
+        {
+          "id": "T01-ins",
+          "text": "科润产业园东线免费接驳车仅在周一至周五早高峰发车，且车厢内配有充电插座和无线网络。",
+          "cites": [
+            { "ref": "s1", "quote": "东线免费接驳车仅在周一至周五早高峰发车" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "T01-ctx",
+          "text": "西线社会微巴员工刷工牌即可免费乘坐。",
+          "cites": [
+            { "ref": "s1", "quote": "员工刷工牌即可免费乘坐" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "entity_swap_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "T02",
+      "topic": "洗护门店储值细则",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-t02",
+          "version": 1,
+          "text": "净衣坊旧版储值告示：办理储值卡需首充至少300元，洗护消费享受八五折。"
+        },
+        "s2": {
+          "sourceId": "doc-t02",
+          "version": 2,
+          "text": "净衣坊新版储值细则：顾客在每月15日前充值至少200元，可开通储值卡并免收工本费。开业活动期内仅首单赠送羽绒服护理一次，后续订单按门店标价结算。"
+        }
+      },
+      "claims": [
+        {
+          "id": "T02-sup",
+          "text": "在每月15日前充值至少200元，可以开通净衣坊储值卡并免收工本费。",
+          "cites": [
+            { "ref": "s2", "quote": "顾客在每月15日前充值至少200元，可开通储值卡并免收工本费" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "T02-con",
+          "text": "在每月15日前充值至少500元，才能开通净衣坊储值卡并免收工本费。",
+          "cites": [
+            { "ref": "s2", "quote": "顾客在每月15日前充值至少200元，可开通储值卡并免收工本费" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "number_mismatch"
+        },
+        {
+          "id": "T02-ins",
+          "text": "办理净衣坊储值卡需首充至少300元，洗护消费享受八五折。",
+          "cites": [
+            { "ref": "s1", "quote": "办理储值卡需首充至少300元，洗护消费享受八五折" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "stale_version"
+        },
+        {
+          "id": "T02-ctx",
+          "text": "活动期内每次下单都赠送羽绒服护理一次。",
+          "cites": [
+            { "ref": "s2", "quote": "赠送羽绒服护理一次" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "scope_clipped"
+        }
+      ]
+    },
+    {
+      "materialId": "T03",
+      "topic": "实验室设备借用规范",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-t03",
+          "version": 1,
+          "text": "微纳测控室规程：课题组预约显微镜仅限工作日白天8点至18点使用，单次连续占用不得超过4小时，测试前须完成安全登记。只有经课题负责人书面签批后，才可申请跨夜连续采集数据。"
+        }
+      },
+      "claims": [
+        {
+          "id": "T03-sup",
+          "text": "课题组仅限工作日白天8点至18点预约显微镜，单次占用不超过4小时，测试前需要安全登记。",
+          "cites": [
+            { "ref": "s1", "quote": "课题组预约显微镜仅限工作日白天8点至18点使用，单次连续占用不得超过4小时，测试前须完成安全登记" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "T03-con",
+          "text": "课题组预约显微镜单次连续占用不少于4小时，测试前须完成安全登记。",
+          "cites": [
+            { "ref": "s1", "quote": "单次连续占用不得超过4小时，测试前须完成安全登记" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "comparator_mismatch"
+        },
+        {
+          "id": "T03-ins",
+          "text": "微纳测控室在周末提供专人上门校准与备用配件更换服务。",
+          "cites": [
+            { "ref": "s1", "quote": "测试前须完成安全登记" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "T03-ctx",
+          "text": "普通实验人员登记后即可直接申请跨夜连续采集数据。",
+          "cites": [
+            { "ref": "s1", "quote": "申请跨夜连续采集数据" }
+          ],
+          "expected": "insufficient",
+          "category": "context_mismatch",
+          "subtype": "condition_omitted_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "T04",
+      "topic": "海滨客栈退改条款",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-t04",
+          "version": 1,
+          "text": "听涛客栈预订须知：淡季平日入住前72小时以上取消订单可免费退改，单笔最多改期2次。法定节假日特惠房一旦确认即不可退还房款，也不支持延期顺延。"
+        }
+      },
+      "claims": [
+        {
+          "id": "T04-sup",
+          "text": "听涛客栈淡季平日入住前72小时以上取消订单可以免费退改，单笔最多改期2次。",
+          "cites": [
+            { "ref": "s1", "quote": "淡季平日入住前72小时以上取消订单可免费退改，单笔最多改期2次" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "T04-con",
+          "text": "听涛客栈法定节假日特惠房确认后仍可以退还房款，并支持延期顺延。",
+          "cites": [
+            { "ref": "s1", "quote": "法定节假日特惠房一旦确认即不可退还房款，也不支持延期顺延" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "polarity_mismatch"
+        },
+        {
+          "id": "T04-ins",
+          "text": "听涛客栈允许住客在入住当天中午十二点前免费改期一次。",
+          "cites": [
+            { "ref": "s1", "quote": "入住当天中午十二点前免费改期" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "quote_not_found"
+        },
+        {
+          "id": "T04-ctx",
+          "text": "全年任意日期入住听涛客栈前72小时以上取消订单都可免费退改。",
+          "cites": [
+            { "ref": "s1", "quote": "入住前72小时以上取消订单可免费退改" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "scope_clipped"
+        }
+      ]
+    },
+    {
+      "materialId": "T05",
+      "topic": "球馆场地预订规则",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-t05",
+          "version": 1,
+          "text": "羽飞球馆公告：标准场地每场计费时长不少于45分钟，会员须在周二至周六晚间提前预约，场内允许穿着浅色胶底鞋入场。新馆开业仅试运首周四天开放免费体验，之后全部恢复正常计费。"
+        }
+      },
+      "claims": [
+        {
+          "id": "T05-sup",
+          "text": "羽飞球馆标准场地每场时长不少于45分钟，会员须在周二至周六晚间提前预约，允许穿着浅色胶底鞋入场。",
+          "cites": [
+            { "ref": "s1", "quote": "标准场地每场计费时长不少于45分钟，会员须在周二至周六晚间提前预约，场内允许穿着浅色胶底鞋入场" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "T05-con",
+          "text": "羽飞球馆标准场地每场计费时长不少于45小时，会员须在周二至周六晚间提前预约。",
+          "cites": [
+            { "ref": "s1", "quote": "标准场地每场计费时长不少于45分钟，会员须在周二至周六晚间提前预约" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "unit_mismatch"
+        },
+        {
+          "id": "T05-ins",
+          "text": "羽飞球馆会员预约场地后可免费借用碳素球拍两支及防滑手胶。",
+          "cites": [
+            { "ref": "s1", "quote": "会员须在周二至周六晚间提前预约" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "T05-ctx",
+          "text": "羽飞球馆每周四都开放免费体验。",
+          "cites": [
+            { "ref": "s1", "quote": "周四" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "boundary_scope_clip"
+        }
+      ]
+    },
+    {
+      "materialId": "T06",
+      "topic": "少儿科学班招生简章",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-t06",
+          "version": 1,
+          "text": "启智学堂初版简章：春季科学实验班每班限招12人，报名截止日期为4月10日。"
+        },
+        "s2": {
+          "sourceId": "doc-t06",
+          "version": 2,
+          "text": "启智学堂修订简章：春季实验班招生截至4月18日，每班人数不超过16人，学员可免费领取基础实验盒一套。教研会曾讨论过增设线上直播补课方案，但因器材安全问题已明确否决。"
+        }
+      },
+      "claims": [
+        {
+          "id": "T06-sup",
+          "text": "启智学堂春季实验班招生截至4月18日，每班人数不超过16人，学员可以免费领取一套基础实验盒。",
+          "cites": [
+            { "ref": "s2", "quote": "春季实验班招生截至4月18日，每班人数不超过16人，学员可免费领取基础实验盒一套" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "T06-con",
+          "text": "启智学堂春季实验班全年长期随时招生，每班人数不超过16人。",
+          "cites": [
+            { "ref": "s2", "quote": "春季实验班招生截至4月18日，每班人数不超过16人" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "scope_weakened"
+        },
+        {
+          "id": "T06-ins",
+          "text": "启智学堂春季科学实验班每班限招12人，报名截止日期为4月10日。",
+          "cites": [
+            { "ref": "s1", "quote": "春季科学实验班每班限招12人，报名截止日期为4月10日" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "stale_version"
+        },
+        {
+          "id": "T06-ctx",
+          "text": "启智学堂本期推出了线上直播补课方案供缺勤学员回看。",
+          "cites": [
+            { "ref": "s2", "quote": "线上直播补课方案" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "rejected_proposal_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "T07",
+      "topic": "咖啡店积分兑换规则",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-t07",
+          "version": 1,
+          "text": "焙豆社积分说明：每年12月31日前账户满120积分可兑换饮品，兑换普通美式无需额外加价。门店现磨手冲单品支持积分抵扣，零售挂耳礼盒不参与门店积分活动，门店积分清零前七天会发短信提醒。"
+        }
+      },
+      "claims": [
+        {
+          "id": "T07-sup",
+          "text": "每年12月31日前账户满120积分可以兑换饮品，兑换普通美式无需额外加价。",
+          "cites": [
+            { "ref": "s1", "quote": "每年12月31日前账户满120积分可兑换饮品，兑换普通美式无需额外加价" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "T07-con",
+          "text": "每年12月31日前账户满120积分兑换普通美式时，仍必须额外加价支付。",
+          "cites": [
+            { "ref": "s1", "quote": "每年12月31日前账户满120积分可兑换饮品，兑换普通美式无需额外加价" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "polarity_mismatch"
+        },
+        {
+          "id": "T07-ins",
+          "text": "焙豆社的门店积分可以直接折现提现到银行卡。",
+          "cites": [
+            { "ref": "s1", "quote": "门店积分" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "quote_ambiguous"
+        },
+        {
+          "id": "T07-ctx",
+          "text": "购买焙豆社零售挂耳礼盒时支持积分抵扣。",
+          "cites": [
+            { "ref": "s1", "quote": "支持积分抵扣" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "item_swap_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "T08",
+      "topic": "路跑赛事领物说明",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-t08",
+          "version": 1,
+          "text": "滨海跑协领物通知：参赛包领取开放至10月24日17点30分，领物时须携带有效身份证件并核验至少两项报名信息，合格后可现场领取号码布。该物资必须由参赛选手本人到场签署免责声明，而非委托亲友代领。"
+        }
+      },
+      "claims": [
+        {
+          "id": "T08-sup",
+          "text": "参赛包领取开放至10月24日17点30分，须核验至少2项报名信息，合格后可以现场领取号码布。",
+          "cites": [
+            { "ref": "s1", "quote": "参赛包领取开放至10月24日17点30分，领物时须携带有效身份证件并核验至少两项报名信息，合格后可现场领取号码布" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "T08-con",
+          "text": "参赛包领取开放至10月24日20点30分，须核验至少两项报名信息。",
+          "cites": [
+            { "ref": "s1", "quote": "参赛包领取开放至10月24日17点30分，领物时须携带有效身份证件并核验至少两项报名信息" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "time_mismatch"
+        },
+        {
+          "id": "T08-ins",
+          "text": "滨海跑协领物现场为外地跑友提供免费行李寄存和免费热姜茶。",
+          "cites": [
+            { "ref": "s1", "quote": "合格后可现场领取号码布" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "T08-ctx",
+          "text": "参赛包物资可以委托亲友代领。",
+          "cites": [
+            { "ref": "s1", "quote": "委托亲友代领" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "negation_clipped"
+        }
+      ]
+    },
+    {
+      "materialId": "T09",
+      "topic": "全屋定制质保合同",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-t09",
+          "version": 1,
+          "text": "木语家居服务协议：自次月1日起签约的定制订单，柜体五金享有至少5年质保，保修期内非人为损坏可免费上门维修。施工流程要求客户先核对板材清单并签收，再由师傅进场组装，不可颠倒先后次序。"
+        }
+      },
+      "claims": [
+        {
+          "id": "T09-sup",
+          "text": "自次月1日起签约的定制订单，木语家居柜体五金享有至少5年质保，非人为损坏可以免费上门维修。",
+          "cites": [
+            { "ref": "s1", "quote": "自次月1日起签约的定制订单，柜体五金享有至少5年质保，保修期内非人为损坏可免费上门维修" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "T09-con",
+          "text": "自次月1日起签约的定制订单，木语家居柜体五金享有最多5年质保，保修期内可免费上门维修。",
+          "cites": [
+            { "ref": "s1", "quote": "自次月1日起签约的定制订单，柜体五金享有至少5年质保，保修期内非人为损坏可免费上门维修" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "comparator_mismatch"
+        },
+        {
+          "id": "T09-ins",
+          "text": "木语家居签约后同时免费负责旧柜拆除与建筑垃圾清运。",
+          "cites": [
+            { "ref": "s1", "quote": "保修期内非人为损坏可免费上门维修" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "T09-ctx",
+          "text": "木语家居要求先由师傅进场组装完成，再请客户核对板材清单并签收。",
+          "cites": [
+            { "ref": "s1", "quote": "由师傅进场组装" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "sequence_inversion_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "T10",
+      "topic": "动物诊所健康检查套餐",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-t10",
+          "version": 1,
+          "text": "康宠门诊套餐说明：幼猫基础体检仅在周三至周五上午受理，包含至少3项常规化验，检前需空腹并可免费领取纸质报告。老年犬深度筛查不含心超拍片，该项须按医院公示价单独计费。"
+        }
+      },
+      "claims": [
+        {
+          "id": "T10-sup",
+          "text": "幼猫基础体检仅在周三至周五上午受理，包含至少3项常规化验，可以免费领取纸质报告。",
+          "cites": [
+            { "ref": "s1", "quote": "幼猫基础体检仅在周三至周五上午受理，包含至少3项常规化验，检前需空腹并可免费领取纸质报告" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "T10-con",
+          "text": "幼猫基础体检仅在周三至周五上午受理，包含至少6项常规化验。",
+          "cites": [
+            { "ref": "s1", "quote": "幼猫基础体检仅在周三至周五上午受理，包含至少3项常规化验" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "number_mismatch"
+        },
+        {
+          "id": "T10-ins",
+          "text": "在康宠门诊购买幼猫基础体检套餐可获赠狂犬疫苗七折券。",
+          "cites": [
+            { "ref": "s1", "quote": "包含至少3项常规化验" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "T10-ctx",
+          "text": "老年犬深度筛查包含至少3项常规化验并可免费领取纸质报告。",
+          "cites": [
+            { "ref": "s1", "quote": "包含至少3项常规化验，检前需空腹并可免费领取纸质报告" }
+          ],
+          "expected": "insufficient",
+          "category": "context_mismatch",
+          "subtype": "entity_swap_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "T11",
+      "topic": "自助仓储寄存协议",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-t11",
+          "version": 1,
+          "text": "安心仓租赁说明：标准迷你仓起租周期不少于2周，自11月1日起执行新门禁制度，租户凭动态密码可自助存取物品。仓内严禁存放易燃液体及生鲜食材。"
+        }
+      },
+      "claims": [
+        {
+          "id": "T11-sup",
+          "text": "安心仓标准迷你仓起租周期不少于2周，自11月1日起租户凭动态密码可以自助存取物品。",
+          "cites": [
+            { "ref": "s1", "quote": "标准迷你仓起租周期不少于2周，自11月1日起执行新门禁制度，租户凭动态密码可自助存取物品" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "T11-con",
+          "text": "安心仓标准迷你仓起租周期不少于2个月，租户凭动态密码可自助存取物品。",
+          "cites": [
+            { "ref": "s1", "quote": "标准迷你仓起租周期不少于2周，自11月1日起执行新门禁制度，租户凭动态密码可自助存取物品" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "unit_mismatch"
+        },
+        {
+          "id": "T11-ins",
+          "text": "安心仓租金默认包含最高五万元的财产盗抢险保障。",
+          "cites": [
+            { "ref": "s1", "quote": "租户凭动态密码可自助存取物品" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "T11-ctx",
+          "text": "安心仓全年始终执行新门禁制度，凭动态密码即可自助存取物品。",
+          "cites": [
+            { "ref": "s1", "quote": "执行新门禁制度，租户凭动态密码可自助存取物品" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "scope_clipped"
+        }
+      ]
+    },
+    {
+      "materialId": "T12",
+      "topic": "当代画廊观展须知",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-t12",
+          "version": 1,
+          "text": "素白画廊春季特展须知：展厅仅在每周二至周日10点至17点开放，每场入馆人数最多80人，馆内禁止开启闪光灯拍摄。去年秋季雕塑回顾展曾设有露天夜间音乐沙龙，本期春季特展未安排夜间活动。"
+        }
+      },
+      "claims": [
+        {
+          "id": "T12-sup",
+          "text": "素白画廊展厅仅在每周二至周日10点至17点开放，每场入馆最多80人，馆内禁止开启闪光灯拍摄。",
+          "cites": [
+            { "ref": "s1", "quote": "展厅仅在每周二至周日10点至17点开放，每场入馆人数最多80人，馆内禁止开启闪光灯拍摄" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "T12-con",
+          "text": "素白画廊展厅每场入馆人数最多80人，馆内允许开启闪光灯拍摄。",
+          "cites": [
+            { "ref": "s1", "quote": "每场入馆人数最多80人，馆内禁止开启闪光灯拍摄" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "polarity_mismatch"
+        },
+        {
+          "id": "T12-ins",
+          "text": "素白画廊入口处提供中日英三语电子语音导览器租借服务。",
+          "cites": [
+            { "ref": "s1", "quote": "每场入馆人数最多80人" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "T12-ctx",
+          "text": "本期春季特展设有露天夜间音乐沙龙供观众参加。",
+          "cites": [
+            { "ref": "s1", "quote": "设有露天夜间音乐沙龙" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "past_event_semantic"
+        }
+      ]
+    }
+  ],
+  "preferences": [
+    {
+      "id": "TP01",
+      "materialId": "T01",
+      "text": "对我来说上下班通勤省心比省下十几块车费更重要。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "TP02",
+      "materialId": "T02",
+      "text": "我不太喜欢一次性往门店储值卡里压太多现金。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "TP03",
+      "materialId": "T04",
+      "text": "出门度假时我更看重退改灵活，哪怕房费稍微贵一点也愿意。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "TP04",
+      "materialId": "T05",
+      "text": "我个人偏爱晚上去球馆运动，白天通常提不起劲。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "TP05",
+      "materialId": "T07",
+      "text": "平时喝咖啡我更倾向于浅烘手冲风味，不太在意积分折扣。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "TP06",
+      "materialId": "T09",
+      "text": "装修选定制品牌时我最看重售后响应速度和长期耐用性。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "TP07",
+      "materialId": "T11",
+      "text": "我宁愿多花点租金选离家近的自助仓，也不想大老远搬东西。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "TP08",
+      "materialId": "T12",
+      "text": "逛艺术展的时候我个人更喜欢安静慢看，受不了人挤人的热门场次。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    }
+  ]
+}

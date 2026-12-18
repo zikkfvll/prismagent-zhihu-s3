@@ -7,10 +7,12 @@
   "dependencies": {
     "@prism/db": "0.1.0",
     "@prism/tools": "0.1.0",
-    "kysely": "0.29.9"
+    "kysely": "0.29.9",
+    "onnxruntime-node": "1.31.1"
   },
   "scripts": {
     "check": "tsc -p tsconfig.json",
+    "fetch-model": "node scripts/fetch-model.ts",
     "migrate": "node src/migrate.ts",
     "test": "node --test \"test/**/*.test.ts\"",
     "test:mysql": "node --test --test-concurrency=1 \"test/**/*.mysql.ts\"",

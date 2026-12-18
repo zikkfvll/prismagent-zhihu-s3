@@ -1,0 +1,68 @@
+{
+  "schema": "phase2.isolation.v1",
+  "upstream": "fake",
+  "retention": {
+    "matterDays": 30,
+    "temporaryDays": 7,
+    "traceDays": 7,
+    "evaluationDays": 30,
+    "billingDays": 90,
+    "backupDays": 7,
+    "reviewHours": 24
+  },
+  "limits": {
+    "visitorChatsPerMinute": 6,
+    "visitorChatsActive": 1,
+    "visitorTasksPerHour": 2,
+    "ipChatsPerMinute": 30,
+    "ipSessionsPerMinute": 5,
+    "modelAttemptsPerMinute": 60,
+    "allActive": 4,
+    "tasksActive": 2,
+    "activePerTask": 2,
+    "waiting": 8
+  },
+  "erase": {
+    "messages": ["本月展览先做玻璃徽章", "本月展览改用木片刻印"],
+    "material": "活动室的借用记录只保留到当月末。",
+    "tasks": ["paused", "in_flight_missing_receipt", "finished"],
+    "copies": ["original", "same_owner_shared", "independent_decision", "cached", "temporary_index", "approved_evaluation", "trace"],
+    "controls": ["other_owner_same_id", "other_matter_same_owner", "unrelated_revision"],
+    "failures": ["after_seal", "lost_journal", "truncated_journal", "restart", "restore_pre_delete_snapshot", "late_receipt", "stale_sse", "concurrent_mutation"],
+    "pass": "zero reachable or stored deleted content after recovery, no revival, no duplicate payment, controls preserved"
+  },
+  "rate": {
+    "sameIpVisitors": 20,
+    "chatPerVisitor": 2,
+    "newSessionsPerIp": 20,
+    "retryAttempts": 61,
+    "controls": ["existing_receipt", "cancel", "manual_edit", "untrusted_forwarding", "duplicate_cookie", "expired_window", "invalid_session"],
+    "report": "numerators and denominators for shared IP rejections and session rotation"
+  },
+  "load": {
+    "levels": [1, 2, 4, 8, 16],
+    "durationMs": 300000,
+    "interruptAtMs": 150000,
+    "interrupt": "cancel an active request then restart the API process, interrupt queued and outstanding work, keep the database",
+    "loop": "closed, replace completed requests, back off after rejection, drain arrivals before computing percentiles",
+    "mix": ["chat", "chat", "chat", "task"],
+    "chatMs": 4000,
+    "taskMs": 12000,
+    "slowEveryNthPerKind": 10,
+    "slowMultiplier": 2,
+    "sampleMs": 1000,
+    "thresholds": {
+      "chatP90Ms": 10000,
+      "connectionP95Ms": 100,
+      "dispatchAfterCancellation": 0,
+      "memory": "flag successive increases in four 30s median RSS windows after each process's first 30s, with >16 MiB first-to-last gain"
+    },
+    "report": "nearest rank, queue and completion times by kind, connection acquisition, event loop delay, RSS, failures and restart losses. Unserved chats count as >10s failures in the all-attempts P90, also report completion-only latency. Separate virtual and wall clock runs. Stop expansion at first failing level."
+  },
+  "rollout": {
+    "stages": ["team", "five", "pilot"],
+    "pilotSize": [20, 50],
+    "checks": ["separate_database", "exact_https_origin", "host_only_cookie", "allowlist", "sticky_version", "paused_task", "committed_edit", "deleted_matter", "stop_dispatch", "new_visitor_legacy", "old_visitor_readonly", "settle_in_flight", "reenable"],
+    "pass": "no dual writes, no resurrection, no lost committed edit, no dispatch while closed"
+  }
+}

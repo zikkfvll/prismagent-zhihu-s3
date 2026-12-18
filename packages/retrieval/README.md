@@ -4,7 +4,7 @@
 
 ## 快速核验
 
-从根目录使用 Node 24，先按仓库锁文件执行 `npm ci`。本包沿用锁内已有的 Kysely、数据库包和工具包。按并行开发边界没有修改根工作区、根 CI 或既有迁移清单。以下命令显式覆盖新增包，离线测试使用确定性假向量器，无需 Python、权重或供应商密钥。
+从根目录使用 Node 24，执行 `ONNXRUNTIME_NODE_INSTALL=skip npm ci`。CPU 运行库随 npm 包提供，设置该变量会跳过 Linux x64 上额外的 CUDA 下载。仅在创建编码器时加载原生库。首次可执行 `node packages/retrieval/scripts/fetch-model.ts` 获取固定修订及校验过的权重，默认放在仓库外的 `~/.prismagent/models/`。已有权重时加 `--verify-only` 即可离线复核。缺少文件会跳过一项真实编码器测试，完整本地验收须提前准备模型。
 
 ```sh
 npm --prefix packages/retrieval run check
@@ -48,7 +48,7 @@ try {
 - **撤权（`revoke`）= 逻辑失效**：仅标记 `retrieval_head.revoked_at`（首次写入未提交时写 `retrieval_denial.revoked_at`）并递增 `revision`，不清除库内数据；`retrieval_source` 的原文与内容哈希、`retrieval_chunk` 的切块正文与向量仍保留，检索与引用立即可见性失效。撤权后需推进授权代次并用更高版本号才能重录。
 - **删除（`delete`）= 物理清除**：在同一事务内物理删除该来源（同一 scope）全部版本的 `retrieval_source` 原文行与全部 `retrieval_chunk` 切块及向量行（包括非当前索引代次的切块），并递增 `revision`（进程内缓存据此按修订号失效）。库内仅保留不含正文、不含向量、也不含内容哈希的墓碑：`retrieval_head` 行（来源 ID、版本号、授权代次、删除时间），或首次写入尚未提交时的 `retrieval_denial` 行（来源 ID、授权代次、删除时间），以永久禁止该 ID 被复用。数据库之外的日志（如 binlog、应用日志）和备份保留策略未处理。
 - 标题、列表和表格行独立保留，普通段落按句打包，目标 128–256 个 Unicode 字符。能容纳时仅重叠上一整句，超过 32 字不截半句。长句或超大单元格按 256 个码点拆分，不拆代理对。UTF-16 偏移左闭右开，保留行号、段落和单元格区间。搜索副本可加标题与表头，`quote` 在新读的不可变原文上复核哈希、唯一匹配和可见区间，歧义含重叠匹配。支持 Markdown 常用结构，复杂嵌套表、PDF 物理页和 OCR 需上游先提供文本与锚点。
-- 持久检索使用 **MySQL ngram 全文相关度**。双字 BM25 只用于临时索引和旧题复算。MySQL 的全文统计量基于整张索引，过滤条件约束可返回的行，同库其他行仍可能影响分数。单字检索可走向量。重排前先取权威原文，输出前再独立读 MySQL，禁止复用事务的旧快照。最后一次权威读取是本次核验的时间点，后续展示或引用需重新调用 `quote`，不要缓存旧结果当许可。
+- 持久检索使用 **MySQL ngram 全文相关度**。双字 BM25 用于临时索引、可选记忆排序器和旧题复算。MySQL 的全文统计量基于整张索引，过滤条件约束可返回的行，同库其他行仍可能影响分数。单字检索可走向量。重排前先取权威原文，输出前再独立读 MySQL，禁止复用事务的旧快照。最后一次权威读取是本次核验的时间点，后续展示或引用需重新调用 `quote`，不要缓存旧结果当许可。
 - `rebuild(scope, nextEncoder, chunkVersion)` 分别记录分块与向量版本。分批写新索引，来源变化或授权变化时条件更新失败并丢弃候选代，成功则一次换指针。切换后需传对应的 encoder。`rotateGrant(scope, newGrant)` 让上一代整批不可见。MySQL 是唯一持久真源，换机无需迁移向量服务。
 - 知乎与网页结果只用 `withTemporaryIndex(scope, encoder, currentScope, async index => { … })`。传入 `kind: 'zhihu' | 'web'`，回调离开即清空，失效用 `index.invalidate(id)` 或令实时授权函数返回 null。该接口不接数据库。持久入口运行时拒绝这两种类型。网页摘要只能作线索，授权取得的原文再核对。
 

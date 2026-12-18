@@ -84,7 +84,9 @@ export function setRights(tx: Tx, expected: number, input: Rights): Authority {
   const next = Object.fromEntries(keys.map(k => [k, input[k]])) as Rights
   const previous = grantFor(tx, tx.scope)
   if (previous && previous.turn === tx.turn && keys.every(k => previous.rights[k] === next[k])) return authority(tx)
-  const revoked = previous && keys.some(k => previous.rights[k] && !next[k])
+  // 换轮后摘录和单次引用已经自然失效。只对当前仍生效的权限判定撤销。
+  const active = rights(tx)
+  const revoked = previous && keys.some(k => active[k] && !next[k])
   const version = ++tx.state.version
   advance(tx)
   const grant = { scope: matter(tx.scope), rights: next, turn: tx.turn, cutoff: revoked ? version : previous?.cutoff ?? 0 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { deepSeekModel } from '@prism/model/deepseek'
+import { deepSeekModel, measureWire } from '@prism/model/deepseek'
 import { rawFinishReason, type ModelEvent, type ModelMessage, type ModelRequest } from '@prism/model'
 
 const req: ModelRequest = { system: '系统', messages: [{ role: 'user', content: '你好' }],
@@ -109,4 +109,42 @@ test('禁用工具补答不发任何工具定义，保留未经归类的供应�
   assert.deepEqual(last, { type: 'done', stopReason: 'unknown' })
   assert.ok(last.type === 'done')
   assert.equal(rawFinishReason(last), 'other_stop')
+})
+
+test('主旁审同名调用隔离，清理兄弟不中断主路，续传仅在本轮，测量含续传字节', async t=>{
+  const sent:{messages:{reasoning_content?:string}[],thinking:{type:string},tool_choice:unknown}[]=[]
+  const root=stub(t,async(_,options)=>{
+    const body=JSON.parse(String(options?.body))
+    sent.push(body)
+    const part={index:0,id:'same',function:{name:'lookup',arguments:'{}'}}
+    return sse([chunk({reasoning_content:body.messages[0].content+'-仅本实例'}),
+      {...chunk({tool_calls:[part]},'tool_calls'),usage}])
+  })
+  const main=root.fork!(),side=root.fork!(false),guard=root.fork!(false)
+  const signal=new AbortController().signal
+  const call={index:0,callId:'same',name:'lookup',argsJson:'{}'}
+  const tail:ModelRequest={...req,messages:[{role:'assistant',content:'',calls:[call]},{role:'tool',callId:'same',content:'返回'}]}
+  async function run(model:typeof root,request:ModelRequest) {
+    for await(const event of model.generate(request,signal)) assert.doesNotMatch(JSON.stringify(event),/仅本实例/)
+  }
+  const tools:ModelRequest['tools']=[{type:'function',function:{name:'ask_user',strict:true,description:'',parameters:{}}}]
+  const forced={type:'function' as const,function:{name:'ask_user'}}
+  const stream=main.generate({...req,system:'主',tools,toolChoice:forced},signal)[Symbol.asyncIterator]()
+  assert.equal((await stream.next()).done,false)
+  await run(side,{...req,system:'旁'})
+  await run(guard,{...req,system:'审'})
+  side.discardReasoning()
+  guard.discardReasoning()
+  while(!(await stream.next()).done) { /* 收到末帧后才能续传 */ }
+  assert.deepEqual(sent[0].tool_choice,forced)
+  assert.equal(sent[0].thinking.type,'enabled')
+  assert.ok(sent.slice(1).every(r=>r.thinking.type==='disabled'&&r.tool_choice==='none'))
+  assert.ok(measureWire(tail,main)>measureWire(tail,side))
+  assert.equal(measureWire(tail,side),measureWire(tail))
+  await run(main,tail)
+  assert.equal(sent.at(-1)?.messages[1].reasoning_content,'主-仅本实例')
+  await run(root.fork!(),tail)
+  assert.equal(sent.at(-1)?.messages[1].reasoning_content,undefined)
+  main.discardReasoning()
+  assert.equal(measureWire(tail,main),measureWire(tail))
 })

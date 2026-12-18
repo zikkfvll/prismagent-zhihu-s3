@@ -1,9 +1,12 @@
-import { contentKind, type FirstContent, type Model, type ModelReceipt, type ModelRequest, type NativeCall, type StopReason } from '@prism/model'
-export type PreviewEvent = { type: 'answer_delta', text: string } | { type: 'reset' }
+import { contentKind, type FirstContent, type Model, type ModelEvent, type ModelReceipt, type ModelRequest, type NativeCall, type StopReason } from '@prism/model'
+export type PreviewEvent = { type: 'answer_delta', text: string } | { type: 'reset', reason?: 'security_abort' | 'cancelled' }
 
 // 消费到流的末端或模型端口抛错。预览失败也不能提早退出，最后一帧可能还有 usage。
-export async function collect(model: Model, request: ModelRequest, signal: AbortSignal, onText?: (text: string) => Promise<void>,
-  first?: FirstContent) {
+export async function collect(
+  model: Model, request: ModelRequest, signal: AbortSignal,
+  onText?: (text: string) => Promise<void>, first?: FirstContent,
+  onToolDelta?: (e: Extract<ModelEvent, { type: 'tool_call_delta' }>) => Promise<void>,
+) {
   const calls: NativeCall[] = []
   let receipt: ModelReceipt | null = null
   let stop: StopReason | undefined
@@ -31,7 +34,11 @@ export async function collect(model: Model, request: ModelRequest, signal: Abort
           }
           break
         case 'tool_call': calls.push({ index: e.index, name: e.name, callId: e.callId, argsJson: e.argsJson }); break
-        case 'tool_call_delta': break
+        case 'tool_call_delta':
+          if (!signal.aborted && !previewError && onToolDelta) {
+            try { await onToolDelta(e) } catch (err) { previewError = err }
+          }
+          break
       }
     }
   } catch (e) { error = e }

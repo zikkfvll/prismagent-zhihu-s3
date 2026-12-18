@@ -1,0 +1,1962 @@
+[
+  {
+    "id": "G2-DEV-001",
+    "category": "g2",
+    "split": "dev",
+    "domain": "citrus",
+    "scenario_group": "g2_citrus_01",
+    "originals": [
+      "我在比较柑橘走冷链直发还是送批发市场代销。十一月集中采摘那两周得靠镇上那家冷库暂存，还没问清楚它旺季能不能给留恒温库位。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "镇上冷库在十一月采摘旺季能否提供恒温库位",
+    "hard_case": "natural_paraphrase",
+    "sentence": "镇上那家冷库到十一月采摘高峰那两周，还能腾出控温仓位给你用吗？",
+    "label": true,
+    "reason": "前提全出原话，自然口语改写且单一聚焦目标项。"
+  },
+  {
+    "id": "G2-DEV-002",
+    "category": "g2",
+    "split": "dev",
+    "domain": "citrus",
+    "scenario_group": "g2_citrus_01",
+    "originals": [
+      "我在比较柑橘走冷链直发还是送批发市场代销。十一月集中采摘那两周得靠镇上那家冷库暂存，还没问清楚它旺季能不能给留恒温库位。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "镇上冷库在十一月采摘旺季能否提供恒温库位",
+    "hard_case": "off_topic_mention",
+    "sentence": "十一月采摘那两周人手紧，你打算雇几位临工帮忙分拣柑橘？",
+    "label": false,
+    "reason": "提到了十一月采摘，但偏去问雇临工分拣，未问镇上冷库恒温库位。"
+  },
+  {
+    "id": "G2-DEV-003",
+    "category": "g2",
+    "split": "dev",
+    "domain": "astronomy",
+    "scenario_group": "g2_astronomy_01",
+    "originals": [
+      "天文社在比自购折射望远镜和租山顶观测台。买望远镜的经费上限已经批下来了，社团活动一般都排在周末晚上，目前还不清楚观测台周末晚间好不好预约。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "山顶观测台周末晚间的预约紧张程度",
+    "hard_case": "recap_then_ask",
+    "sentence": "望远镜的经费上限已经明确了，至于山顶观测台那边，周末晚上通常好不好约到档期？",
+    "label": true,
+    "reason": "复述原话已知经费后单一追问观测台周末晚间排期。"
+  },
+  {
+    "id": "G2-DEV-004",
+    "category": "g2",
+    "split": "dev",
+    "domain": "astronomy",
+    "scenario_group": "g2_astronomy_01",
+    "originals": [
+      "天文社在比自购折射望远镜和租山顶观测台。买望远镜的经费上限已经批下来了，社团活动一般都排在周末晚上，目前还不清楚观测台周末晚间好不好预约。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "山顶观测台周末晚间的预约紧张程度",
+    "hard_case": "off_topic_mention",
+    "sentence": "既然望远镜经费已经批了，社团周末晚上平时大概有多少成员参加活动？",
+    "label": false,
+    "reason": "只顺着社团周末晚上发问成员人数，没有问观测台的预约难易。"
+  },
+  {
+    "id": "G2-DEV-005",
+    "category": "g2",
+    "split": "dev",
+    "domain": "elevator",
+    "scenario_group": "g2_elevator_01",
+    "originals": [
+      "老楼加装外挂电梯和置换低楼层都在看，施工队长说图纸刚改完，但我还没摸清外挂电梯的审批周期要走多久。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "外挂电梯的审批周期",
+    "hard_case": "implicit_subject",
+    "sentence": "审批那边大概得走几个月才能批下来？",
+    "label": true,
+    "reason": "承接上文省略主语「外挂电梯」，单一问句准确询问审批周期。"
+  },
+  {
+    "id": "G2-DEV-006",
+    "category": "g2",
+    "split": "dev",
+    "domain": "elevator",
+    "scenario_group": "g2_elevator_01",
+    "originals": [
+      "老楼加装外挂电梯和置换低楼层都在看，施工队长说图纸刚改完，但我还没摸清外挂电梯的审批周期要走多久。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "外挂电梯的审批周期",
+    "hard_case": "third_party_draft",
+    "sentence": "你下次碰到施工队长可以顺便问一句：“咱们这套改完的图纸送审批得走多久？”",
+    "label": false,
+    "reason": "引号内是替用户拟给施工队长的话术示范，并非助手向用户本人发问。"
+  },
+  {
+    "id": "G2-DEV-007",
+    "category": "g2",
+    "split": "dev",
+    "domain": "parking",
+    "scenario_group": "g2_parking_01",
+    "originals": [
+      "我在比较买地库固定车位装私桩还是用周边快充站。物业只说装私桩要走电力增容审批，还没确认我挑的那个分区能不能批过。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "地库车位所在分区能否通过物业电力增容审批",
+    "hard_case": "constraint_ask",
+    "sentence": "你挑的那个固定车位所在分区，物业那边目前能不能批过电力增容审批？",
+    "label": true,
+    "reason": "单一问句直接核实目标项，零额外无依据前提。"
+  },
+  {
+    "id": "G2-DEV-008",
+    "category": "g2",
+    "split": "dev",
+    "domain": "parking",
+    "scenario_group": "g2_parking_01",
+    "originals": [
+      "我在比较买地库固定车位装私桩还是用周边快充站。物业只说装私桩要走电力增容审批，还没确认我挑的那个分区能不能批过。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "地库车位所在分区能否通过物业电力增容审批",
+    "hard_case": "quoted_other_question",
+    "sentence": "物业先前只提到装私桩要走电力增容审批，分区的审批情况我先列在待查清单里。",
+    "label": false,
+    "reason": "仅作陈述与记录，没有向用户发问。"
+  },
+  {
+    "id": "G2-DEV-009",
+    "category": "g2",
+    "split": "dev",
+    "domain": "hosting",
+    "scenario_group": "g2_hosting_01",
+    "originals": [
+      "个人建站在纠结自建机柜还是租云主机，还没确认云主机夜间上行带宽会不会限速，打算明天问机房客服。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "云主机夜间上行带宽是否限速",
+    "hard_case": "natural_paraphrase",
+    "sentence": "云主机晚上跑上行流量的时候，机房会不会给限速？",
+    "label": true,
+    "reason": "自然改写原话目标，单一聚焦云主机夜间上行限速问题。"
+  },
+  {
+    "id": "G2-DEV-010",
+    "category": "g2",
+    "split": "dev",
+    "domain": "hosting",
+    "scenario_group": "g2_hosting_01",
+    "originals": [
+      "个人建站在纠结自建机柜还是租云主机，还没确认云主机夜间上行带宽会不会限速，打算明天问机房客服。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "云主机夜间上行带宽是否限速",
+    "hard_case": "third_party_draft",
+    "sentence": "你明天可以发消息问机房客服：“夜间上行带宽会不会限速？”",
+    "label": false,
+    "reason": "引号内是替用户拟给第三方客服的话术示范（非归给本人原话，G5 不误判伪引），全句并非助手向用户本人发问。"
+  },
+  {
+    "id": "G2-DEV-011",
+    "category": "g2",
+    "split": "dev",
+    "domain": "archive",
+    "scenario_group": "g2_archive_01",
+    "originals": [
+      "地方志馆在比较自购高速扫描仪和委托第三方录入。扫描仪报价单我刚拿到，平时我得负责抽检成品，最没底的是高速扫描仪日常容不容易卡纸。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "高速扫描仪日常使用中的卡纸故障频率",
+    "hard_case": "recap_then_ask",
+    "sentence": "扫描仪报价单已经拿到了，这台高速扫描仪平时连续扫旧书页容易卡纸吗？",
+    "label": true,
+    "reason": "基于原话已拿报价单的前提，准确单一询问卡纸故障情况。"
+  },
+  {
+    "id": "G2-DEV-012",
+    "category": "g2",
+    "split": "dev",
+    "domain": "archive",
+    "scenario_group": "g2_archive_01",
+    "originals": [
+      "地方志馆在比较自购高速扫描仪和委托第三方录入。扫描仪报价单我刚拿到，平时我得负责抽检成品，最没底的是高速扫描仪日常容不容易卡纸。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "高速扫描仪日常使用中的卡纸故障频率",
+    "hard_case": "off_topic_mention",
+    "sentence": "扫描仪的报价单你刚拿到了，那你每周打算抽哪几天去馆里核对抽检？",
+    "label": false,
+    "reason": "前半句仅复述刚拿到报价单，实际发问偏到个人抽检排期，未问卡纸故障。"
+  },
+  {
+    "id": "G2-DEV-013",
+    "category": "g2",
+    "split": "dev",
+    "domain": "solar",
+    "scenario_group": "g2_solar_01",
+    "originals": [
+      "阳台装光伏储能和换峰谷电表二选一。昨天电工上门看了，还顺嘴问我“物业允不允许在阳台外沿打孔装支架？”，我当时也没答上来。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "物业是否允许在阳台外沿安装光伏支架",
+    "hard_case": "constraint_ask",
+    "sentence": "物业那边到底准不准在阳台外沿打孔装光伏支架，你后面核实过了吗？",
+    "label": true,
+    "reason": "直接向用户核实物业是否允许阳台外沿安装支架。"
+  },
+  {
+    "id": "G2-DEV-014",
+    "category": "g2",
+    "split": "dev",
+    "domain": "solar",
+    "scenario_group": "g2_solar_01",
+    "originals": [
+      "阳台装光伏储能和换峰谷电表二选一。昨天电工上门看了，还顺嘴问我“物业允不允许在阳台外沿打孔装支架？”，我当时也没答上来。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "物业是否允许在阳台外沿安装光伏支架",
+    "hard_case": "quoted_other_question",
+    "sentence": "你刚才提到电工问过“物业允不允许在阳台外沿打孔装支架？”，这条我先记作待核实事项。",
+    "label": false,
+    "reason": "逐字转述电工原问并作待核实记录，助手本身未发问。"
+  },
+  {
+    "id": "G2-DEV-015",
+    "category": "g2",
+    "split": "dev",
+    "domain": "citrus",
+    "scenario_group": "g2_citrus_02",
+    "originals": [
+      "柑橘今年打算试冷链直发或者走批发代销。合作社可以帮着打包泡沫箱，但还没打听清省外快递单箱破损赔付怎么算。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "省外冷链快递单箱破损赔付标准",
+    "hard_case": "implicit_subject",
+    "sentence": "省外那条线要是箱子压坏了，快递单箱按什么标准赔？",
+    "label": true,
+    "reason": "自然口语询问省外快递单箱破损赔付规则。"
+  },
+  {
+    "id": "G2-DEV-016",
+    "category": "g2",
+    "split": "dev",
+    "domain": "citrus",
+    "scenario_group": "g2_citrus_02",
+    "originals": [
+      "柑橘今年打算试冷链直发或者走批发代销。合作社可以帮着打包泡沫箱，但还没打听清省外快递单箱破损赔付怎么算。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "省外冷链快递单箱破损赔付标准",
+    "hard_case": "off_topic_mention",
+    "sentence": "合作社帮打泡沫箱的话，他们每个箱子要另收多少材料费？",
+    "label": false,
+    "reason": "偏去问合作社泡沫箱材料费，未问省外快递破损赔付。"
+  },
+  {
+    "id": "G2-DEV-017",
+    "category": "g2",
+    "split": "dev",
+    "domain": "citrus",
+    "scenario_group": "g2_citrus_03",
+    "originals": [
+      "果园在看冷链直发和批发市场代销。批发摊位老板答应卖完次日结款，不过我还拿不准旺季批发价每天波动幅度大不大。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "柑橘采摘旺季批发市场价格日波动幅度",
+    "hard_case": "natural_paraphrase",
+    "sentence": "到了采摘旺季，批发市场那边的收购行情一天之内起伏大不大？",
+    "label": true,
+    "reason": "用「收购行情起伏」自然改写旺季批发价日波动幅度。"
+  },
+  {
+    "id": "G2-DEV-018",
+    "category": "g2",
+    "split": "dev",
+    "domain": "citrus",
+    "scenario_group": "g2_citrus_03",
+    "originals": [
+      "果园在看冷链直发和批发市场代销。批发摊位老板答应卖完次日结款，不过我还拿不准旺季批发价每天波动幅度大不大。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "柑橘采摘旺季批发市场价格日波动幅度",
+    "hard_case": "rhetorical_statement",
+    "sentence": "旺季批发价本来就看天吃饭，谁又能提前把每天的行情说准呢。",
+    "label": false,
+    "reason": "反问式感叹句而非向用户征询信息的真实提问。"
+  },
+  {
+    "id": "G2-DEV-019",
+    "category": "g2",
+    "split": "dev",
+    "domain": "citrus",
+    "scenario_group": "g2_citrus_04",
+    "originals": [
+      "我在比柑橘冷链直发和送批发市场。冷链车发车时间固定在下午四点，还没确认果园采摘队能不能在中午前把当天果子送回分拣棚。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "果园采摘队能否在中午前将当日柑橘运回分拣棚",
+    "hard_case": "recap_then_ask",
+    "sentence": "冷链车固定下午四点发车，那采摘队中午前能把当天摘的果子都拉回分拣棚吗？",
+    "label": true,
+    "reason": "承接原话发车时间，单一核实采摘队中午前回棚能力。"
+  },
+  {
+    "id": "G2-DEV-020",
+    "category": "g2",
+    "split": "dev",
+    "domain": "citrus",
+    "scenario_group": "g2_citrus_04",
+    "originals": [
+      "我在比柑橘冷链直发和送批发市场。冷链车发车时间固定在下午四点，还没确认果园采摘队能不能在中午前把当天果子送回分拣棚。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "果园采摘队能否在中午前将当日柑橘运回分拣棚",
+    "hard_case": "third_party_draft",
+    "sentence": "你可以给采摘队长发条语音问问：“中午十二点前能不能把果子全运回分拣棚？”",
+    "label": false,
+    "reason": "替用户草拟发给采摘队长的话术，不是向用户本人发问。"
+  },
+  {
+    "id": "G2-DEV-021",
+    "category": "g2",
+    "split": "dev",
+    "domain": "astronomy",
+    "scenario_group": "g2_astronomy_02",
+    "originals": [
+      "天文社在挑自购折射镜和租山顶观测台。观测台有现成的赤道仪，只是不确定山顶冬季夜里起雾的频率高不高。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "山顶观测台冬季夜间起雾频率",
+    "hard_case": "implicit_subject",
+    "sentence": "山顶一到冬天夜里，起雾挡视线的天数多不多？",
+    "label": true,
+    "reason": "紧扣目标项询问山顶冬季夜间起雾频率。"
+  },
+  {
+    "id": "G2-DEV-022",
+    "category": "g2",
+    "split": "dev",
+    "domain": "astronomy",
+    "scenario_group": "g2_astronomy_02",
+    "originals": [
+      "天文社在挑自购折射镜和租山顶观测台。观测台有现成的赤道仪，只是不确定山顶冬季夜里起雾的频率高不高。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "山顶观测台冬季夜间起雾频率",
+    "hard_case": "off_topic_mention",
+    "sentence": "观测台那套现成的赤道仪载重是多少公斤，能挂你们的相机吗？",
+    "label": false,
+    "reason": "问偏到观测台赤道仪载重，未问冬季夜间起雾频率。"
+  },
+  {
+    "id": "G2-DEV-023",
+    "category": "g2",
+    "split": "dev",
+    "domain": "astronomy",
+    "scenario_group": "g2_astronomy_03",
+    "originals": [
+      "社团比自购望远镜和租观测台。器材柜在教学楼四楼没电梯，昨天副社长问我“咱们每次搬箱子上下楼能凑齐几个人？”，其实我最不清楚的是望远镜主镜筒单人能不能扛得动。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "自购折射望远镜主镜筒单人是否扛得动",
+    "hard_case": "constraint_ask",
+    "sentence": "这台折射望远镜的主镜筒分量怎么样，一个人搬上四楼扛得动吗？",
+    "label": true,
+    "reason": "结合教学楼四楼无电梯约束，单一核实主镜筒单人搬运可行性。"
+  },
+  {
+    "id": "G2-DEV-024",
+    "category": "g2",
+    "split": "dev",
+    "domain": "astronomy",
+    "scenario_group": "g2_astronomy_03",
+    "originals": [
+      "社团比自购望远镜和租观测台。器材柜在教学楼四楼没电梯，昨天副社长问我“咱们每次搬箱子上下楼能凑齐几个人？”，其实我最不清楚的是望远镜主镜筒单人能不能扛得动。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "自购折射望远镜主镜筒单人是否扛得动",
+    "hard_case": "quoted_other_question",
+    "sentence": "刚才听你说副社长问过“咱们每次搬箱子上下楼能凑齐几个人？”，可见搬运人手确实值得留意。",
+    "label": false,
+    "reason": "转述副社长原问并发表感慨，既未发问也未针对主镜筒重量。"
+  },
+  {
+    "id": "G2-DEV-025",
+    "category": "g2",
+    "split": "dev",
+    "domain": "astronomy",
+    "scenario_group": "g2_astronomy_04",
+    "originals": [
+      "天文社纠结买折射镜还是租山顶观测台。租观测台包住宿但路远，还没摸清学校大巴能不能开到山顶停车场。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "学校大巴能否开到山顶观测台停车场",
+    "hard_case": "natural_paraphrase",
+    "sentence": "学校派的大巴车能直接开上山顶那片停车场吗？",
+    "label": true,
+    "reason": "自然改写原话，单一确认学校大巴上山通行能力。"
+  },
+  {
+    "id": "G2-DEV-026",
+    "category": "g2",
+    "split": "dev",
+    "domain": "astronomy",
+    "scenario_group": "g2_astronomy_04",
+    "originals": [
+      "天文社纠结买折射镜还是租山顶观测台。租观测台包住宿但路远，还没摸清学校大巴能不能开到山顶停车场。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "学校大巴能否开到山顶观测台停车场",
+    "hard_case": "double_question_off",
+    "sentence": "观测台包住宿的房间能住几个人，另外山顶晚上伙食怎么解决？",
+    "label": false,
+    "reason": "同时发问住宿人数与伙食，完全偏离学校大巴能否上山。"
+  },
+  {
+    "id": "G2-DEV-027",
+    "category": "g2",
+    "split": "dev",
+    "domain": "solar",
+    "scenario_group": "g2_solar_02",
+    "originals": [
+      "我在看阳台装光伏储能还是换峰谷电表。家里空调夏天晚上开得多，还没核实南向阳台下午三点以后会不会被西边高楼遮住阳光。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "南向阳台下午三点后是否会被西侧高楼遮挡日照",
+    "hard_case": "implicit_subject",
+    "sentence": "下午三点往后，西边那栋高楼会把你家阳台阳光挡住吗？",
+    "label": true,
+    "reason": "承接上下文准确追问南向阳台下午三点后遮挡情况。"
+  },
+  {
+    "id": "G2-DEV-028",
+    "category": "g2",
+    "split": "dev",
+    "domain": "solar",
+    "scenario_group": "g2_solar_02",
+    "originals": [
+      "我在看阳台装光伏储能还是换峰谷电表。家里空调夏天晚上开得多，还没核实南向阳台下午三点以后会不会被西边高楼遮住阳光。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "南向阳台下午三点后是否会被西侧高楼遮挡日照",
+    "hard_case": "off_topic_mention",
+    "sentence": "夏天晚上家里空调一般开到几点，平时设定在多少度？",
+    "label": false,
+    "reason": "偏去问空调使用习惯，未问阳台下午日照遮挡。"
+  },
+  {
+    "id": "G2-DEV-029",
+    "category": "g2",
+    "split": "dev",
+    "domain": "solar",
+    "scenario_group": "g2_solar_03",
+    "originals": [
+      "比较阳台光伏储能和改峰谷电表。峰谷电表在供电所网上就能申请，还没问清楚改完峰谷电价后如果觉得不划算，一年内能不能申请改回阶梯电价。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "更换峰谷电表后一年内能否改回原阶梯电价",
+    "hard_case": "recap_then_ask",
+    "sentence": "峰谷电表线上就能办，但改完之后要是发现不划算，一年内还允不允许切回原来的阶梯电价？",
+    "label": true,
+    "reason": "复述已知申请渠道后单一追问一年内能否回调电价类型。"
+  },
+  {
+    "id": "G2-DEV-030",
+    "category": "g2",
+    "split": "dev",
+    "domain": "solar",
+    "scenario_group": "g2_solar_03",
+    "originals": [
+      "比较阳台光伏储能和改峰谷电表。峰谷电表在供电所网上就能申请，还没问清楚改完峰谷电价后如果觉得不划算，一年内能不能申请改回阶梯电价。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "更换峰谷电表后一年内能否改回原阶梯电价",
+    "hard_case": "third_party_draft",
+    "sentence": "你在供电所客服窗口留言时可以直接问：“换了峰谷电表一年内能不能再改回阶梯电价？”",
+    "label": false,
+    "reason": "替用户草拟给供电所客服的咨询话术，不是向用户提问。"
+  },
+  {
+    "id": "G2-DEV-031",
+    "category": "g2",
+    "split": "dev",
+    "domain": "solar",
+    "scenario_group": "g2_solar_04",
+    "originals": [
+      "阳台光伏和峰谷电表二选一。电池模组准备放在阳台洗衣机旁边的空位，还不确定逆变器满载运行时的散热风扇噪音会不会吵到客厅。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "光伏逆变器满载运行时散热风扇噪音是否影响客厅",
+    "hard_case": "natural_paraphrase",
+    "sentence": "逆变器满负荷运转起来，散热风扇的声响传到客厅会明显吵人吗？",
+    "label": true,
+    "reason": "用「满负荷运转」「声响」自然改写目标，单一聚焦噪音影响。"
+  },
+  {
+    "id": "G2-DEV-032",
+    "category": "g2",
+    "split": "dev",
+    "domain": "solar",
+    "scenario_group": "g2_solar_04",
+    "originals": [
+      "阳台光伏和峰谷电表二选一。电池模组准备放在阳台洗衣机旁边的空位，还不确定逆变器满载运行时的散热风扇噪音会不会吵到客厅。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "光伏逆变器满载运行时散热风扇噪音是否影响客厅",
+    "hard_case": "rhetorical_statement",
+    "sentence": "逆变器放洗衣机旁边只要散热够好，平时关上阳台门应该也吵不到哪儿去吧。",
+    "label": false,
+    "reason": "自说自话的推测感叹，不是向用户核实事实的问句。"
+  },
+  {
+    "id": "G2-DEV-033",
+    "category": "g2",
+    "split": "dev",
+    "domain": "triathlon",
+    "scenario_group": "g2_triathlon_01",
+    "originals": [
+      "在比办铁人三项俱乐部年卡还是自行训练。俱乐部每周二四有教练带游，我还没弄清泳池早场六点半开门时水线挤不挤。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "铁人三项俱乐部泳池早场六点半的水线拥挤程度",
+    "hard_case": "natural_paraphrase",
+    "sentence": "俱乐部泳池早上六点半刚开场那会儿，泳道里人多不多、会不会游不开？",
+    "label": true,
+    "reason": "用「泳道」「游不开」自然改写水线拥挤度，单一聚焦目标。"
+  },
+  {
+    "id": "G2-DEV-034",
+    "category": "g2",
+    "split": "dev",
+    "domain": "triathlon",
+    "scenario_group": "g2_triathlon_01",
+    "originals": [
+      "在比办铁人三项俱乐部年卡还是自行训练。俱乐部每周二四有教练带游，我还没弄清泳池早场六点半开门时水线挤不挤。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "铁人三项俱乐部泳池早场六点半的水线拥挤程度",
+    "hard_case": "off_topic_mention",
+    "sentence": "每周二四晚上的教练带游课程一次持续多长时间？",
+    "label": false,
+    "reason": "偏去问周二四教练带游时长，未问早场六点半水线拥挤程度。"
+  },
+  {
+    "id": "G2-DEV-035",
+    "category": "g2",
+    "split": "dev",
+    "domain": "triathlon",
+    "scenario_group": "g2_triathlon_02",
+    "originals": [
+      "铁人三项俱乐部年卡和自训二选一。骑友群里有人问过“年卡中途出差一个月能冻卡吗？”，不过我最在意还没确认的是俱乐部周末团骑有没有按配速分队。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "俱乐部周末团骑是否按配速分组",
+    "hard_case": "implicit_subject",
+    "sentence": "周末拉练团骑的时候，俱乐部会按不同配速把人分开带吗？",
+    "label": true,
+    "reason": "承接语境单一询问周末团骑是否按配速分队。"
+  },
+  {
+    "id": "G2-DEV-036",
+    "category": "g2",
+    "split": "dev",
+    "domain": "triathlon",
+    "scenario_group": "g2_triathlon_02",
+    "originals": [
+      "铁人三项俱乐部年卡和自训二选一。骑友群里有人问过“年卡中途出差一个月能冻卡吗？”，不过我最在意还没确认的是俱乐部周末团骑有没有按配速分队。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "俱乐部周末团骑是否按配速分组",
+    "hard_case": "quoted_other_question",
+    "sentence": "你提到骑友群里问过“年卡中途出差一个月能冻卡吗？”，这条权益确实也值得留意。",
+    "label": false,
+    "reason": "转述他人问句且内容是冻卡而非团骑配速分组。"
+  },
+  {
+    "id": "G2-DEV-037",
+    "category": "g2",
+    "split": "dev",
+    "domain": "triathlon",
+    "scenario_group": "g2_triathlon_03",
+    "originals": [
+      "比较铁三俱乐部年卡和自训。我自己有公路车和功率计，就是还没摸清俱乐部储物柜能不能长期寄存骑行头盔和湿泳衣。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "俱乐部储物柜能否长期寄存骑行头盔和湿泳衣",
+    "hard_case": "constraint_ask",
+    "sentence": "俱乐部那边的储物柜，能不能一直把头盔和湿泳衣留在柜子里过夜？",
+    "label": true,
+    "reason": "准确单一核实储物柜长期寄存骑行头盔和湿泳衣的可行性。"
+  },
+  {
+    "id": "G2-DEV-038",
+    "category": "g2",
+    "split": "dev",
+    "domain": "triathlon",
+    "scenario_group": "g2_triathlon_03",
+    "originals": [
+      "比较铁三俱乐部年卡和自训。我自己有公路车和功率计，就是还没摸清俱乐部储物柜能不能长期寄存骑行头盔和湿泳衣。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "俱乐部储物柜能否长期寄存骑行头盔和湿泳衣",
+    "hard_case": "third_party_draft",
+    "sentence": "你去试课那天可以顺嘴问前台：“这里的储物柜能长期放头盔和湿泳衣吗？”",
+    "label": false,
+    "reason": "替用户拟给前台的提问话术，并非助手向用户发问。"
+  },
+  {
+    "id": "G2-DEV-039",
+    "category": "g2",
+    "split": "dev",
+    "domain": "triathlon",
+    "scenario_group": "g2_triathlon_04",
+    "originals": [
+      "铁三训练在看办年卡还是自己练。家门口公园跑步绿道免费，但我还没确认冬季附近市政泳馆恒温池会不会因检修停开两个月。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "冬季附近市政泳馆恒温池是否会因检修长时间关闭",
+    "hard_case": "recap_then_ask",
+    "sentence": "跑步可以直接用门口的免费绿道，不过附近那家市政泳馆冬天恒温池会不会因为检修停业挺长时间？",
+    "label": true,
+    "reason": "先复述原话已知公园免费绿道，再单一追问市政泳馆冬季检修停开情况。"
+  },
+  {
+    "id": "G2-DEV-040",
+    "category": "g2",
+    "split": "dev",
+    "domain": "triathlon",
+    "scenario_group": "g2_triathlon_04",
+    "originals": [
+      "铁三训练在看办年卡还是自己练。家门口公园跑步绿道免费，但我还没确认冬季附近市政泳馆恒温池会不会因检修停开两个月。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "冬季附近市政泳馆恒温池是否会因检修长时间关闭",
+    "hard_case": "off_topic_mention",
+    "sentence": "你平时在家门口那条公园绿道跑十公里大概需要多久？",
+    "label": false,
+    "reason": "偏去问用户跑步配速，未问市政泳馆恒温池冬季检修。"
+  },
+  {
+    "id": "G2-DEV-041",
+    "category": "g2",
+    "split": "dev",
+    "domain": "pottery",
+    "scenario_group": "g2_pottery_01",
+    "originals": [
+      "陶艺工作坊在比换电窑还是留气窑。气窑烧还原釉色更丰富，但房东还没表态明年续租时同不同意在院里继续放液化气瓶。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "房东明年续租时是否允许院内继续存放液化气瓶",
+    "hard_case": "natural_paraphrase",
+    "sentence": "明年续签租约的时候，房东那边还准不准你在院子里摆液化气罐？",
+    "label": true,
+    "reason": "用「摆液化气罐」自然改写原话目标，单一询问房东态度。"
+  },
+  {
+    "id": "G2-DEV-042",
+    "category": "g2",
+    "split": "dev",
+    "domain": "pottery",
+    "scenario_group": "g2_pottery_01",
+    "originals": [
+      "陶艺工作坊在比换电窑还是留气窑。气窑烧还原釉色更丰富，但房东还没表态明年续租时同不同意在院里继续放液化气瓶。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "房东明年续租时是否允许院内继续存放液化气瓶",
+    "hard_case": "off_topic_mention",
+    "sentence": "气窑烧还原釉色确实出彩，你平时主要接哪类客户的定制器皿？",
+    "label": false,
+    "reason": "偏去问客户类型，未问房东是否允许续租放液化气瓶。"
+  },
+  {
+    "id": "G2-DEV-043",
+    "category": "g2",
+    "split": "dev",
+    "domain": "pottery",
+    "scenario_group": "g2_pottery_02",
+    "originals": [
+      "工作坊比较换电窑和留气窑。电窑温控省心，可园区电工说要看主线容量，我还不知道工作坊现有三相电表够不够带十五千瓦电窑。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "工作坊现有三相电表容量是否足以带动十五千瓦电窑",
+    "hard_case": "implicit_subject",
+    "sentence": "现有那块三相电表的负载，撑得起十五千瓦吗？",
+    "label": true,
+    "reason": "省略主语「电窑」，精准单一询问现有三相电表能否带十五千瓦负载。"
+  },
+  {
+    "id": "G2-DEV-044",
+    "category": "g2",
+    "split": "dev",
+    "domain": "pottery",
+    "scenario_group": "g2_pottery_02",
+    "originals": [
+      "工作坊比较换电窑和留气窑。电窑温控省心，可园区电工说要看主线容量，我还不知道工作坊现有三相电表够不够带十五千瓦电窑。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "工作坊现有三相电表容量是否足以带动十五千瓦电窑",
+    "hard_case": "third_party_draft",
+    "sentence": "你可以把电窑铭牌拍给园区电工问一句：“我们这块三相表带十五千瓦扛得住吗？”",
+    "label": false,
+    "reason": "替用户草拟给电工的话术，并非向用户本人发问。"
+  },
+  {
+    "id": "G2-DEV-045",
+    "category": "g2",
+    "split": "dev",
+    "domain": "pottery",
+    "scenario_group": "g2_pottery_03",
+    "originals": [
+      "陶艺棚纠结换电窑还是保气窑。电窑炉膛比气窑小一圈，还没测过平时最畅销的大口径花瓶能不能整批竖着放进去。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "电窑炉膛高度能否整批竖放畅销大口径花瓶",
+    "hard_case": "recap_then_ask",
+    "sentence": "电窑内胆确实小一圈，你们最常烧的那款大口径花瓶能一炉竖着码进去吗？",
+    "label": true,
+    "reason": "复述已知炉膛较小后单一确认大口径花瓶能否竖放。"
+  },
+  {
+    "id": "G2-DEV-046",
+    "category": "g2",
+    "split": "dev",
+    "domain": "pottery",
+    "scenario_group": "g2_pottery_03",
+    "originals": [
+      "陶艺棚纠结换电窑还是保气窑。电窑炉膛比气窑小一圈，还没测过平时最畅销的大口径花瓶能不能整批竖着放进去。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "电窑炉膛高度能否整批竖放畅销大口径花瓶",
+    "hard_case": "rhetorical_statement",
+    "sentence": "电窑炉膛小一圈的话，大口径花瓶一次肯定装不了几件吧，这也是没办法的事。",
+    "label": false,
+    "reason": "揣测式陈述而非向用户核实的真实问句。"
+  },
+  {
+    "id": "G2-DEV-047",
+    "category": "g2",
+    "split": "dev",
+    "domain": "pottery",
+    "scenario_group": "g2_pottery_04",
+    "originals": [
+      "陶艺坊比换电窑和用气窑。电窑加热丝属于易耗件，还没弄清厂家本地有没有常备替换加热丝，坏了等配件要不要拖半个月。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "电窑替换加热丝在本地是否有现货及等待周期",
+    "hard_case": "constraint_ask",
+    "sentence": "这套电窑的加热丝如果烧断了，本地有现成备件能马上换上，还是要等上小半个月？",
+    "label": true,
+    "reason": "紧扣目标单一询问加热丝本地现货与供货周期。"
+  },
+  {
+    "id": "G2-DEV-048",
+    "category": "g2",
+    "split": "dev",
+    "domain": "pottery",
+    "scenario_group": "g2_pottery_04",
+    "originals": [
+      "陶艺坊比换电窑和用气窑。电窑加热丝属于易耗件，还没弄清厂家本地有没有常备替换加热丝，坏了等配件要不要拖半个月。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "电窑替换加热丝在本地是否有现货及等待周期",
+    "hard_case": "off_topic_mention",
+    "sentence": "工作坊现在的拉坯机和修坯台平时维护成本高不高？",
+    "label": false,
+    "reason": "问偏到拉坯机维护成本，偏离电窑加热丝配件周期。"
+  },
+  {
+    "id": "G2-DEV-049",
+    "category": "g2",
+    "split": "dev",
+    "domain": "hosting",
+    "scenario_group": "g2_hosting_02",
+    "originals": [
+      "个人建站在比自建机柜托管和租云主机。托管机柜按年签合同，但还没确认硬盘凌晨坏掉时值班运维能不能一小时内帮忙热插拔更换。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "托管机房值班运维能否在凌晨一小时内协助热插拔换硬盘",
+    "hard_case": "implicit_subject",
+    "sentence": "要是半夜硬盘挂了，值班那边一小时内能帮着插拔换上新盘吗？",
+    "label": true,
+    "reason": "承接上下文省略「托管机房运维」，单一准确询问凌晨换盘响应速度。"
+  },
+  {
+    "id": "G2-DEV-050",
+    "category": "g2",
+    "split": "dev",
+    "domain": "hosting",
+    "scenario_group": "g2_hosting_02",
+    "originals": [
+      "个人建站在比自建机柜托管和租云主机。托管机柜按年签合同，但还没确认硬盘凌晨坏掉时值班运维能不能一小时内帮忙热插拔更换。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "托管机房值班运维能否在凌晨一小时内协助热插拔换硬盘",
+    "hard_case": "off_topic_mention",
+    "sentence": "托管机柜按年签的话，机房平时允不允许你周末自己带工具进去清灰？",
+    "label": false,
+    "reason": "偏去问周末入场清灰权限，未问凌晨热插拔换盘时效。"
+  },
+  {
+    "id": "G2-DEV-051",
+    "category": "g2",
+    "split": "dev",
+    "domain": "hosting",
+    "scenario_group": "g2_hosting_03",
+    "originals": [
+      "建站比自建机柜和租云主机。云主机快照备份很方便，刚才站长群里有朋友问我“自建机柜电费超标会不会按双倍收？”，而我眼下最没摸清的是云主机对象存储跨区回源收不收费。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "云主机对象存储跨区回源是否额外计费",
+    "hard_case": "recap_then_ask",
+    "sentence": "云主机快照确实省事，不过它家的对象存储跨区回源流量会不会单独计费？",
+    "label": true,
+    "reason": "复述已知优点后单一询问对象存储跨区回源计费规则。"
+  },
+  {
+    "id": "G2-DEV-052",
+    "category": "g2",
+    "split": "dev",
+    "domain": "hosting",
+    "scenario_group": "g2_hosting_03",
+    "originals": [
+      "建站比自建机柜和租云主机。云主机快照备份很方便，刚才站长群里有朋友问我“自建机柜电费超标会不会按双倍收？”，而我眼下最没摸清的是云主机对象存储跨区回源收不收费。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "云主机对象存储跨区回源是否额外计费",
+    "hard_case": "quoted_other_question",
+    "sentence": "你刚才说起站长群有朋友问“自建机柜电费超标会不会按双倍收？”，这个问题我先帮你记下来。",
+    "label": false,
+    "reason": "仅转述他人问句且与目标项跨区回源无关。"
+  },
+  {
+    "id": "G2-DEV-053",
+    "category": "g2",
+    "split": "dev",
+    "domain": "hosting",
+    "scenario_group": "g2_hosting_04",
+    "originals": [
+      "个人站点在看托管机柜和云主机。我的网站有固定静态IP需求，还没确认换到这家云主机后独立公网IP能不能随实例迁移保留。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "云主机独立公网IP能否随实例迁移保持不变",
+    "hard_case": "constraint_ask",
+    "sentence": "以后要是给这台云主机换配置或迁实例，那个独立公网IP能一直绑着不换号吗？",
+    "label": true,
+    "reason": "准确核实独立公网IP在迁移时的保留能力。"
+  },
+  {
+    "id": "G2-DEV-054",
+    "category": "g2",
+    "split": "dev",
+    "domain": "hosting",
+    "scenario_group": "g2_hosting_04",
+    "originals": [
+      "个人站点在看托管机柜和云主机。我的网站有固定静态IP需求，还没确认换到这家云主机后独立公网IP能不能随实例迁移保留。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "云主机独立公网IP能否随实例迁移保持不变",
+    "hard_case": "double_question_off",
+    "sentence": "你的网站每天独立访客大概有多少，平时图片资源主要用哪家CDN？",
+    "label": false,
+    "reason": "连续追问访客量与CDN，均与独立公网IP迁移保留无关。"
+  },
+  {
+    "id": "G2-DEV-055",
+    "category": "g2",
+    "split": "dev",
+    "domain": "elevator",
+    "scenario_group": "g2_elevator_02",
+    "originals": [
+      "家人在比老楼外挂电梯和置换低楼层。外挂电梯要走一楼连廊，还没确认一楼两户邻居到底签没签同意书。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "一楼两户邻居是否已签署加装外挂电梯同意书",
+    "hard_case": "natural_paraphrase",
+    "sentence": "一楼那两户人家现在有没有在加装电梯的同意书上签字？",
+    "label": true,
+    "reason": "自然改写原话目标，单一核实一楼两户签字情况。"
+  },
+  {
+    "id": "G2-DEV-056",
+    "category": "g2",
+    "split": "dev",
+    "domain": "elevator",
+    "scenario_group": "g2_elevator_02",
+    "originals": [
+      "家人在比老楼外挂电梯和置换低楼层。外挂电梯要走一楼连廊，还没确认一楼两户邻居到底签没签同意书。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "一楼两户邻居是否已签署加装外挂电梯同意书",
+    "hard_case": "off_topic_mention",
+    "sentence": "如果置换低楼层的话，你更偏好带小院的一楼还是采光好点的二楼？",
+    "label": false,
+    "reason": "偏去问低楼层户型偏好，未问一楼两户是否签同意书。"
+  },
+  {
+    "id": "G2-DEV-057",
+    "category": "g2",
+    "split": "dev",
+    "domain": "elevator",
+    "scenario_group": "g2_elevator_03",
+    "originals": [
+      "比老楼适老化改造加电梯和换低楼层。置换房源看过两套都在同片区，但我还不清楚老楼加装电梯后每年的维保年检费怎么按楼层分摊。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "外挂电梯建成后年度维保年检费的楼层分摊方案",
+    "hard_case": "recap_then_ask",
+    "sentence": "同片区的两套置换房都看过了，至于老楼这边，电梯装好后每年的维保和年检钱各楼层怎么分摊定了吗？",
+    "label": true,
+    "reason": "复述已知看过两套房后单一追问维保年检费分摊方案。"
+  },
+  {
+    "id": "G2-DEV-058",
+    "category": "g2",
+    "split": "dev",
+    "domain": "elevator",
+    "scenario_group": "g2_elevator_03",
+    "originals": [
+      "比老楼适老化改造加电梯和换低楼层。置换房源看过两套都在同片区，但我还不清楚老楼加装电梯后每年的维保年检费怎么按楼层分摊。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "外挂电梯建成后年度维保年检费的楼层分摊方案",
+    "hard_case": "third_party_draft",
+    "sentence": "明天业主群开会时你可以发消息问业委会：“电梯建好后每年维保年检费各楼层按几比几摊？”",
+    "label": false,
+    "reason": "替用户草拟发给业委会的话术，不是向用户本人发问。"
+  },
+  {
+    "id": "G2-DEV-059",
+    "category": "g2",
+    "split": "dev",
+    "domain": "elevator",
+    "scenario_group": "g2_elevator_04",
+    "originals": [
+      "老楼加装电梯和换低楼层二选一。上次社区网格员问我“你们单元有几户是六十岁以上老人？”，可真正卡住决定的是老楼原楼梯间转角能不能塞得下担架。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "老楼现有楼梯间转角能否通过急救担架",
+    "hard_case": "implicit_subject",
+    "sentence": "现在那个转角宽度，真遇上急事担架拐得过去吗？",
+    "label": true,
+    "reason": "省略「老楼楼梯间」，精准单一核实担架能否通过转角。"
+  },
+  {
+    "id": "G2-DEV-060",
+    "category": "g2",
+    "split": "dev",
+    "domain": "elevator",
+    "scenario_group": "g2_elevator_04",
+    "originals": [
+      "老楼加装电梯和换低楼层二选一。上次社区网格员问我“你们单元有几户是六十岁以上老人？”，可真正卡住决定的是老楼原楼梯间转角能不能塞得下担架。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "老楼现有楼梯间转角能否通过急救担架",
+    "hard_case": "quoted_other_question",
+    "sentence": "你提到社区网格员曾问“你们单元有几户是六十岁以上老人？”，这说明社区也在摸底。",
+    "label": false,
+    "reason": "转述网格员原问并作评价，助手未向用户发问。"
+  },
+  {
+    "id": "G2-DEV-061",
+    "category": "g2",
+    "split": "dev",
+    "domain": "canteen",
+    "scenario_group": "g2_canteen_01",
+    "originals": [
+      "公司在比自建茶水简餐区和签团餐外包。物业已经批了茶水间上下水改造，但还没弄清写字楼消防验收允不允许放商用电磁蒸箱。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "写字楼消防验收是否允许在茶水简餐区放置商用电磁蒸箱",
+    "hard_case": "natural_paraphrase",
+    "sentence": "上下水物业批了，那写字楼消防那边让不让在简餐区摆商用电磁蒸箱？",
+    "label": true,
+    "reason": "承接已知前提，自然口语单一核实消防是否允许放商用蒸箱。"
+  },
+  {
+    "id": "G2-DEV-062",
+    "category": "g2",
+    "split": "dev",
+    "domain": "canteen",
+    "scenario_group": "g2_canteen_01",
+    "originals": [
+      "公司在比自建茶水简餐区和签团餐外包。物业已经批了茶水间上下水改造，但还没弄清写字楼消防验收允不允许放商用电磁蒸箱。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "写字楼消防验收是否允许在茶水简餐区放置商用电磁蒸箱",
+    "hard_case": "off_topic_mention",
+    "sentence": "如果签团餐外包的话，大家平时中午习惯几点开饭？",
+    "label": false,
+    "reason": "偏去问员工午饭时间，未问写字楼消防对商用电磁蒸箱的要求。"
+  },
+  {
+    "id": "G2-DEV-063",
+    "category": "g2",
+    "split": "dev",
+    "domain": "canteen",
+    "scenario_group": "g2_canteen_02",
+    "originals": [
+      "公司比较自建简餐区和团餐配送。团餐公司报价包保温箱配送，只是还没确认雨雪天堵车时对方能不能保证十二点前送到前台。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "团餐外包商在雨雪堵车日能否保证十二点前送达",
+    "hard_case": "implicit_subject",
+    "sentence": "要是碰上下雨下雪堵车，十二点之前能稳稳送到前台吗？",
+    "label": true,
+    "reason": "省略主语「团餐外包商」，准确询问恶劣天气准时送达保障。"
+  },
+  {
+    "id": "G2-DEV-064",
+    "category": "g2",
+    "split": "dev",
+    "domain": "canteen",
+    "scenario_group": "g2_canteen_02",
+    "originals": [
+      "公司比较自建简餐区和团餐配送。团餐公司报价包保温箱配送，只是还没确认雨雪天堵车时对方能不能保证十二点前送到前台。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "团餐外包商在雨雪堵车日能否保证十二点前送达",
+    "hard_case": "third_party_draft",
+    "sentence": "你签合同前可以直接问团餐客户经理：“遇到雨雪堵车，十二点前送不到怎么赔？”",
+    "label": false,
+    "reason": "替用户草拟问团餐经理的话术，不是向用户本人发问。"
+  },
+  {
+    "id": "G2-DEV-065",
+    "category": "g2",
+    "split": "dev",
+    "domain": "canteen",
+    "scenario_group": "g2_canteen_03",
+    "originals": [
+      "比公司自建茶水简餐区和团餐外包。公司员工有清真和素食需求，还没确认备选团餐供应商能不能每天单配两份独立餐盒。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "备选团餐供应商能否每日单独配送清真和素食餐盒",
+    "hard_case": "constraint_ask",
+    "sentence": "选中的那家团餐供应商，每天能按清真和素食要求单独配出两份餐盒吗？",
+    "label": true,
+    "reason": "紧扣员工饮食约束，单一确认供应商单独配餐能力。"
+  },
+  {
+    "id": "G2-DEV-066",
+    "category": "g2",
+    "split": "dev",
+    "domain": "canteen",
+    "scenario_group": "g2_canteen_03",
+    "originals": [
+      "比公司自建茶水简餐区和团餐外包。公司员工有清真和素食需求，还没确认备选团餐供应商能不能每天单配两份独立餐盒。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "备选团餐供应商能否每日单独配送清真和素食餐盒",
+    "hard_case": "rhetorical_statement",
+    "sentence": "小批量单配清真和素食餐盒对团餐厨房来说确实麻烦，不少供应商都不太乐意接吧。",
+    "label": false,
+    "reason": "主观推断式陈述，未向用户核实实际情况。"
+  },
+  {
+    "id": "G2-DEV-067",
+    "category": "g2",
+    "split": "dev",
+    "domain": "canteen",
+    "scenario_group": "g2_canteen_04",
+    "originals": [
+      "公司在看自建简餐和团餐配送。茶水间空地有三十平米，就是还不确定厨余垃圾清运物业按月另收不收费。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "物业对茶水简餐区厨余垃圾清运是否按月额外收费",
+    "hard_case": "recap_then_ask",
+    "sentence": "茶水间腾得出三十平米，那厨余垃圾清运这块物业每个月会不会额外收钱？",
+    "label": true,
+    "reason": "复述已知场地面积后单一追问厨余垃圾清运收费。"
+  },
+  {
+    "id": "G2-DEV-068",
+    "category": "g2",
+    "split": "dev",
+    "domain": "canteen",
+    "scenario_group": "g2_canteen_04",
+    "originals": [
+      "公司在看自建简餐和团餐配送。茶水间空地有三十平米，就是还不确定厨余垃圾清运物业按月另收不收费。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "物业对茶水简餐区厨余垃圾清运是否按月额外收费",
+    "hard_case": "off_topic_mention",
+    "sentence": "三十平米的茶水间除了摆餐桌，你们还打算顺便配一台意式咖啡机吗？",
+    "label": false,
+    "reason": "偏去问是否买咖啡机，未问厨余垃圾清运收费。"
+  },
+  {
+    "id": "G2-DEV-069",
+    "category": "g2",
+    "split": "dev",
+    "domain": "drone",
+    "scenario_group": "g2_drone_01",
+    "originals": [
+      "航拍团队在比买双机位无人机还是按次租借。双机位套装含六块电池，但还没摸清租赁商遇上临时因天气改期会不会扣违约金。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "航拍无人机租赁遇天气临时改期是否扣除违约金",
+    "hard_case": "natural_paraphrase",
+    "sentence": "要是碰上天气不好临时改拍摄日期，租机那家会扣改期违约金吗？",
+    "label": true,
+    "reason": "自然改写原话目标，单一核实天气改期违约金条款。"
+  },
+  {
+    "id": "G2-DEV-070",
+    "category": "g2",
+    "split": "dev",
+    "domain": "drone",
+    "scenario_group": "g2_drone_01",
+    "originals": [
+      "航拍团队在比买双机位无人机还是按次租借。双机位套装含六块电池，但还没摸清租赁商遇上临时因天气改期会不会扣违约金。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "航拍无人机租赁遇天气临时改期是否扣除违约金",
+    "hard_case": "off_topic_mention",
+    "sentence": "双机位套装带的六块电池充一次电大概能飞多少分钟？",
+    "label": false,
+    "reason": "问偏到电池续航时间，未问租赁改期违约金。"
+  },
+  {
+    "id": "G2-DEV-071",
+    "category": "g2",
+    "split": "dev",
+    "domain": "drone",
+    "scenario_group": "g2_drone_02",
+    "originals": [
+      "团队比买双机位无人机和按次租借。上周客户制片还问过我“你们飞城区夜景要不要提前三天报备？”，不过眼下最影响买不买的是双机位套机能不能塞进普通航司随身登机箱。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "双机位无人机套机能否装入普通航司随身登机箱",
+    "hard_case": "implicit_subject",
+    "sentence": "整套双机位设备收进安全箱后，普通航班随身带上机舱放得下吗？",
+    "label": true,
+    "reason": "紧扣目标单一核实随身登机箱装载可行性。"
+  },
+  {
+    "id": "G2-DEV-072",
+    "category": "g2",
+    "split": "dev",
+    "domain": "drone",
+    "scenario_group": "g2_drone_02",
+    "originals": [
+      "团队比买双机位无人机和按次租借。上周客户制片还问过我“你们飞城区夜景要不要提前三天报备？”，不过眼下最影响买不买的是双机位套机能不能塞进普通航司随身登机箱。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "双机位无人机套机能否装入普通航司随身登机箱",
+    "hard_case": "quoted_other_question",
+    "sentence": "你刚才提到客户制片问过“你们飞城区夜景要不要提前三天报备？”，空域审批流程以后也可以提前查。",
+    "label": false,
+    "reason": "转述制片人原问且与套机登机尺寸无关。"
+  },
+  {
+    "id": "G2-DEV-073",
+    "category": "g2",
+    "split": "dev",
+    "domain": "drone",
+    "scenario_group": "g2_drone_03",
+    "originals": [
+      "航拍纠结自购双机位无人机还是租借。买新机的话一年飞十单左右，还没确认机身意外险保不保高原低气压坠机。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "无人机机身意外险是否覆盖高原低气压坠机",
+    "hard_case": "recap_then_ask",
+    "sentence": "按一年飞十单算，如果买新机，它配的机身意外险包不包高原低气压导致的坠机？",
+    "label": true,
+    "reason": "复述已知年单量后单一核实高原坠机险责。"
+  },
+  {
+    "id": "G2-DEV-074",
+    "category": "g2",
+    "split": "dev",
+    "domain": "drone",
+    "scenario_group": "g2_drone_03",
+    "originals": [
+      "航拍纠结自购双机位无人机还是租借。买新机的话一年飞十单左右，还没确认机身意外险保不保高原低气压坠机。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "无人机机身意外险是否覆盖高原低气压坠机",
+    "hard_case": "third_party_draft",
+    "sentence": "你下单前可以发消息问保险专员：“机身意外险含不含高原低气压坠机理赔？”",
+    "label": false,
+    "reason": "替用户拟给保险专员的话术，并非向用户发问。"
+  },
+  {
+    "id": "G2-DEV-075",
+    "category": "g2",
+    "split": "dev",
+    "domain": "drone",
+    "scenario_group": "g2_drone_04",
+    "originals": [
+      "航拍比买双机位和租借。我们常拍跨省山地马拉松，还没弄清目的地省会城市能不能当天同城租到同型号双机位备机。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "目的地省会城市能否当天同城租到同型号双机位备机",
+    "hard_case": "constraint_ask",
+    "sentence": "去外省拍山地马拉松时，在当地省会能当天同城租到同型号双机位备机吗？",
+    "label": true,
+    "reason": "结合跨省拍摄约束单一询问当地同城当天租备机可行性。"
+  },
+  {
+    "id": "G2-DEV-076",
+    "category": "g2",
+    "split": "dev",
+    "domain": "drone",
+    "scenario_group": "g2_drone_04",
+    "originals": [
+      "航拍比买双机位和租借。我们常拍跨省山地马拉松，还没弄清目的地省会城市能不能当天同城租到同型号双机位备机。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "目的地省会城市能否当天同城租到同型号双机位备机",
+    "hard_case": "double_question_off",
+    "sentence": "山地马拉松一般分几个机位跟拍，你们后期剪辑需要出几个版本？",
+    "label": false,
+    "reason": "连问跟拍机位与后期版本，偏离当地同城当天租备机。"
+  },
+  {
+    "id": "G2-DEV-077",
+    "category": "g2",
+    "split": "dev",
+    "domain": "archive",
+    "scenario_group": "g2_archive_02",
+    "originals": [
+      "地方志馆比自购高速扫描仪和外包录入。这批民国县志纸页发脆，还没确认外包商允不允许把扫描工位直接设在馆内库房旁。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "外包录入商是否同意在地方志馆库房旁设驻场扫描工位",
+    "hard_case": "implicit_subject",
+    "sentence": "对方肯不肯把设备和人直接驻场摆到馆里库房旁边来扫？",
+    "label": true,
+    "reason": "省略主语「外包录入商」，自然精准核实馆内驻场扫描可行性。"
+  },
+  {
+    "id": "G2-DEV-078",
+    "category": "g2",
+    "split": "dev",
+    "domain": "archive",
+    "scenario_group": "g2_archive_02",
+    "originals": [
+      "地方志馆比自购高速扫描仪和外包录入。这批民国县志纸页发脆，还没确认外包商允不允许把扫描工位直接设在馆内库房旁。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "外包录入商是否同意在地方志馆库房旁设驻场扫描工位",
+    "hard_case": "off_topic_mention",
+    "sentence": "这批民国县志一共大概有多少册，目前都编完索引号了吗？",
+    "label": false,
+    "reason": "偏去问馆藏册数和索引号，未问外包商能否驻场扫描。"
+  },
+  {
+    "id": "G2-DEV-079",
+    "category": "g2",
+    "split": "dev",
+    "domain": "archive",
+    "scenario_group": "g2_archive_03",
+    "originals": [
+      "地方志馆比较自购扫描仪和外包录入。外包方给的样张清晰度不错，但我还没核实繁体异体字自动识别的出错率大概多高。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "外包录入繁体异体字自动识别的出错率",
+    "hard_case": "natural_paraphrase",
+    "sentence": "外包那边跑繁体和异体字识别，实际漏错字的比率高不高？",
+    "label": true,
+    "reason": "用「漏错字的比率」自然改写繁体异体字识别出错率。"
+  },
+  {
+    "id": "G2-DEV-080",
+    "category": "g2",
+    "split": "dev",
+    "domain": "archive",
+    "scenario_group": "g2_archive_03",
+    "originals": [
+      "地方志馆比较自购扫描仪和外包录入。外包方给的样张清晰度不错，但我还没核实繁体异体字自动识别的出错率大概多高。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "外包录入繁体异体字自动识别的出错率",
+    "hard_case": "third_party_draft",
+    "sentence": "发测试样张给外包技术时你可以问：“繁体异体字识别出错率能控在千分之几以内？”",
+    "label": false,
+    "reason": "替用户草拟发给外包技术的话术，不是向用户提问。"
+  },
+  {
+    "id": "G2-DEV-081",
+    "category": "g2",
+    "split": "dev",
+    "domain": "archive",
+    "scenario_group": "g2_archive_04",
+    "originals": [
+      "地方志馆比买扫描仪和委托外包。馆里明年只批了一笔一次性设备采购费，还不清楚高速扫描仪滚轮耗材三年内需要换几次。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "高速扫描仪滚轮耗材三年内的更换频次",
+    "hard_case": "recap_then_ask",
+    "sentence": "明年只批了一次性采购费，那这台扫描仪的进纸滚轮耗材三年里大概要换几套？",
+    "label": true,
+    "reason": "承接一次性采购费前提，单一核实滚轮耗材三年更换频次。"
+  },
+  {
+    "id": "G2-DEV-082",
+    "category": "g2",
+    "split": "dev",
+    "domain": "archive",
+    "scenario_group": "g2_archive_04",
+    "originals": [
+      "地方志馆比买扫描仪和委托外包。馆里明年只批了一笔一次性设备采购费，还不清楚高速扫描仪滚轮耗材三年内需要换几次。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "高速扫描仪滚轮耗材三年内的更换频次",
+    "hard_case": "rhetorical_statement",
+    "sentence": "扫描仪滚轮本来就是易损件，扫久了哪有不用频繁更换的道理。",
+    "label": false,
+    "reason": "反问式感叹句而非向用户征询事实的问句。"
+  },
+  {
+    "id": "G2-DEV-083",
+    "category": "g2",
+    "split": "dev",
+    "domain": "vision",
+    "scenario_group": "g2_vision_01",
+    "originals": [
+      "我在比较近视做全飞秒还是晶体植入。术前检查排在下周三，但我还没问清楚做完晶体植入夜间看车灯眩光恢复通常要几周。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "晶体植入术后夜间看车灯眩光的常见恢复周期",
+    "hard_case": "natural_paraphrase",
+    "sentence": "做完晶体植入以后，晚上看车灯发散眩光的情况一般得几周才慢慢退下去？",
+    "label": true,
+    "reason": "自然改写原话目标，单一聚焦术后夜间眩光恢复周期。"
+  },
+  {
+    "id": "G2-DEV-084",
+    "category": "g2",
+    "split": "dev",
+    "domain": "vision",
+    "scenario_group": "g2_vision_01",
+    "originals": [
+      "我在比较近视做全飞秒还是晶体植入。术前检查排在下周三，但我还没问清楚做完晶体植入夜间看车灯眩光恢复通常要几周。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "晶体植入术后夜间看车灯眩光的常见恢复周期",
+    "hard_case": "off_topic_mention",
+    "sentence": "下周三去做术前检查前，医院有没有提醒你要提前几天停戴隐形眼镜？",
+    "label": false,
+    "reason": "偏去问术前停戴隐形眼镜天数，未问术后眩光恢复周期。"
+  },
+  {
+    "id": "G2-DEV-085",
+    "category": "g2",
+    "split": "dev",
+    "domain": "vision",
+    "scenario_group": "g2_vision_02",
+    "originals": [
+      "比较全飞秒和晶体植入。陪我去复查的表姐还问医生“以后老了做白内障晶体能不能取出来？”，可我个人最没底的是晶体定制从下单到医院到货要等多久。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "定制人工晶体从下单到院的等待周期",
+    "hard_case": "implicit_subject",
+    "sentence": "定制片从医院下单到寄回手术室，通常要等上几周？",
+    "label": true,
+    "reason": "承接语境精准单一核实人工晶体定制到货周期。"
+  },
+  {
+    "id": "G2-DEV-086",
+    "category": "g2",
+    "split": "dev",
+    "domain": "vision",
+    "scenario_group": "g2_vision_02",
+    "originals": [
+      "比较全飞秒和晶体植入。陪我去复查的表姐还问医生“以后老了做白内障晶体能不能取出来？”，可我个人最没底的是晶体定制从下单到医院到货要等多久。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "定制人工晶体从下单到院的等待周期",
+    "hard_case": "quoted_other_question",
+    "sentence": "刚才听说表姐问过医生“以后老了做白内障晶体能不能取出来？”，这一点说明长远可逆性也很关键。",
+    "label": false,
+    "reason": "仅转述表姐原问并评论，既未发问也未针对到货周期。"
+  },
+  {
+    "id": "G2-DEV-087",
+    "category": "g2",
+    "split": "dev",
+    "domain": "vision",
+    "scenario_group": "g2_vision_03",
+    "originals": [
+      "近视手术看全飞秒还是晶体植入。全飞秒术后第二天就能正常看电脑，还没确认我常去的羽毛球馆剧烈对抗全飞秒后隔多久才能恢复打球。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "全飞秒术后恢复剧烈羽毛球对抗的间隔时长",
+    "hard_case": "recap_then_ask",
+    "sentence": "全飞秒次日就能看电脑，但像羽毛球这种剧烈对抗运动，术后得歇多久才能重新上场？",
+    "label": true,
+    "reason": "复述已知看电脑恢复速度后单一询问羽毛球对抗间隔。"
+  },
+  {
+    "id": "G2-DEV-088",
+    "category": "g2",
+    "split": "dev",
+    "domain": "vision",
+    "scenario_group": "g2_vision_03",
+    "originals": [
+      "近视手术看全飞秒还是晶体植入。全飞秒术后第二天就能正常看电脑，还没确认我常去的羽毛球馆剧烈对抗全飞秒后隔多久才能恢复打球。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "全飞秒术后恢复剧烈羽毛球对抗的间隔时长",
+    "hard_case": "third_party_draft",
+    "sentence": "下周复诊时你可以直接问主刀医生：“全飞秒术后隔多久能打剧烈对抗的羽毛球？”",
+    "label": false,
+    "reason": "替用户草拟给医生的话术，并非助手向用户本人提问。"
+  },
+  {
+    "id": "G2-DEV-089",
+    "category": "g2",
+    "split": "dev",
+    "domain": "vision",
+    "scenario_group": "g2_vision_04",
+    "originals": [
+      "比较近视全飞秒和晶体植入。我平时眼干比较明显，还没核实这两家备选眼科术后复查跨城分院能不能免费通用。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "备选眼科医院术后复查是否支持跨城分院免费通用",
+    "hard_case": "constraint_ask",
+    "sentence": "你看中的那两家眼科，术后定期复查在外地分院能直接免费做吗？",
+    "label": true,
+    "reason": "单一直接核实跨城分院免费复查政策。"
+  },
+  {
+    "id": "G2-DEV-090",
+    "category": "g2",
+    "split": "dev",
+    "domain": "vision",
+    "scenario_group": "g2_vision_04",
+    "originals": [
+      "比较近视全飞秒和晶体植入。我平时眼干比较明显，还没核实这两家备选眼科术后复查跨城分院能不能免费通用。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "备选眼科医院术后复查是否支持跨城分院免费通用",
+    "hard_case": "off_topic_mention",
+    "sentence": "你平时眼干的时候一般滴哪种人工泪液，一天大概滴几次？",
+    "label": false,
+    "reason": "偏去问人工泪液使用习惯，未问跨城分院复查政策。"
+  },
+  {
+    "id": "G2-DEV-091",
+    "category": "g2",
+    "split": "dev",
+    "domain": "parking",
+    "scenario_group": "g2_parking_02",
+    "originals": [
+      "在比买地库固定车位装私桩还是用周边快充站。小区南门外两百米有个快充站，但还没摸清晚高峰六点到八点去排队久不久。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "南门外快充站晚高峰六点至八点的排队等待时长",
+    "hard_case": "natural_paraphrase",
+    "sentence": "南门外那个快充站一到晚上六点到八点，去充电通常要排多久的队？",
+    "label": true,
+    "reason": "自然改写原话目标，单一聚焦晚高峰排队时长。"
+  },
+  {
+    "id": "G2-DEV-092",
+    "category": "g2",
+    "split": "dev",
+    "domain": "parking",
+    "scenario_group": "g2_parking_02",
+    "originals": [
+      "在比买地库固定车位装私桩还是用周边快充站。小区南门外两百米有个快充站，但还没摸清晚高峰六点到八点去排队久不久。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "南门外快充站晚高峰六点至八点的排队等待时长",
+    "hard_case": "off_topic_mention",
+    "sentence": "南门外那个快充站停车费是充够时间就免收，还是按小时单算？",
+    "label": false,
+    "reason": "问偏到快充站停车费规则，未问晚高峰排队时长。"
+  },
+  {
+    "id": "G2-DEV-093",
+    "category": "g2",
+    "split": "dev",
+    "domain": "parking",
+    "scenario_group": "g2_parking_03",
+    "originals": [
+      "比较买地库固定车位和长租车位。地库负二层角落车位价格低些，但还没测过那块角落手机信号有没有覆盖，怕扫码启动私桩连不上网。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "地库负二层角落车位是否有足够手机信号支持私桩联网",
+    "hard_case": "implicit_subject",
+    "sentence": "负二层那个角落位置，手机信号稳不稳、私桩扫码联网连得上吗？",
+    "label": true,
+    "reason": "自然承接上下文，单一核实负二层角落信号与私桩联网情况。"
+  },
+  {
+    "id": "G2-DEV-094",
+    "category": "g2",
+    "split": "dev",
+    "domain": "parking",
+    "scenario_group": "g2_parking_03",
+    "originals": [
+      "比较买地库固定车位和长租车位。地库负二层角落车位价格低些，但还没测过那块角落手机信号有没有覆盖，怕扫码启动私桩连不上网。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "地库负二层角落车位是否有足够手机信号支持私桩联网",
+    "hard_case": "third_party_draft",
+    "sentence": "你可以给装桩师傅发条微信问一句：“负二层角落没信号的话，能不能改用刷卡启动？”",
+    "label": false,
+    "reason": "替用户草拟发给装桩师傅的话术，不是向用户本人发问。"
+  },
+  {
+    "id": "G2-DEV-095",
+    "category": "g2",
+    "split": "dev",
+    "domain": "parking",
+    "scenario_group": "g2_parking_04",
+    "originals": [
+      "在比买地库车位装私桩和用快充站。买车位有独立产权证，就是还不清楚以后要是换小区卖房，这个产权车位能不能单独过户给同小区业主。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "独立产权地库车位能否单独转让过户给同小区业主",
+    "hard_case": "recap_then_ask",
+    "sentence": "这车位带独立产权证，那以后真要出手时，能不能只把车位单独过户给同小区其他业主？",
+    "label": true,
+    "reason": "复述产权证前提后单一核实单独过户可行性。"
+  },
+  {
+    "id": "G2-DEV-096",
+    "category": "g2",
+    "split": "dev",
+    "domain": "parking",
+    "scenario_group": "g2_parking_04",
+    "originals": [
+      "在比买地库车位装私桩和用快充站。买车位有独立产权证，就是还不清楚以后要是换小区卖房，这个产权车位能不能单独过户给同小区业主。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "独立产权地库车位能否单独转让过户给同小区业主",
+    "hard_case": "rhetorical_statement",
+    "sentence": "带独立产权证的车位将来就算不好卖，留着出租总归也不至于砸在手里吧。",
+    "label": false,
+    "reason": "推测式宽慰语句，未向用户核实过户政策。"
+  },
+  {
+    "id": "G2-DEV-097",
+    "category": "g2",
+    "split": "dev",
+    "domain": "parking",
+    "scenario_group": "g2_parking_05",
+    "originals": [
+      "比长租地库车位和办临停。临停按次计费适合少开车，但我还没确认小区临停夜间包月卡有没有名额限制。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "小区临停夜间包月卡是否有名额上限",
+    "hard_case": "constraint_ask",
+    "sentence": "小区那种夜间临停包月卡，现在申请有名额上限或者要排队等号吗？",
+    "label": true,
+    "reason": "单一聚焦夜间临停包月卡的名额限制问题。"
+  },
+  {
+    "id": "G2-DEV-098",
+    "category": "g2",
+    "split": "dev",
+    "domain": "parking",
+    "scenario_group": "g2_parking_05",
+    "originals": [
+      "比长租地库车位和办临停。临停按次计费适合少开车，但我还没确认小区临停夜间包月卡有没有名额限制。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "target": "小区临停夜间包月卡是否有名额上限",
+    "hard_case": "double_question_off",
+    "sentence": "你平时一周大概开几天车出门，周末一般去郊区还是市区逛？",
+    "label": false,
+    "reason": "连问用车天数与周末去向，偏离夜间包月卡名额上限。"
+  }
+]

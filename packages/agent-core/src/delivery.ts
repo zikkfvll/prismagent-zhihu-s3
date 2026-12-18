@@ -1,32 +1,44 @@
-import type { ContentKind, NativeCall } from '@prism/model'
-import { checkActions, uniqueKeys, type BoundTurn, type ToolIdentity } from './check-actions.ts'
-import { type ChatChoice, type ChatPrompt } from './chat-context.ts'
-import { follows, isQuestion, sentences, violation, type TextViolation } from './delivery-guard.ts'
-import { projection, UnboundReference } from './project.ts'
-import { splitToolMarkup } from './tool-markup.ts'
+import { uniqueKeys } from './check-actions.ts'
+import type { Segment } from '@prism/contracts/actions'
+import type { ContentKind } from '@prism/model'
+import type { ChatChoice } from './chat-context.ts'
+import type { UnboundReference } from './project.ts'
 
+export type TextViolation = 'invalid_quote' | 'refused_topic' | 'stale_value'
 export type Removal = TextViolation | 'off_topic' | 'invalid_citation' | 'invalid_tool' | 'unavailable_tool' |
   'duplicate_tool' | 'invalid_proposal' | 'truncated' | 'timeout' | 'budget' | 'empty' | 'missing_receipt' |
-  'filtered' | 'transport' | 'tool_markup'
+  'filtered' | 'transport' | 'tool_markup' | 'hidden_question' | 'guard_failed'
 export interface DeliveryCut {
   call: number
   reason: Removal
-  kind: 'body' | 'marker' | 'operation' | 'tool' | 'citation'
+  kind: 'body' | 'question' | 'marker' | 'operation' | 'tool' | 'citation'
   original: string
   detail?: string
   referenceIssue?: UnboundReference['issue']
 }
-export type DeliveryStats = {
+export interface DeliveryStats {
   choice?: ChatChoice
-  followed?: boolean // 仅模型自身命中
+  followed?: boolean
   afterFallback?: boolean
   standardQuestion?: boolean
+  question?: string
+  plannedAsk?: boolean
+  cancelledAfterProjection?: boolean
   firstMs: number | null
   firstKind?: ContentKind
   firstVisibleMs?: number | null
   direct: boolean
+  readSteps?: number // 只计已提交的读步，同步多工具仍为一步
   disposition: 'whole' | 'partial' | 'clean'
   reasons: Removal[]
+  tier?: 'free' | 'guarded' | 'guarded_batch_fallback'
+  citationMode?: 'structured' | 'unstructured_direct'
+  retracted?: number
+  replacedSegments?: { index: number, reason: Removal }[]
+  sideMs?: number | null
+  guardMs?: number
+  hasOlderCorrection?: boolean
+  hasOlderRefusal?: boolean
 }
 
 export function reasonFor(code: string): Removal {
@@ -35,267 +47,166 @@ export function reasonFor(code: string): Removal {
     case 'calls': case 'run': case 'user': case 'team': case 'actions': case 'input':
     case 'context_too_long': case 'price': case 'frozen': return 'budget'
     case 'content_filter': return 'filtered'
-    case 'missing_receipt': return 'missing_receipt'
+    case 'missing_receipt': case 'guard_failed': case 'invalid_tool': case 'unavailable_tool': return code
+    case 'invalid_args_json': case 'duplicate_argument': return 'invalid_tool'
     case 'length': case 'stream_interrupted': return 'truncated'
     case 'invalid_output': case 'missing_end': return 'empty'
     default: return 'transport'
   }
 }
 
-type Log = (type: string, code?: string) => void
-const progressOnly = (s: string) => /^(?:好[的，, ]*)?我(?:先|来|帮你|需要|这就).{0,6}(?:核对|查|定位|整理|看看|记录|登记)[^。！？?!\n]{0,24}[。！.!]?$/.test(s.trim())
-function hasReply(s: string) {
-  const text = s.replace(/^\s*\[m\d+\]\s*/gm, '').replace(/\x60{3}(?:xml|json|dsml)?/gi, '')
-  return sentences(text).complete.some(part => /[\p{L}\p{N}\p{So}]/u.test(part) && !progressOnly(part))
-}
-const reindex = (calls: NativeCall[]) => calls.map((call, index) => ({ ...call, index }))
-const answer = (text: string, cites: string[], ids: Set<string>): NativeCall => {
-  let callId = 'reply'
-  while (ids.has(callId)) callId += '-'
-  return { name: 'answer', callId, index: 0, argsJson: JSON.stringify({ text, cites, next: [] }) }
+// G5 唯一保留的确定性检查：归给用户的引号内文字须为本人某条消息的连续逐字子串，零领域词表。
+const pairs: Record<string, string> = { '“': '”', '‘': '’', '「': '」', '『': '』', '"': '"', "'": "'" }
+const endQuote = new Set(Object.values(pairs))
+const apostrophe = (s: string, i: number) => s[i] === "'" && /[A-Za-z]/.test(s[i - 1] ?? '') && /[A-Za-z]/.test(s[i + 1] ?? '')
+
+function attributed(before: string, after: string) {
+  const left = before.slice(-64).replace(/[*_]/g, '').trimEnd().replace(/>\s*$/, '').trimEnd()
+  const right = after.slice(0, 48).replace(/[*_]/g, '').trimStart()
+  const clause = left.split(/[，,。！？；;\n]/).at(-1)!
+  const hypo = /(?:不是|并非|没|没有|不用|不需要)(?:要|在)?(?:让|要求|请)(?:你|您).{0,8}(?:说|回答|问)|(?:你|您)(?:今后|以后|将来|未来|到时候|有一天).{0,8}(?:说|回答|问)(?!过|了)/.test(clause)
+  const prop = hypo || /(?:建议|不妨|请|提醒)(?:你|您)|(?:你|您)(?:也|还|现在|到时|明天|今晚)?(?:可以|可|不妨|最好|应该|需要|要不要|准备|打算|记得|试着|直接|不如)/.test(clause)
+  return !prop && /(?:你|您|用户|本人)[^，,。！？；;：“”「」\n]{0,16}?(?:说|提到|提及|写|讲|表示|回答|回复|问|谈到|强调|指出|告诉我|描述|称|原话|原文|原句|表述|用词|留言|发来|确认)(?:过|了|道|的是|的|是|为|如下|这句|一句|这么说){0,3}\s*[，,:：]?\s*$/.test(left) ||
+    /(?:原话|原文|逐字引用|引用原句)(?:是|为|如下)?\s*[:：]?\s*$/.test(left) ||
+    /^(?:这句(?:话)?|这段(?:话)?)?[，,。.!！?？]?\s*(?:这|那)?(?:就|正)?是(?:你|您|用户|本人).{0,8}(?:原话|原文|说过|写的|说的|提到的)/.test(right)
 }
 
-// 将旧客户端的原生答复投影成普通文字。正文不依赖字段顺序、附带选项或 fills。
-export function nativeBody(name: string, args: unknown) {
-  if (!args || typeof args !== 'object') return ''
-  if (name === 'answer' && 'text' in args && typeof args.text === 'string') return args.text
-  if (name !== 'ask_user' || !('question' in args) || typeof args.question !== 'string') return ''
-  const options = 'options' in args && Array.isArray(args.options) ? args.options.flatMap(o =>
-    typeof o?.text === 'string' ? [o.text] : []) : []
-  return [args.question, 'why' in args && typeof args.why === 'string' ? args.why : '', ...options].filter(Boolean).join('\n')
+// 先收齐并列的完整引号，再从整组两侧判断归因，兼顾前置说明和后置署名。
+function scanQuotations(text: string) {
+  type Span = {from:number, end:number, value:string}
+  const groups: {from:number, end:number, spans:Span[]}[] = [], stack: { close: string, from: number }[] = []
+  let broken = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (apostrophe(text, i)) continue
+    if (c === stack.at(-1)?.close) {
+      const q = stack.pop()!
+      if (!stack.length) {
+        const span = {from:q.from-1,end:i+1,value:text.slice(q.from,i)}, group = groups.at(-1)
+        if (group && /^(?:[、，, \t]|和|及|还有|以及|并且|或)*$/.test(text.slice(group.end,span.from))) {
+          group.spans.push(span)
+          group.end = span.end
+        } else groups.push({from:span.from,end:span.end,spans:[span]})
+      }
+    } else if (Object.hasOwn(pairs, c)) stack.push({ close: pairs[c], from: i + 1 })
+    else if (endQuote.has(c) && attributed(text.slice(0, i), text.slice(i + 1))) broken = true
+  }
+  return { groups, broken: broken || stack.some(q => attributed(text.slice(0, q.from - 1), '')), unclosed: stack.length > 0 }
 }
 
-// 剥离模型误输出到正文的内部消息代号 [mN]，仅移除匹配本轮上下文已分配消息代号的标记。
+export function quotations(text: string) {
+  const {groups,broken,unclosed} = scanQuotations(text)
+  const values = groups.flatMap(g => attributed(text.slice(0,g.from),text.slice(g.end)) ? g.spans.map(q => q.value) : [])
+  return {values,broken,unclosed}
+}
+
+export function hasInvalidQuote(text: string, originals: readonly string[]) {
+  const q = quotations(text)
+  return q.broken || q.values.some(v => !v.trim() || !originals.some(o => o.includes(v)))
+}
+
+// 跨段引号闭合后才核对。每条引文须完整命中相交段的一条证据，每个署名来源也必须有对应引文。
+// 不指定出处时仍走 G5 本人原话检查，不推测代号。无引号的转述只校验引用资格。
+export function quotedSourcesMatch(segments: readonly Segment[], sources: ReadonlyMap<string,{quote:string,kind?:string}>,
+  quoteParts: ReadonlyMap<Segment,Segment[]>) {
+  const external = [...sources.values()].filter(s => s.kind)
+  if (!external.length && !segments.some(s => s.cites.length)) return true
+  const text = segments.map(s => s.text).join('')
+  const parts = segments.flatMap(s => quoteParts.get(s) ?? [s])
+  if (parts.map(p => p.text).join('') !== text) return false
+  const quotes = scanQuotations(text).groups.flatMap(group => {
+    const evidence = new Set<string>()
+    return group.spans.map(q => ({...q,group,evidence,cited:false,matched:false}))
+  })
+  if (!quotes.length) return true
+  let end = 0
+  for (const part of parts) {
+    const start = end
+    end += part.text.length
+    // 材料和记忆的引文须在原段明确列出命中窗口。不能借邻段或其它获准来源署名。
+    if (external.length && quotes.some(q => q.from < end && q.end > start && q.value.trim() &&
+      external.some(e => e.quote.includes(q.value)) && !part.cites.some(ref => sources.get(ref)?.quote.includes(q.value)))) return false
+    if (!part.cites.length) continue
+    const local = quotes.filter(q => {
+      // “你说：”或“这是你的原话”也可独占一段。仅在该段参与归因时检查它的署名。
+      if (q.group.from >= end) return attributed(text.slice(0,q.group.from),'') && !attributed(text.slice(end,q.group.from),'')
+      if (q.group.end <= start) return attributed('',text.slice(q.group.end)) && !attributed('',text.slice(q.group.end,start))
+      return q.from < end && q.end > start
+    })
+    if (!local.length) continue
+    for (const q of local) q.cited = true
+    for (const ref of part.cites) {
+      const source = sources.get(ref)
+      if (!source) return false
+      const hits = local.filter(q => q.value.trim() && source.quote.includes(q.value))
+      if (!hits.length) return false
+      for (const q of hits) { q.matched = true; q.evidence.add(source.quote) }
+    }
+  }
+  // 同一归因下的并列引文可分段列出处，未单列的引文仍受该组约束，已单列的不能借用同组其他段。
+  return quotes.every(q => q.cited ? q.matched :
+    !q.evidence.size || !!q.value.trim() && [...q.evidence].some(source => source.includes(q.value)))
+}
+
+// 只有可以补上外层 ]} 得到唯一合法根对象的前缀才闭段。字符串中的 } 和嵌套对象不能伪造段尾。
+export function closedSegments(raw: string, offset: number, target?: string) {
+  if (raw.trimEnd().endsWith('}')) {
+    try { uniqueKeys(raw) } catch (e) { if ((e as Error).message === 'duplicate_argument') throw e }
+  }
+  for (let i = raw.lastIndexOf('}'); i >= Math.max(offset,1); i = raw.lastIndexOf('}',i-1)) {
+    const prefix = raw.slice(0,i+1) + ']}'
+    try {
+      const value = JSON.parse(prefix)
+      if (!Array.isArray(value.segments) || value.target !== target || value.segments.length > 4 ||
+        Object.keys(value).some(k => k !== 'target' && k !== 'segments')) continue
+      uniqueKeys(prefix)
+      return value.segments as unknown[]
+    } catch (e) { if ((e as Error).message === 'duplicate_argument') throw e }
+  }
+  return []
+}
+
 export function stripMessageRefs(text: string, refs: ReadonlySet<string>): string {
   if (!refs.size) return text
-  return text.replace(/([ \t]*)\[(m\d+)\]([ \t]*)/g, (match, before: string, ref: string, after: string, offset: number, whole: string) => {
+  return text.replace(/([ \t]*)\[([mus]\d+)\]([ \t]*)/g, (match, before: string, ref: string, after: string, offset: number, whole: string) => {
     if (!refs.has(ref)) return match
-    const atLineStart = offset === 0 || whole[offset - 1] === '\n'
-    const atLineEnd = offset + match.length === whole.length || whole[offset + match.length] === '\n'
-    if (atLineStart || atLineEnd) return ''
-    return before && after ? ' ' : ''
+    const atStart = offset === 0 || whole[offset - 1] === '\n'
+    const atEnd = offset + match.length === whole.length || whole[offset + match.length] === '\n'
+    return atStart || atEnd ? '' : before && after ? ' ' : ''
   })
 }
 
-// 每轮一份，只把通过校验的完整句子交给调用者。失败诊断只用枚举，原文不进入 trace。
-export function delivery(options: {
-  independent: boolean
-  elapsed(): number
-  firstMs: number
-  firstReceived(): void
-  show(text: string): void
-  removed?(text: string, reason: Removal): void
-  onCut?(cut: DeliveryCut): void
-}) {
-  const prompt: ChatPrompt = { independent: options.independent, direct: false }
-  const reasons: Removal[] = []
-  let body = '', firstMs: number | null = null
-  let firstKind: ContentKind | undefined, firstVisibleMs: number | null = null
-  function arrived(kind: ContentKind) {
-    const ms = options.elapsed()
-    if (firstMs !== null || ms >= options.firstMs) return
-    firstMs = ms
-    firstKind = kind
-    options.firstReceived()
-    log('first_content', kind)
+export function nativeBody(name: string, args: unknown): string {
+  if (!args || typeof args !== 'object') return ''
+  if ('segments' in args && Array.isArray(args.segments)) {
+    const body = args.segments.map((s: { text?: unknown }) => typeof s?.text === 'string' ? s.text : '').filter(Boolean).join('')
+    if (name === 'ask_user' && 'question' in args && typeof args.question === 'string') return body ? body + '\n' + args.question : args.question
+    return body
   }
-  let standardQuestion = false
-  let direct = false, preface = '', removed = false, call = 0
-  let accepted: NativeCall[] = []
-  let log: Log = () => {}
-  function remove(reason: Removal, text = '', kind: DeliveryCut['kind'] = 'body', detail?: string,
-    referenceIssue?: DeliveryCut['referenceIssue']) {
-    reasons.push(reason)
-    // 完整正文已经交付时，单独的缺票或空尝试属于账务/传输诊断，并未剔除任何内容。
-    const cut = reason !== 'missing_receipt' && reason !== 'empty'
-    removed ||= cut
-    log(cut ? 'removed' : 'diagnostic', reason)
-    if (text && kind === 'body') options.removed?.(text, reason)
-    if (text && cut) options.onCut?.({ call, reason, kind, original: text, detail, referenceIssue })
-  }
-  function bind(trace: Log) { log = trace }
-  function start() {
-    call++
-    accepted = []
-    preface = ''
-    if (prompt.direct) { direct = true; log('direct_answer') }
-  }
-  function observe(turn: BoundTurn, checkLease: () => Promise<void>) {
-    const state = turn.context.boundaries!
-    const messageRefs = new Set(turn.context.refs.filter(r => r.row.kind === 'message').map(r => r.ref))
-    const choice = prompt.choice
-    const target = choice?.mode === 'ask' ? choice.target : undefined
-    let pending = '', markup = '', native = false
-    const initialLength = body.length
-    async function feed(chunk: string, flush = false) {
-      const split = splitToolMarkup(markup + chunk, flush)
-      markup = split.pending
-      for (const block of split.removed) remove('tool_markup', block, 'marker')
-      const { complete, rest } = sentences(pending + split.text, flush)
-      pending = rest
-      for (const rawPart of complete) {
-        const part = stripMessageRefs(rawPart, messageRefs)
-        if (!part.trim() && !body) continue
-        const bad = violation(part, state)
-        if (bad) { remove(bad, part); continue }
-        if (!part.trim() && !body.trim()) continue
-        await turn.verify()
-        await checkLease()
-        turn.policy()
-        if (!body && !/[\p{L}\p{N}\p{So}]/u.test(part)) continue
-        body += part
-        // 未命中的问句先缓冲。最终交付时可能被标准问法替换，不能让预览先问出。
-        if (!native && !(target && isQuestion(part) && !follows(target, part))) {
-          if (firstVisibleMs === null) { firstVisibleMs = options.elapsed(); log('first_visible') }
-          options.show(part)
-        }
-      }
-    }
-    async function check(calls: NativeCall[], previous: readonly ToolIdentity[]) {
-      await feed('', true)
-      // 旧式工具答复只走最终 reply，不能预览尚未提交的参数。
-      native = true
-      const plainLength = body.length
-      const cites = new Set<string>()
-      const ids = new Set(calls.map(c => c.callId))
-      const projected = projection(turn.context)
-      const checkBatch = (list: NativeCall[], questionKey?: string) => checkActions(turn,
-        { invocation: turn.context.invocation, calls: reindex(list) }, { previous, intermediate: true, questionKey })
-      let permission: NativeCall | undefined
-      const tools: NativeCall[] = []
-      for (const c of calls) {
-        if (prompt.direct && c.name !== 'answer' && c.name !== 'ask_user') { remove('unavailable_tool', c.argsJson, 'tool'); continue }
-        let args
-        try { uniqueKeys(c.argsJson); args = JSON.parse(c.argsJson) }
-        catch { remove('invalid_tool', c.argsJson, 'tool'); continue }
-        if (c.name === 'ask_user' || c.name === 'answer') {
-          let text = nativeBody(c.name, args)
-          if (!text.trim()) { remove('invalid_tool', c.argsJson, 'tool'); continue }
-          // 不把不能独立成立的“为什么”和备选项留在被拒问题之后。
-          if (c.name === 'ask_user') {
-            const cleanQuestion = stripMessageRefs(args.question, messageRefs)
-            const bad = violation(cleanQuestion, state)
-            if (bad) { remove(bad, cleanQuestion); continue }
-            if (target && !follows(target, cleanQuestion)) text = cleanQuestion
-          }
-          if (body.slice(initialLength).trim() !== text.trim()) await feed((body ? '\n' : '') + text, true)
-          if (Array.isArray(args.cites)) for (const ref of args.cites) {
-            try { projected.cite(ref); cites.add(ref) } catch { remove('invalid_citation', JSON.stringify(ref), 'citation') }
-          }
-          continue
-        }
-        if (!turn.context.tools.some(t => t.function.name === c.name)) { remove('unavailable_tool', c.argsJson, 'tool'); continue }
-        if (c.name === 'request_permission') {
-          try {
-            const checked = await checkBatch([c])
-            if (checked.end?.name !== 'request_permission') throw new Error('invalid_permission')
-            const bad = violation(checked.end.args.reason, state)
-            if (bad) remove(bad, checked.end.args.reason)
-            else if (permission) remove('duplicate_tool', c.argsJson, 'tool')
-            else permission = c
-          } catch { remove('invalid_tool', c.argsJson, 'tool') }
-          continue
-        }
-        tools.push(c)
-      }
-
-      // 按操作重新投影，坏的来源、重复写、越权读取只影响自身。最后在事务前完整重验一次。
-      const explicit = body.length > plainLength
-      const stepText = body.slice(initialLength).trim()
-      const lookup = !explicit && !permission && tools.some(c => c.name === 'locate_quote' || c.name === 'read_source')
-      const announcing = !!stepText && !hasReply(stepText)
-      const max = Math.min(turn.policy().remainingActions, 4) - Number(!!permission || !!stepText && !lookup && !announcing)
-      for (const c of tools) {
-        if (accepted.length >= max) { remove('budget', c.argsJson, 'tool'); continue }
-        if (c.name === 'propose') {
-          const args = JSON.parse(c.argsJson)
-          if (!args || Object.keys(args).length !== 1 || !Array.isArray(args.ops) || !args.ops.length || args.ops.length > 8) {
-            remove('invalid_proposal', c.argsJson, 'tool')
-            continue
-          }
-          const ops: unknown[] = []
-          for (const op of args.ops) {
-            const original = JSON.stringify(op)
-            if (op?.op === 'resolve_gap' || op?.op === 'add_gap') { remove('invalid_proposal', original, 'operation'); continue }
-            const bad = [op?.value, op?.text, op?.label, op?.from?.quote].flatMap(value =>
-              typeof value === 'string' ? [violation(value, state)] : []).find(Boolean)
-            if (bad) { remove(bad, original, 'operation'); continue }
-            const candidate = { ...c, argsJson: JSON.stringify({ ops: [...ops, op] }) }
-            try { await checkBatch([...accepted, candidate]); ops.push(op) }
-            catch (e) {
-              const code = e instanceof Error ? e.message : ''
-              const detail = ['invalid_slot', 'use_set_lean', 'unknown_reference', 'source_unavailable', 'quote_ambiguous',
-                'quote_not_found', 'invalid_strict_args', 'invalid_operations', 'duplicate_operation', 'duplicate_route',
-                'invalid_action', 'action_denied'].includes(code) ? code : undefined
-              remove('invalid_proposal', original, 'operation', detail, e instanceof UnboundReference ? e.issue : undefined)
-            }
-          }
-          if (ops.length) accepted.push({ ...c, argsJson: JSON.stringify({ ops }) })
-        } else {
-          if (explicit || permission) { remove('unavailable_tool', c.argsJson, 'tool'); continue }
-          try { await checkBatch([...accepted, c]); accepted.push(c) }
-          catch (e) { remove(e instanceof Error && e.message === 'repeated_tool' ? 'duplicate_tool' : 'invalid_tool', c.argsJson, 'tool') }
-        }
-      }
-      await turn.verify()
-      const continuing = accepted.some(c => c.name !== 'propose') || announcing
-      const end = stepText && !continuing ? answer(body.trim(), [...cites], ids) : permission
-      if (permission && end !== permission) remove('unavailable_tool', permission.argsJson, 'tool')
-      // 候选读操作可能被逐条剔除。最终决定能交付正文时仍要给答复留一个动作。
-      if (end && accepted.length >= Math.min(turn.policy().remainingActions, 4)) {
-        remove('budget', accepted.pop()!.argsJson, 'tool')
-      }
-      if (!end) preface = stepText
-      if (!end && !accepted.length) throw new Error('missing_end')
-      accepted = reindex(accepted)
-      const needsQuestion = end?.name === 'answer' && target && !follows(target, body) && !violation(target, state)
-      const checked = await checkBatch(end ? [...accepted, end] : accepted, needsQuestion ? choice?.key : undefined)
-      if (!needsQuestion || !target || !checked.canSupplement) return checked
-      // 同批操作投影后仍可问才补。保留分析，偏题问句只供未交付口径复核。
-      const parts = sentences(body).complete
-      const kept = parts.filter(s => !isQuestion(s)).join('').trim()
-      const finalText = kept ? kept + '\n' + target : target
-      const final = await checkBatch([...accepted, answer(finalText, [...cites], ids)])
-      for (const part of parts.filter(isQuestion)) remove('off_topic', part)
-      body = finalText
-      standardQuestion = true
-      log('standard_question')
-      return final
-    }
-    // 只收尾截止前已到达的自然正文，不从迟到流、半截工具参数或未闭合引文拼答案。
-    async function keepTail() {
-      if (markup) {
-        const split = splitToolMarkup(markup, true)
-        pending += split.text
-        for (const block of split.removed) remove('tool_markup', block, 'marker')
-        markup = ''
-      }
-      const tail = stripMessageRefs(pending, messageRefs)
-      if (!tail.trim() || native) return
-      await turn.verify()
-      const bad = violation(tail, state)
-      if (bad) { remove(bad, tail); return }
-      if (!/[\p{L}\p{N}\p{So}]/u.test(tail) || /[，、：,]|(?:因为|如果|你说|但是|所以|而且|关于)\s*$/.test(tail.slice(-2))) {
-        remove('truncated', tail)
-        return
-      }
-      body += tail
-      pending = ''
-    }
-    return { feed, check, keepTail }
-  }
-  function stats(delivered: boolean): DeliveryStats {
-    if (delivered && firstVisibleMs === null) { firstVisibleMs = options.elapsed(); log('first_visible') }
-    const choice = prompt.choice
-    const afterFallback = choice?.mode === 'ask' ? delivered && follows(choice.target!, body) : undefined
-    const followed = standardQuestion ? false : afterFallback
-    if (followed !== undefined) log('question_followed', followed ? 'yes' : 'no')
-    const disposition = !delivered ? 'whole' : removed ? 'partial' : 'clean'
-    log('delivery', disposition)
-    return { choice, followed, afterFallback, standardQuestion, firstMs, firstKind, firstVisibleMs, direct, disposition, reasons }
-  }
-  return { prompt, bind, start, observe, remove, stats, arrived, get calls() { return accepted }, get preface() { return preface },
-    get body() { return hasReply(body) ? body : '' },
-    get firstExpired() { return firstMs === null && options.elapsed() >= options.firstMs } }
+  if (name === 'answer' && 'text' in args && typeof args.text === 'string') return args.text
+  if (name !== 'ask_user' || !('question' in args) || typeof args.question !== 'string') return ''
+  const opts = 'options' in args && Array.isArray(args.options) ? args.options.flatMap((o: { text?: unknown }) => typeof o?.text === 'string' ? [o.text] : []) : []
+  return [args.question, 'why' in args && typeof args.why === 'string' ? args.why : '', ...opts].filter(Boolean).join('\n')
 }
-export type Delivery = ReturnType<typeof delivery>
+
+// 只给核查器本段获准的证据片段。不得传整轮材料、模型轨迹或本人标识。
+export type ClaimChecker = (input:{
+  segment:{ text:string, cites:readonly string[] }
+  evidences:readonly {ref:string, sourceId:string, version:number, text:string, quote?:string}[]
+  signal:AbortSignal
+}) => Promise<{verdict:'supported'|'preference'|'contradicted'|'insufficient'}>
+
+export async function checkClaims(checker: ClaimChecker, segment:{text:string,cites:string[]},
+  citations:ReadonlyMap<string,import('./ports.ts').ResolvedSource>, signal:AbortSignal) {
+  const evidences = segment.cites.map(ref => {
+    const source = citations.get(ref)
+    if (!source) throw new Error('invalid_citation')
+    return {ref,sourceId:ref,version:source.version,text:source.quote}
+  })
+  const parts = segment.text.split(/(?<=[。！？；\n])|(?<=，)(?!\d)/u).map(s => s.trim()).filter(Boolean)
+  for (const text of parts) {
+    signal.throwIfAborted()
+    const result = await checker({segment:{text,cites:[...segment.cites]},evidences:structuredClone(evidences),signal})
+    if (result.verdict !== 'supported' && result.verdict !== 'preference') throw new Error('guard_failed')
+  }
+}

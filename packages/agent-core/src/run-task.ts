@@ -3,14 +3,17 @@ import { deadline, limitsFor } from './budget.ts'
 import { sameScope } from './context.ts'
 import type { NativeCall, RunRecord, RunTarget, Scope } from './ports.ts'
 import { accessFor, executeStep, guardFor, staleStep, type LoopInput, type LoopPorts } from './step.ts'
-import { checkpoint, history, taskMessages, taskProtocol } from './task-checkpoint.ts'
+import { archive, checkpoint, compatibility, history, taskMessages, taskProtocol } from './task-checkpoint.ts'
+import { pauseLimit } from './store/driver.ts'
 import type { RecoverableRunStore } from './store/driver.ts'
 
 export { taskProtocol }
-export interface TaskPorts extends LoopPorts { runs: RecoverableRunStore }
+export { taskVersionPin } from './task-checkpoint.ts'
+export interface TaskPorts extends LoopPorts { runs: RecoverableRunStore, blockedVersions?: readonly string[] }
 type Report = Extract<Action, { name: 'report' }>['args']
 export interface TaskOutcome {
-  status: 'done' | 'paused' | 'partial' | 'cancelled' | 'stale'
+  status: 'done' | 'paused' | 'partial' | 'cancelled' | 'stale' | 'migration_required'
+  diffFields?: string[]
   plan: readonly string[]
   steps: number
   report?: Report
@@ -52,11 +55,29 @@ function deliver(run: RunRecord, ports: TaskPorts, input: TaskInput, result: Tas
   if (!sameScope(a.scope, run.scope) || a.role !== 'main' || a.matterVersion !== run.matterVersion ||
     a.grantVersion !== run.grantVersion) return stale()
   if (result.reason !== 'incompatible_task') {
-    const records = history(run, taskProtocol(input))
+    const { records } = archive(run)
     result.progress = records.map(s => ({ step: s.step, actions: s.actions, changeReason: s.plan?.change_reason }))
   }
   input.publish?.({ type: 'result', result: structuredClone(result) })
   return result
+}
+
+async function preflight(run: RunRecord, ports: TaskPorts, input: TaskInput): Promise<TaskOutcome | TaskInput> {
+  try {
+    accessFor(run, ports)
+    if (run.pause && ports.clock.now() - run.pause.sinceMs >= pauseLimit) {
+      await expire(ports.runs, target(run))
+      return stale()
+    }
+    const match = compatibility(run, ports, input)
+    if (!match.diffFields.length) return match.input
+    return deliver(run, ports, input, { status:'migration_required', steps: run.step - 1, plan: run.plan, diffFields: match.diffFields })
+  } catch (error) {
+    if (!controlled(error) && code(error) !== 'incompatible_task' && !(error instanceof SyntaxError)) throw error
+    try { await reconcile(ports.runs, await ports.runs.expire(target(run), 'blocked_version')) }
+    catch (e) { if (!controlled(e)) throw e }
+    return stale()
+  }
 }
 
 async function stop(run: RunRecord, ports: TaskPorts, input: TaskInput, reason: string): Promise<TaskOutcome> {
@@ -82,9 +103,12 @@ export async function runTask(initial: RunRecord, ports: TaskPorts, input: TaskI
   const until = clock.now() + limitsFor(initial.budget.profile).deadlineMs - initial.activeMs
   const timer = deadline(clock, until, input.signal)
   const interruption = () => input.signal?.aborted ? 'cancelled' : timer.signal.aborted || clock.now() >= until ? 'timeout' : ''
-  const protocol = taskProtocol(input)
   let calls: NativeCall[] | undefined
   try {
+    const active = await preflight(run, ports, input)
+    if ('status' in active) return active
+    input = active
+    const protocol = taskProtocol(input)
     if (interruption()) return await stop(run, ports, input, interruption())
     accessFor(run, ports)
     await runs.renew(guardFor(run), 15_000)
@@ -157,6 +181,11 @@ export async function sweepTasks(runs: RecoverableRunStore, scope: Scope) {
   const list: { target: RunTarget, state: 'ready' | 'expired' }[] = []
   for (const key of await runs.recoverable(scope)) {
     try {
+      // 旧题运行跳过 get(oldScope) 避免 not_found 且零旧内容泄露；当前题保留 get→expire→ready 信号。
+      if (!sameScope(key.scope, scope)) {
+        if (await expire(runs, key)) list.push({ target: key, state: 'expired' })
+        continue
+      }
       const r = await runs.get(key.scope, key.runId)
       if (r.version !== key.expectedVersion) continue
       const expired = await expire(runs, key)
@@ -167,8 +196,17 @@ export async function sweepTasks(runs: RecoverableRunStore, scope: Scope) {
   // 回收与对账各为一个短事务。执行者可能刚结束运行就中断，下一次扫描补齐第二笔。
   for (const item of await runs.unsettled(scope)) {
     if (item.state !== 'started') continue
-    const r = await runs.get(scope, item.runId)
-    if (r.status === 'failed' || r.status === 'cancelled') await reconcile(runs, r)
+    if (item.reconcilable) {
+      try { await runs.finishAttempt({ runId: item.runId, step: item.step, attempt: item.attempt, receipt: null, kind: 'charge_only', reason: 'reconcile' }) }
+      catch (e) { if (!controlled(e)) throw e }
+      continue
+    }
+    try {
+      const r = await runs.get(scope, item.runId)
+      if (r.status === 'failed' || r.status === 'cancelled') {
+        await runs.finishAttempt({ runId: item.runId, step: item.step, attempt: item.attempt, receipt: null, kind: 'charge_only', reason: 'reconcile' })
+      }
+    } catch (e) { if (!controlled(e)) throw e }
   }
   return list
 }
@@ -176,9 +214,12 @@ export async function sweepTasks(runs: RecoverableRunStore, scope: Scope) {
 async function wake(key: RunTarget, owner: string, ports: TaskPorts, input: TaskInput, requestId?: string) {
   let run: RunRecord
   try {
-    const before = await ports.runs.get(key.scope, key.runId)
+    const before = await ports.runs.get(key.scope, key.runId, requestId ? input.currentId : undefined)
     if (before.budget.profile.mode !== 'task') throw new Error('invalid_mode')
     if (before.version !== key.expectedVersion) return stale()
+    const active = await preflight(before, ports, input)
+    if ('status' in active) return active
+    input = active
     run = requestId === undefined ? await ports.runs.claim(key, owner, 15_000)
       : await ports.runs.resume(key, requestId, owner, 15_000,
         before.pause?.action === 'request_permission' ? undefined : input.currentId)
@@ -203,9 +244,15 @@ export async function restoreTask(scope: Scope, runId: string, ports: TaskPorts,
   let run
   try { run = await ports.runs.get(scope, runId) }
   catch (e) { if (controlled(e)) return stale(); throw e }
-  if (run.budget.profile.mode !== 'task' || !run.plan.length || run.status === 'running') return stale()
+  if (run.budget.profile.mode !== 'task') return stale()
+  if (run.status === 'paused' || run.status === 'running') {
+    const active = await preflight(run, ports, input)
+    if ('status' in active) return active
+    if (run.status === 'running') return stale()
+  }
+  if (!run.plan.length) return stale()
   let prior
-  try { prior = history(run, taskProtocol(input)) } catch { return stale() }
+  try { prior = archive(run).records } catch { return stale() }
   const { plan, status, pause } = run
   const steps = run.step - 1
   if (status === 'done') {

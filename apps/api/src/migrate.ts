@@ -5,6 +5,8 @@ assertFakeOnly()
 const db = connect()
 try {
   await migrate(db)
+  if (process.env.FEATURE_MEMORY_CHAT === 'true') await (await import('@prism/memory/mysql')).migrateMemory(db)
+  if (process.env.FEATURE_RETRIEVAL_CHAT === 'true') await (await import('@prism/retrieval')).migrateRetrieval(db)
   console.log('MySQL 8.4 迁移完成')
 } catch (error) {
   const code = (error as NodeJS.ErrnoException).code

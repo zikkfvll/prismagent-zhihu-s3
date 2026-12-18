@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { sweepTasks } from '@prism/agent-core'
+import { chatRoleLimit, effectiveCallCap, sweepTasks } from '@prism/agent-core'
 import { test, type TestContext } from 'node:test'
 import type {
-  AttemptKey, BeginAttempt, FinishAttempt, ModelCall, Receipt, RunRecord, RunTarget, Scope, StepUpdate, WriteGuard,
+  AttemptKey, BeginAttempt, ChatCommit, ChargeReason, FinishAttempt, ModelCall, Receipt, ResolvedSource, RunRecord, RunTarget, Scope, StepUpdate, WriteGuard,
 } from '@prism/agent-core/ports'
-import type { RecoverableRunStore, StoreOptions } from '@prism/agent-core/run-store'
+import { digest, type RecoverableRunStore, type StoreOptions } from '@prism/agent-core/run-store'
 
 export const startMs = Date.parse('2026-12-15T15:59:55Z')
 export const firstMessage = { id: 'first', version: 1, text: '📋周六只有半天' }
@@ -72,6 +72,39 @@ export interface Fixture {
   reply(): Promise<void>
 }
 type Setup = (t: TestContext, options?: StoreOptions) => Promise<Fixture>
+
+async function chatRun(store:RecoverableRunStore, scope:Scope, id:string, ttl=30_000, matterVersion=1) {
+  const created=await store.create({...input(scope,id),matterVersion,profile:{mode:'chat',funding:'team'},plan:[]})
+  return store.claim(target(created),'worker',ttl)
+}
+function lane(r:RunRecord, step=r.step, attempt:1|2=1):BeginAttempt {
+  return {...begin(r,attempt,{...call,...chatRoleLimit(step)!,inputTokens:200}),step}
+}
+const usage = {inputMissTokens:100,inputHitTokens:0,outputTokens:10}
+const ticket:Receipt = {...bill(),usage}
+const note = {callId:'delivery',text:'done'}
+function answerFor(job:AttemptKey,sources:ResolvedSource[]=[]):ChatCommit {
+  const payload={text:'完成',cites:sources.map(s=>s.objectKey ?? s.id)}
+  return {bodyAttempt:key(job),cursor:{turn:1,checkedMessageIds:{first:1},stopAsking:false},resolvedSources:sources,
+    update:{actions:[{kind:'answer',payload}],notes:[],next:{status:'done'}}}
+}
+async function reserveLane(store:RecoverableRunStore,req:BeginAttempt) {
+  const started=await store.beginAttempt(req)
+  assert.equal(started.kind,'started')
+  return req
+}
+async function seal(store:RecoverableRunStore,req:BeginAttempt,reason:ChargeReason,stepResult?:string,receipt:Receipt|null=ticket) {
+  const result=await store.finishAttempt({...key(req),kind:'charge_only',guard:req.guard,reason,stepResult,receipt})
+  assert.equal(result.advanced,false)
+  return result.charge
+}
+async function readStep(store:RecoverableRunStore,r:RunRecord) {
+  const job=await reserveLane(store,lane(r))
+  const result=await store.finishAttempt(commit(job,ticket,{actions:[{kind:'tool',name:'locate_quote',
+    args:{ref:'first',quote:'周六'},callId:'read-'+r.step}],notes:[],next:{status:'running'}}))
+  assert.equal(result.advanced,true)
+  return result.run!
+}
 
 export function storeContract(name: string, setup: Setup) {
   const check = (title: string, fn: (t: TestContext) => Promise<void>) => test(name + ' · ' + title, fn)
@@ -409,10 +442,12 @@ export function storeContract(name: string, setup: Setup) {
     await fresh.finishAttempt({ ...key(original), receipt, kind: 'charge_only', reason: 'invalid' })
     const second = begin(retry, 2, model)
     assert.equal((await fresh.beginAttempt(second)).kind, 'started')
-    const result = await fresh.finishAttempt(commit(second, receipt, {
-      actions: [{ kind: 'answer', payload: { text: '收到', cites: [] } }], notes: [], next: { status: 'done' },
-    }))
-    assert.deepEqual([result.advanced, result.run?.budget.calls], [true, 2])
+    const cc = answerFor(second)
+    await seal(fresh,second,'body_ready',digest(cc),receipt)
+    assert.equal((await fresh.get(a,retry.runId)).budget.calls,2)
+    await seal(fresh,await reserveLane(fresh,lane(retry,101)),'side_valid')
+    const result = await fresh.finish(guard(retry),'done',note,cc)
+    assert.deepEqual([result.status,result.budget.calls],['done',3])
   })
 
   check('同批保留无引文的待确认假设与真实疑问 ID，拒绝跨提案改写同一槽', async t => {
@@ -538,5 +573,206 @@ export function storeContract(name: string, setup: Setup) {
     const check = await left.get(a, run.runId)
     assert.deepEqual([check.budget.money.settled, check.budget.money.pending, check.budget.actions, check.matterVersion],
       [26_400, 46_000, 0, 1])
+  })
+
+  check('C1 并发预留、按已提交读步扩容，重启后全轮共用一次额外机会',async t=>{
+    const {left,peer,a,dailyHolds,restart}=await setup(t)
+    let r=await chatRun(left,a,'caps')
+    const [body,side]=await Promise.all([reserveLane(left,lane(r)),reserveLane(peer,lane(r,101))])
+    assert.deepEqual(await dailyHolds(),[[44_000,0,0],[44_000,0,0]])
+    assert.equal((await left.beginAttempt(lane(r,102))).kind,'denied')
+    assert.equal((await peer.beginAttempt(body)).kind,'replay')
+    await seal(peer,side,'side_valid')
+    const result=await left.finishAttempt(commit(body,ticket,{actions:[{kind:'tool',name:'read_source',args:{ref:'first'},callId:'a'}],
+      notes:[],next:{status:'running'}}))
+    assert.equal(result.advanced,true)
+    r=result.run!
+    for(let i=1;i<3;i++) r=await readStep(left,r)
+    const main=await reserveLane(left,lane(r))
+    await seal(left,main,'body_ready')
+    await seal(left,await reserveLane(left,lane(r,102)),'guard_reject')
+    const rewrite=await reserveLane(left,lane(r,103))
+    await seal(left,rewrite,'rewrite_ready',digest('draft'))
+    const fresh=await restart()
+    assert.equal((await fresh.beginAttempt(lane(r,r.step,2))).kind,'denied')
+    const check=await reserveLane(fresh,lane(r,104)), cc=answerFor(main)
+    await seal(fresh,check,'guard_pass',digest([digest('draft'),cc]))
+    assert.equal((await fresh.beginAttempt(lane(r,105))).kind,'denied')
+    const done=await fresh.finish(guard(r),'done',note,cc)
+    assert.deepEqual([done.budget.calls,done.budget.actions,done.step,done.version],[8,4,5,6])
+    assert.deepEqual([0,1,2,3,4].map(n=>effectiveCallCap(r.budget.profile,n)),[5,6,7,8,7])
+    const other=await chatRun(fresh,a,'shared-extra')
+    await seal(fresh,await reserveLane(fresh,lane(other)),'invalid')
+    await seal(fresh,await reserveLane(fresh,lane(other,1,2)),'body_ready')
+    await seal(peer,await reserveLane(peer,lane(other,102)),'guard_reject')
+    assert.equal((await peer.beginAttempt(lane(other,103))).kind,'denied')
+  })
+  check('C2 真实终答位于读步之后，跨代接管和失败尝试不得冒充，终态游标越过 winner',async t=>{
+    const {left,peer,a,advance}=await setup(t)
+    const r=await chatRun(left,a,'chain')
+    await seal(left,await reserveLane(left,lane(r,101)),'side_valid')
+    const read=await readStep(left,r), job=await reserveLane(peer,lane(read))
+    const cc=answerFor(job)
+    await seal(peer,job,'body_ready',digest(cc))
+    await assert.rejects(left.finish(guard(read),'done',note,{...cc,bodyAttempt:key(lane(r))}),/conflict/)
+    // 即使主路持有完整终稿摘要，已提交过读取时也不能绕过审核。
+    await assert.rejects(left.finish(guard(read),'done',note,cc),/conflict/)
+    await seal(peer,await reserveLane(peer,lane(read,102)),'guard_pass',digest(cc))
+    const final=await left.finish(guard(read),'done',note,cc)
+    assert.deepEqual([final.step,final.version,final.latest,final.status],[3,4,null,'done'])
+    assert.deepEqual(await peer.get(a,r.runId),final)
+    // 补答可以是同一步第二次尝试。重启/并发连接仍须能从持久记录辨认它。
+    const retry = await chatRun(left,a,'direct')
+    await seal(left,await reserveLane(left,lane(retry,101)),'side_valid')
+    await seal(left,await reserveLane(left,lane(retry)),'invalid')
+    const direct = await reserveLane(peer,{...lane(retry,1,2),logicalKey:'chat-direct-1'})
+    const directReply = answerFor(direct)
+    await seal(peer,direct,'body_ready',digest(directReply))
+    await assert.rejects(left.finish(guard(retry),'done',note,directReply),/conflict/)
+    await seal(peer,await reserveLane(peer,lane(retry,102)),'guard_pass',digest(directReply))
+    assert.equal((await left.finish(guard(retry),'done',note,directReply)).status,'done')
+    const failed=await chatRun(left,a,'failed')
+    await seal(left,await reserveLane(left,lane(failed,101)),'side_valid')
+    const first=await reserveLane(left,lane(failed)), forgery=answerFor(first)
+    await seal(left,first,'invalid',digest(forgery))
+    await assert.rejects(peer.finish(guard(failed),'done',note,forgery),/conflict/)
+    const old=await chatRun(left,a,'stolen',100)
+    await seal(left,await reserveLane(left,lane(old,101)),'side_valid')
+    const body=await reserveLane(left,lane(old)), answer=answerFor(body)
+    advance(101)
+    const fresh=await peer.claim(target(old),'next',10_000)
+    assert.equal((await seal(left,body,'body_ready',digest(answer))).state,'settled')
+    await assert.rejects(peer.finish(guard(fresh),'done',note,answer),/conflict/)
+    await assert.rejects(left.finish(guard(old),'done',note,answer),/permission/)
+  })
+  check('C3 漏票封锁，补票只结费，长裁定不能写入 varchar(64)，共享日账冻结阻断终态',async t=>{
+    const {left,peer,a,restart}=await setup(t)
+    const r=await chatRun(left,a,'late')
+    const job=await reserveLane(left,lane(r)), side=await reserveLane(peer,lane(r,101))
+    const cc=answerFor(job)
+    await seal(left,job,'body_ready',digest(cc))
+    assert.equal((await seal(peer,side,'side_valid',undefined,null)).state,'pending')
+    assert.equal((await peer.beginAttempt(lane(r,102))).kind,'denied')
+    const fresh=await restart()
+    await seal(fresh,side,'side_valid')
+    await assert.rejects(fresh.finish(guard(r),'done',note,cc),/conflict/)
+    assert.equal((await fresh.beginAttempt(lane(r,102))).kind,'denied')
+    const ready=await chatRun(fresh,a,'ready'), targetJob=await reserveLane(fresh,lane(ready))
+    const answer=answerFor(targetJob)
+    await seal(fresh,await reserveLane(fresh,lane(ready,101)),'side_valid')
+    await seal(fresh,targetJob,'body_ready',digest(answer))
+    const outsider=await chatRun(fresh,a,'other'), sibling=await reserveLane(peer,lane(outsider))
+    await seal(peer,sibling,'x'.repeat(82) as ChargeReason)
+    assert.equal((await fresh.get(a,outsider.runId)).budget.money.settled,280)
+    const conflict=await peer.finishAttempt(only(sibling,{...ticket,usage:{...usage,outputTokens:9}}))
+    assert.equal(conflict.charge.state,'frozen')
+    await assert.rejects(fresh.finish(guard(ready),'done',note,answer),/permission/)
+    assert.equal((await fresh.get(a,ready.runId)).status,'running')
+  })
+  check('C4 跨日失联对账覆盖主路与旁路，过期对话回收且另一个任务仍 ready',async t=>{
+    const {left,a,restart,advance,dailyHolds}=await setup(t)
+    const r=await chatRun(left,a,'offline')
+    const task=await start(left,a,'task',100)
+    const body=await reserveLane(left,lane(r)),side=await reserveLane(left,lane(r,101))
+    advance(20_001)
+    const fresh=await restart()
+    const recovered=await sweepTasks(fresh,a)
+    assert.deepEqual(recovered.map(x=>x.state).sort(),['expired','ready'])
+    assert.equal(recovered.find(x=>x.state==='ready')!.target.runId,task.runId)
+    assert.deepEqual(await dailyHolds(),[[0,44_000,0],[0,44_000,0]])
+    await Promise.all([fresh.finishAttempt(only(body,ticket)),fresh.finishAttempt(only(side,ticket))])
+    assert.deepEqual(await dailyHolds(),[[0,0,560],[0,0,560]])
+    assert.equal((await fresh.get(a,r.runId)).status,'failed')
+    assert.deepEqual(await fresh.unsettled(a),[])
+  })
+  check('C5 换题后双扫幂等，取消与未终止旧预留都可回收，只暴露计量信息',async t=>{
+    const {left,peer,other,a,b,edit,dailyHolds}=await setup(t)
+    const old=await chatRun(left,a,'old'),lost=await chatRun(left,a,'lost')
+    const reqs=[await reserveLane(left,lane(old)),await reserveLane(peer,lane(lost,101))]
+    await left.cancel(target(old))
+    await edit(2)
+    const next={...a,topicRevision:2}
+    await assert.rejects(left.unsettled(a),/not_found/)
+    await assert.rejects(left.get(a,old.runId),/not_found/)
+    await assert.rejects(peer.get(next,old.runId),/not_found/)
+    await assert.rejects(left.chatHistory(a),/not_found/)
+    assert.deepEqual(await other.unsettled(b),[])
+    const items=await left.unsettled(next)
+    assert.equal(items.length,2)
+    assert.ok(items.every(x=>x.reconcilable && x.state==='started'))
+    assert.doesNotMatch(JSON.stringify(items),/quoteText|周六|originalText|notes|scope|generation|plan|stepResult/)
+    const sweep=await Promise.all([sweepTasks(left,next),sweepTasks(peer,next)])
+    assert.equal(sweep.flat().filter(x=>x.state==='expired').length,1)
+    assert.deepEqual(await dailyHolds(),[[0,44_000,0],[0,44_000,0]])
+    for(const req of reqs) await peer.finishAttempt(only(req,ticket))
+    assert.deepEqual(await dailyHolds(),[[0,0,560],[0,0,560]])
+    assert.deepEqual(await left.unsettled(next),[])
+    assert.deepEqual(await left.chatHistory(next),[])
+  })
+  check('C6 不同主体并发创建共享日账，短事务冲突后重试，严守三层额度',async t=>{
+    const {left,other,a,b}=await setup(t,{teamLimit:44_000,userLimit:40_000})
+    const [one,two]=await Promise.all([chatRun(left,a,'new-a'),chatRun(other,b,'new-b')])
+    const results=await Promise.all([left.beginAttempt(lane(one)),other.beginAttempt(lane(two))])
+    assert.deepEqual(results.map(x=>x.kind).sort(),['denied','started'])
+    assert.deepEqual(results.find(x=>x.kind==='denied'),{kind:'denied',reason:'team'})
+    const i=results.findIndex(x=>x.kind==='started')
+    const [owner,loser]=i===0?[left,other]:[other,left], [ok,no]=i===0?[one,two]:[two,one]
+    assert.deepEqual(await owner.beginAttempt(lane(ok,101)),{kind:'denied',reason:'user'})
+    await reserveLane(loser,lane(no,101))
+    assert.equal((await owner.get(ok.scope,ok.runId)).budget.money.reserved,32_000)
+    assert.equal((await loser.get(no.scope,no.runId)).budget.money.reserved,12_000)
+    await Promise.all([owner.finishAttempt(only(lane(ok),ticket)),loser.finishAttempt(only(lane(no,101),ticket))])
+    assert.equal((await owner.get(ok.scope,ok.runId)).budget.money.reserved,0)
+    assert.equal((await loser.get(no.scope,no.runId)).budget.money.reserved,0)
+  })
+  check('C7 终答核对本人消息、UTF-16 偏移、版本和账本绑定，跨事项引用拒收',async t=>{
+    const {left,a,other}=await setup(t)
+    const source=op.source
+    for(const [i,bad] of [{...source,version:2},{...source,id:'other-matter-message'},{...source,start:3,end:7},
+      {...source,quote:'实际整天'},{...source,objectKey:digest('unknown'),revision:1}].entries()){
+      const r=await chatRun(left,a,'invalid-'+i)
+      const body=await reserveLane(left,lane(r)), cc=answerFor(body,[bad])
+      await seal(left,await reserveLane(left,lane(r,101)),'side_valid')
+      await seal(left,body,'body_ready',digest(cc))
+      await assert.rejects(left.finish(guard(r),'done',note,cc),/conflict/)
+      await assert.rejects(other.finish(guard(r),'done',note,cc),/not_found/)
+      assert.equal((await left.get(a,r.runId)).budget.actions,0)
+    }
+    const r=await chatRun(left,a,'current')
+    const body=await reserveLane(left,lane(r)), cc=answerFor(body,[source])
+    cc.update.actions=[{kind:'propose',ops:[op]},...cc.update.actions]
+    await seal(left,await reserveLane(left,lane(r,101)),'side_valid')
+    await seal(left,body,'body_ready',digest(cc))
+    assert.equal((await left.finish(guard(r),'done',note,cc)).matterVersion,2)
+    const objectKey=digest([r.runId,101,0])
+    for(const [n,src] of [{...source,quote:'周六',start:2,end:4},{...source}].entries()){
+      const u=await chatRun(left,a,'reference-'+n,20_000,2)
+      const j=await reserveLane(left,lane(u)), result=answerFor(j,[{...src,objectKey,revision:1}])
+      await seal(left,await reserveLane(left,lane(u,101)),'side_valid')
+      await seal(left,j,'body_ready',digest(result))
+      if(!n) await assert.rejects(left.finish(guard(u),'done',note,result),/conflict/)
+      else assert.equal((await left.finish(guard(u),'done',note,result)).status,'done')
+    }
+  })
+  check('C8 错绑审核、漏报、改写未复验或审后改字均拒收，双审只接受原摘要链',async t=>{
+    const {left,peer,a}=await setup(t)
+    for(const mode of ['wrong','omit','changed','rewrite','double']){
+      const r=await chatRun(left,a,'proof-'+mode),main=await reserveLane(left,lane(r)),cc=answerFor(main)
+      await seal(left,await reserveLane(left,lane(r,101)),'side_valid')
+      await seal(left,main,'body_ready',digest(cc))
+      const check=await reserveLane(left,lane(r,102))
+      const prefix=digest([main.runId,'prefix'])
+      const reject=mode==='omit'||mode==='rewrite'
+      await seal(left,check,reject?'guard_reject':'guard_pass',reject?undefined:mode==='changed'?digest(cc):prefix)
+      if(mode==='rewrite') await seal(peer,await reserveLane(peer,lane(r,103)),'rewrite_ready',digest('draft'))
+      if(mode==='wrong'||mode==='double')
+        await seal(peer,await reserveLane(peer,lane(r,105)),'guard_pass',digest([mode==='wrong'?digest('other'):prefix,cc]))
+      if(mode==='changed')cc.update.actions=[{kind:'answer',payload:{cites:[],text:'改字'}}]
+      if(mode==='double') assert.equal((await left.finish(guard(r),'done',note,cc)).status,'done')
+      else {
+        await assert.rejects(left.finish(guard(r),'done',note,cc),/conflict/)
+        assert.equal((await peer.get(a,r.runId)).budget.actions,0)
+      }
+    }
   })
 }

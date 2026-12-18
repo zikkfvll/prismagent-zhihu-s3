@@ -2,10 +2,10 @@
 
 **评测显示偏好先验目前不优于文本记事，接入对话循环时默认关闭。**
 
-本包只提供服务端存储与规则。当前对话循环不会调用它。Node 24、MySQL 8.4 和根目录的锁定依赖与 P1 保持一致。下面的命令从仓库根目录运行，数据库测试请使用独立开发库。
+本包提供服务端存储、规则和可选的排序器。当前对话循环不会调用它。Node 24、MySQL 8.4 和根目录的锁定依赖与 P1 保持一致。下面的命令从仓库根目录运行，数据库测试请使用独立开发库。
 
 ```sh
-npm ci
+ONNXRUNTIME_NODE_INSTALL=skip npm ci
 npm --prefix packages/memory run check
 npm --prefix packages/memory test
 npm run db:p1
@@ -26,6 +26,14 @@ P1 的迁移表只登记到 002。本包的 migrate 先运行 P1 迁移，再运
 5. `confirmCorrection(selection, mark, oldIds)` 只在本人选定旧项后调用。重复和证据不足为 NOOP，新时段为 ADD。未决冲突并存，返回 conflicts，使用者不得把冲突结果直接当作唯一条件。UPDATE 关闭旧行的系统时间，再写入有效期差集及更正段。旧行保留原有效期，因而能重放更正前判断。例子见 `test/time.test.ts`。
 6. 查询 `visible({validAt, knownAt, use})` 中 validAt 判断事情当时是否成立，knownAt 判断那时系统知道什么。两个区间均左闭右开。权限与删除始终按现在检查。跨事项需要显式 shared、来源允许推荐及目标事项相应权限。`search` 只向注入的排序器传可用字段，事务外等待，并在返回前重验。只接受可见 ID，最多返回三条。关键词排序器只在 testing 中。
 7. `record(expected, input, previous?)` 按档案编号和前一修订号追加。必须有可用事实或本人当前题目的账本修订，实际引用的 ledger_revision 按事项和题目校验。选项与问题由可信的确认处理器提供，服务不从原话推测选择或回访。`replay(ref, knownAt?)` 按当时证据版本复盘。未选为 choice 为空，未回访为 visitedAt 为空，回访不满意单独记录 unsatisfied。
+
+## 显式启用排序器
+
+[新留出集评测](../eval/src/memory/vector-results.md)显示，RRF 相对原关键词提高召回，但对比仅用 BM25 没有增量，且更容易在应拒答时返回无关原话。默认关闭向量，偏好先验也继续关闭。测试中的 `keyword` 仅作旧基线。
+
+实验时，先按[模型校验说明](../retrieval/README.md)准备本地文件，调用 `onnxEncoder({ threads: 2 })`，再把 `createMemoryRanker(handle.encoder, { mode: 'rrf' })` 返回的 `rank` 传给 `search`。可选 `lexical` 仅运行双字 BM25，`vector` 仅运行内积。RRF 每路取前 20，按 `1 / (60 + 排名)` 求和。检索命中仍需复核其语义是否切题。
+
+每个授权分区使用独立排序器。默认内存缓存上限为 4,096 条，键核对事实 ID、内容摘要和编码器版本。必须把 `invalidate` 接入已有的失效事件处理器，并保留其他下游的失效处理。更正、撤权和删除时清掉对应缓存，事件到达后不回填在途旧结果。退出时调用 `clear()` 和 `await handle.close()`。横向扩容时，宿主需把失效事件送到所有保存副本的进程。
 
 ## 时间限定与补充
 

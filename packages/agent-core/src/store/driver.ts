@@ -1,15 +1,17 @@
 import { createHash } from 'node:crypto'
 import { dailyBudget } from '../budget.ts'
 import type {
-  AttemptCharge, AttemptKey, DailyBudget, Funding, Receipt, RunRecord, RunStore, RunTarget,
+  AttemptCharge, AttemptKey, ChatCursor, DailyBudget, Funding, Receipt, ResolvedSource, RevokeLedgerInput, RunRecord, RunStore, RunTarget,
   Scope, StepUpdate, WriteGuard,
 } from '../ports.ts'
 
 export interface RecoverableRunStore extends RunStore {
   unsettled(scope: Scope): Promise<AttemptCharge[]>
   recoverable(scope: Scope): Promise<RunTarget[]>
-  expire(target: RunTarget): Promise<RunRecord>
+  // orphaned_chat 只供进程启动时收回上一进程遗留的对话。对话没有续跑路径，租约持有者已随进程退出。
+  expire(target: RunTarget, reason?: 'blocked_version' | 'orphaned_chat'): Promise<RunRecord>
   setGrantVersion(scope: Scope, expected: number, next: number): Promise<void>
+  revokeLedger(input: RevokeLedgerInput): Promise<{ matterVersion: number, revision: number }>
 }
 
 // 由服务端构造，日额只能收紧。团队键不得由模型、访客或每次请求自行指定。
@@ -22,12 +24,8 @@ export interface SavedRun {
   activeSince: number | null
 }
 
-export interface StoredAttempt {
-  charge: AttemptCharge
-  guard: WriteGuard
-  startedAt: number
-  missingReceipt?: boolean
-}
+export interface StoredAttempt { charge: AttemptCharge, guard: WriteGuard, startedAt: number, missingReceipt?: boolean, decision?: string }
+export interface StoredStep { step: number, logicalKey: string, attempts: number, winner: number | null, result: string | null }
 
 export interface Message { id: string, version: number, text: string, position?: number }
 export interface OperationRecord {
@@ -39,51 +37,39 @@ export interface OperationRecord {
 
 // 先给出本次需要的键，存储层才能在运行行之前锁住正确的原日额度。
 export interface LockRequest {
-  replyId?: string
-  scope?: Scope
-  runId?: string
-  requestId?: string
-  accounting?: {
-    stage: 'begin' | 'finish'
-    key: AttemptKey
-    receipt?: Receipt | null
-    sources?: string[]
-  }
+  replyId?: string, scope?: Scope, runId?: string, requestId?: string
+  accounting?: { stage: 'begin' | 'finish', key: AttemptKey, receipt?: Receipt | null, sources?: string[] }
+  finish?: { sources?: string[], ledgerKeys?: string[], external?: ResolvedSource[] }
+  revoke?: string
 }
 export interface Locked {
-  replyPosition?: number
-  scope: Scope
-  matterVersion: number
-  grantVersion?: number
-  active?: string
-  prior?: { runId: string, digest: string }
-  now: number
-  saved?: SavedRun
-  attempt?: StoredAttempt
-  latestMissingReceipt?: boolean
-  daily?: DailyBudget
-  frozen?: boolean
-  claimedBy?: AttemptKey
-  messages?: Map<string, Message>
+  verifiedExternal?: boolean
+  replyPosition?: number, scope: Scope, matterVersion: number, grantVersion?: number, active?: string
+  prior?: { runId: string, digest: string }, now: number, saved?: SavedRun, attempt?: StoredAttempt
+  committedReads?: number, extraUsed?: boolean
+  inFlight?: number, runHasMissingReceipt?: boolean, runSteps?: Map<number, StoredStep>, runAttempts?: Map<string, StoredAttempt>
+  daily?: DailyBudget, frozen?: boolean, claimedBy?: AttemptKey, messages?: Map<string, Message>, ledgerHeads?: Map<string, number>, ledgerSources?: Map<string, ResolvedSource>, headKind?: string
 }
 export interface LedgerWrite {
-  attempt: StoredAttempt
-  daily: DailyBudget
-  kind: 'reserve' | 'pending' | 'settle' | 'freeze'
-  reason?: string
-  incoming?: Receipt | null
-  update?: StepUpdate
-  operations?: OperationRecord[]
+  attempt: StoredAttempt, daily: DailyBudget, kind: 'reserve' | 'pending' | 'settle' | 'freeze'
+  reason?: string, logicalKey?: string, stepResult?: string, incoming?: Receipt | null, update?: StepUpdate, operations?: OperationRecord[]
 }
-export interface ChangeSet {
-  save?: SavedRun
-  create?: boolean
-  grantVersion?: number
-  request?: { id: string, digest: string }
-  ledger?: LedgerWrite
+export interface ChatCommitWrite { stepWinners: { step: number, winner: number, result?: string }[], opStep: number, operations: OperationRecord[] }
+export type HistoryEntry = Partial<ChatCursor> & { ops: OperationRecord[] }
+export interface ChangeSet { save?: SavedRun, create?: boolean, grantVersion?: number, request?: { id: string, digest: string }, ledger?: LedgerWrite, chatCommit?: ChatCommitWrite }
+
+export function summarizeRun(steps: Iterable<StoredStep>, attempts: Iterable<StoredAttempt>) {
+  const entries = [...steps], calls = [...attempts]
+  return {
+    runSteps: new Map(entries.map(s => [s.step, s])), runAttempts: new Map(calls.map(a => [a.charge.step + ':' + a.charge.attempt, a])),
+    committedReads: entries.filter(s => s.step <= 4 && s.winner !== null).length,
+    extraUsed: entries.some(s => s.logicalKey.startsWith('chat-direct-') || s.attempts > 1 || s.step === 103),
+    inFlight: calls.filter(a => a.charge.state === 'started').length,
+    runHasMissingReceipt: calls.some(a => a.missingReceipt || a.charge.state === 'pending'),
+  }
 }
 
-export interface Driver {
+export interface Driver extends Pick<RunStore, 'chatHistory'> {
   // 业务裁定是同步函数，绝不在持锁期间等待模型或工具。
   execute<T>(keys: LockRequest, decide: (state: Locked, change: ChangeSet) => T): Promise<T>
   unsettled(scope: Scope): Promise<AttemptCharge[]>

@@ -35,7 +35,7 @@ export function carryToExplore(context: CommandContext): CommandResult {
   const value = [...new Set(limits)].join(' / ')
   if (value) sql.exec(`INSERT INTO checklist_item(matter_id,slot,value_text,status,origin,updated_at,topic_revision)
     VALUES(?,'limit',?,'confirmed','lab',?,${CURRENT_TOPIC}) ON CONFLICT(matter_id,topic_revision,slot) DO UPDATE SET carried_from_topic_revision=NULL, value_text=excluded.value_text,
-    status='confirmed',origin='lab',profile_id=NULL,source_message_id=NULL,note_status=NULL,updated_at=excluded.updated_at`,matterId,value,now)
+    status='confirmed',origin='lab',profile_id=NULL,source_message_id=NULL,note_status=NULL,background_sources_json=NULL,updated_at=excluded.updated_at`,matterId,value,now)
   else sql.exec(`UPDATE checklist_item SET status='retracted',value_text=NULL,updated_at=? WHERE matter_id=? AND topic_revision=${CURRENT_TOPIC} AND slot='limit' AND origin='lab'`,now,matterId)
   sql.exec('UPDATE matter_state SET is_return_from_lab=1,is_understanding_enough=0,updated_at=? WHERE matter_id=?', now, matterId)
   const retired = retireQuestions(context, '岔路信息已带回，问题已更新。')

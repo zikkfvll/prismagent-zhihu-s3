@@ -31,8 +31,8 @@ function watchQuestions() {
 
 async function run(browser, origin, width, height, mobile) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: mobile, isMobile: mobile, reducedMotion: 'reduce' })
+  context.setDefaultTimeout(15_000)
   const page = await context.newPage()
-  page.setDefaultTimeout(15_000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   const commands = []
@@ -105,7 +105,11 @@ async function run(browser, origin, width, height, mobile) {
   const box = await mark.boundingBox()
   assert.ok(box && box.y >= 0 && box.y + box.height <= height, 'the quoted span is in view')
   // 触屏点过角标后不留引用气泡，原话下面的「修改回答」不被压住。
-  if (mobile) assert.equal(await chip.evaluate(node => getComputedStyle(node, '::after').opacity), '0')
+  if (mobile) {
+    assert.equal(await chip.evaluate(node => getComputedStyle(node, '::after').opacity), '0')
+    const target = await chip.boundingBox()
+    assert.ok(target.width >= 24 && target.height >= 24, 'the touch target is large enough')
+  }
   await page.locator('.thread .msg.user', { has: mark }).getByRole('button', { name: '修改回答' }).waitFor()
   await snap('2-cite')
   await page.getByRole('button', { name: '回到引用处' }).click()
@@ -148,7 +152,7 @@ async function run(browser, origin, width, height, mobile) {
     response.request().postDataJSON()?.command?.type === 'reviseAnswer')
   await save.click()
   await save.click({ noWaitAfter: true, timeout: 500 }).catch(() => {})
-  await field.press('Enter').catch(() => {})
+  await field.press('Enter', { timeout: 500 }).catch(() => {})
   assert.ok((await revised).ok())
   await panel.locator('.prism-recall-old', { hasText: '手上存款大概 2 万' }).getByText('条件 · 已更正').waitFor()
   // 更正一次就生效：现值只剩新值，旧值不再混在里面。
@@ -180,7 +184,7 @@ async function run(browser, origin, width, height, mobile) {
   await context.setOffline(false)
   await answer()
 
-  // 10. 刷新：回执、更正记录和已确认状态都还在。
+  // 10. 刷新后回执、更正记录仍在。新条目不能沿用旧值的确认。
   const receiptText = await receipts.allInnerTexts()
   await page.reload()
   await input.and(page.locator(':enabled')).waitFor()
@@ -189,9 +193,43 @@ async function run(browser, origin, width, height, mobile) {
   assert.ok(await page.locator('.prism-cite[data-state="corrected"]').count() > 0)
   await trigger.click()
   await panel.locator('.prism-recall-old', { hasText: '手上存款大概 2 万' }).waitFor()
+  await limit.getByText('条件 · 待确认').waitFor()
   await snap('6-reload')
+  await trigger.click()
 
+  // 11. 从气泡再改一次，同一条回答的两个旧版本都能回看，第一版引用不能误指第二版。
+  const bubble = page.locator('.thread .msg.user', { hasText: '手上存款大概 5 万' }).first()
+  await bubble.getByRole('button', { name: '修改回答' }).click()
+  assert.equal(await input.inputValue(), '手上存款大概 5 万')
+  await input.fill('手上存款大概 12 万')
+  const [again] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/commands') &&
+      response.request().postDataJSON()?.command?.type === 'reviseAnswer'),
+    submit.click(),
+  ])
+  assert.ok(again.ok())
+  await page.locator('.thread').getByText('手上存款大概 12 万', { exact: true }).waitFor()
+  await page.locator('.prism-recall-stale').getByRole('button', { name: '，现为「手上存款大概 12 万」' }).first().waitFor()
+  assert.equal(await stale.first().getAttribute('data-quote'), '手上存款大概 2 万')
+  await trigger.click()
+  await panel.locator('.prism-recall-value').getByText('手上存款大概 12 万', { exact: true }).waitFor()
+  await panel.locator('.prism-recall-value').getByText('实习过一次', { exact: true }).waitFor()
+  for (const value of ['手上存款大概 2 万', '手上存款大概 5 万'])
+    await panel.locator('.prism-recall-old').getByRole('button', { name: '定位到原话「' + value + '」' }).waitFor()
   assert.deepEqual(await page.evaluate(() => window.recallLeaks), [], 'no question shows before the review finishes')
+
+  // 12. 只在本地假上游新建的访客中删除，旧聊天标签页不能再写回更正和原话。
+  const profile = await context.newPage()
+  console.log(`Checking workspace cleanup ${width}`)
+  await profile.goto(origin + '/#/profile/data', { waitUntil: 'domcontentloaded' })
+  await profile.getByRole('button', { name: '删除在线数据', exact: true }).click()
+  const stored = () => Object.keys(localStorage).filter(key => key.startsWith('prism.recall.'))
+  assert.ok((await profile.evaluate(stored)).length > 0)
+  await Promise.all([
+    page.waitForEvent('load'),
+    profile.getByRole('button', { name: '确认删除', exact: true }).click(),
+  ])
+  assert.deepEqual(await page.evaluate(stored), [])
   assert.deepEqual(errors, [])
   await context.close()
   console.log(`PASS recall ${width}`)

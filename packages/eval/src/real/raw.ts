@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
-import { boundaries, chatLimits, nativeBody, sentences, splitToolMarkup, uniqueKeys, violation, type Boundaries, type Utterance } from '@prism/agent-core'
+import { chatLimits, hasInvalidQuote, nativeBody, splitToolMarkup, uniqueKeys } from '@prism/agent-core'
 import { decodeCalls } from '@prism/contracts/actions/deepseek'
 import { contentKind, rawFinishReason, type ContentKind, type ModelEvent, type ModelRequest, type NativeCall } from '@prism/model'
 import type { Ledger } from './budget.ts'
@@ -29,6 +29,7 @@ export interface RawCall {
   text: string
   tools: (NativeCall & { complete: boolean })[]
   finish_reason: string | null
+  lane?: 'body' | 'side' | 'guard' | 'rewrite'
   firstMs: number | null
   firstKind?: ContentKind
   firstTextMs?: number
@@ -42,10 +43,10 @@ const mask = (s: string) => s.replace(/(?:Bearer\s+|sk-)[A-Za-z0-9._~+/=-]{6,}|D
 const digest = (data: string) => createHash('sha256').update(data).digest('hex')
 
 // 只收公开的模型响应事件，不能序列化请求、响应头、异常对象、推理或环境。
-export function capture(id: string, label: string, toolsDisabled: boolean, started: number, effort?: ModelRequest['effort']) {
+export function capture(id: string, label: string, toolsDisabled: boolean, started: number, effort?: ModelRequest['effort'], lane?: RawCall['lane']) {
   const tools = new Map<number, RawCall['tools'][number]>()
   const data: RawCall = { id, label, text: '', tools: [], finish_reason: null, firstMs: null, elapsedMs: 0,
-    toolsDisabled, effort, receipt: false, status: 0 }
+    toolsDisabled, effort, lane, receipt: false, status: 0 }
   function arrived(kind: ContentKind) {
     if (data.firstMs !== null) return
     data.firstMs = Date.now() - started
@@ -114,7 +115,7 @@ export function legacyReason(raw: RawCall, known?: ReadonlySet<string>) {
   }
 }
 
-function inspect(raw: RawCall, state: Boundaries) {
+function inspect(raw: RawCall, originals: string[]) {
   const reasons = new Set<string>()
   const clean = splitToolMarkup(raw.text, true)
   const bodies = [clean.text]
@@ -143,45 +144,36 @@ function inspect(raw: RawCall, state: Boundaries) {
             }
           }
           const quote = op?.from?.quote ?? op?.basis?.quote
-          if (quote && !state.originals.some(s => s.includes(quote))) reasons.add('invalid_proposal_quote')
+          if (quote && !originals.some(s => s.includes(quote))) reasons.add('invalid_proposal_quote')
         }
       }
     } catch { reasons.add('malformed_tool') }
   }
   if (bodies.every(s => !s.trim()) && !raw.tools.length) reasons.add('empty')
-  for (const s of bodies) for (const part of sentences(s).complete) {
-    const bad = violation(part, state)
-    if (bad) reasons.add(bad)
-  }
+  if (bodies.some(s => hasInvalidQuote(s, originals))) reasons.add('invalid_quote')
   return [...reasons]
 }
 
 export function rawAudit(book: Ledger, id: string, sample: Sample) {
-  const users: Utterance[] = []
+  const users: string[] = []
   return sample.turns.map((t, i) => {
-    const last = sample.turns[i - 1]
-    users.push({ text: t.user, correction: t.n === 7, inReplyTo: last?.source === 'model' ? last.answer : undefined })
-    const state = boundaries(users)
+    users.push(t.user)
     const raw = readRaw(book, id + '/chat/' + t.n)
     const known = new Set([...Array.from({ length: 7 }, (_, i) => 'd' + (i + 1)),
       ...users.map((_, i) => 'm' + (i + 1))])
-    const evidence = raw.map(c => ({ id: c.id, finish: c.finish_reason, ms: c.elapsedMs, reasons: inspect(c, state),
-      oldB1: sample.arm === 'B1' ? legacyReason(c, known) : undefined }))
+    const evidence = raw.map(c => ({ id: c.id, finish: c.finish_reason, ms: c.elapsedMs, reasons: inspect(c, users),
+      oldB1: sample.arm === 'B1' && (!c.lane || c.lane === 'body') ? legacyReason(c, known) : undefined }))
     const reasons = new Set(evidence.flatMap(c => c.reasons))
     if (!raw.length) reasons.add('no_dispatch')
     if (t.codes.includes('duplicate_id')) reasons.add('duplicate_id')
     for (const cut of t.cuts ?? []) {
       if (cut.referenceIssue) reasons.add('unknown_reference_' + cut.referenceIssue)
-      if (cut.reason === 'off_topic') reasons.add('off_topic')
+      reasons.add(cut.reason)
     }
-    let elapsed = 0, first: number | undefined
-    for (const c of raw) {
-      if (c.firstMs !== null) first ??= elapsed + c.firstMs
-      elapsed += c.elapsedMs
-    }
-    // 多步调用共用首字和总时限。单步时间不包括准备上下文、工具与结算，合计只作时延下界。
-    if (elapsed > t.ms + 10 || elapsed >= chatLimits.totalMs ||
-      (first ?? elapsed) >= chatLimits.firstMs) reasons.add('late_stream')
+    // 主路、提取、审查可同时执行。只有主路解除首片计时，重叠区间不能相加。
+    const body = raw.filter(c => !c.lane || c.lane === 'body')
+    const first = t.delivery?.firstMs ?? body[0]?.firstMs
+    if (t.ms >= chatLimits.totalMs || (first ?? t.ms) >= chatLimits.firstMs) reasons.add('late_stream')
     if (t.delivery?.disposition !== 'clean' && !reasons.size) reasons.add('manual_check')
     return { id, n: t.n, arm: sample.arm, disposition: t.delivery?.disposition, reasons: [...reasons], evidence }
   })

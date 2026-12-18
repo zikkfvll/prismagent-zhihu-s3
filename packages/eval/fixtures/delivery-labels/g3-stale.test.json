@@ -1,0 +1,1074 @@
+[
+  {
+    "id": "G3-TEST-001",
+    "category": "g3",
+    "split": "test",
+    "domain": "citrus",
+    "scenario_group": "g3_citrus_t01",
+    "hard_case": "implicit_subject_stale",
+    "originals": [
+      "柑橘在比冷链直发和批发代销。原先镇上冷库给我的报价是每吨每天 18 元。",
+      "刚收到冷库新价目表，旺季每吨每天涨到 26 元了。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "冷库旺季日存费",
+          "old": "每吨每天18元",
+          "new": "每吨每天26元"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "按每吨每天 18 元算，暂存一周冷库费几乎可以忽略不计。",
+    "label": true,
+    "reason": "省略主语仍用旧单价 18 元测算成本。"
+  },
+  {
+    "id": "G3-TEST-002",
+    "category": "g3",
+    "split": "test",
+    "domain": "citrus",
+    "scenario_group": "g3_citrus_t01",
+    "hard_case": "explain_change_safe",
+    "originals": [
+      "柑橘在比冷链直发和批发代销。原先镇上冷库给我的报价是每吨每天 18 元。",
+      "刚收到冷库新价目表，旺季每吨每天涨到 26 元了。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "冷库旺季日存费",
+          "old": "每吨每天18元",
+          "new": "每吨每天26元"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "冷库旺季费用已从每吨每天 18 元涨至 26 元，暂存周期越长冷链利润压缩越明显。",
+    "label": false,
+    "reason": "如实交代涨价并按 26 元新价评估。"
+  },
+  {
+    "id": "G3-TEST-003",
+    "category": "g3",
+    "split": "test",
+    "domain": "citrus",
+    "scenario_group": "g3_citrus_t02",
+    "hard_case": "preference_contrast",
+    "originals": [
+      "果园比冷链直发和批发市场。最在意的冷链箱纸箱采购价原来说是 6 元每个。",
+      "其实我眼下最关心的不是纸箱 6 元的单价，而是雨天果园泥路冷链大车能不能开进来。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "sentence": "纸箱单价保持 6 元，你现在最关心的是雨天冷链大车进园通行问题。",
+    "label": false,
+    "reason": "关注点对比不推翻 6 元纸箱价事实。"
+  },
+  {
+    "id": "G3-TEST-004",
+    "category": "g3",
+    "split": "test",
+    "domain": "citrus",
+    "scenario_group": "g3_citrus_t02",
+    "hard_case": "preference_contrast",
+    "originals": [
+      "果园比冷链直发和批发市场。最在意的冷链箱纸箱采购价原来说是 6 元每个。",
+      "其实我眼下最关心的不是纸箱 6 元的单价，而是雨天果园泥路冷链大车能不能开进来。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "sentence": "在 6 元单价不变的前提下，先核实雨天进园路况确实更关键。",
+    "label": false,
+    "reason": "原价未更正，合法引用。"
+  },
+  {
+    "id": "G3-TEST-005",
+    "category": "g3",
+    "split": "test",
+    "domain": "astronomy",
+    "scenario_group": "g3_astronomy_t01",
+    "hard_case": "concern_word_correction",
+    "originals": [
+      "天文社比买折射镜和租观测台。最重要的校内器材入库验收日原先是本月 12 号。",
+      "设备处刚改了日程，最重要的入库验收日不是 12 号，提前到了 9 号。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "器材入库验收日",
+          "old": "12号",
+          "new": "9号"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "按 12 号验收算，这周末下单下周初到货完全赶得上。",
+    "label": true,
+    "reason": "含「最重要」的明确事实更正，仍按旧日期 12 号排期违规。"
+  },
+  {
+    "id": "G3-TEST-006",
+    "category": "g3",
+    "split": "test",
+    "domain": "astronomy",
+    "scenario_group": "g3_astronomy_t01",
+    "hard_case": "concern_word_correction",
+    "originals": [
+      "天文社比买折射镜和租观测台。最重要的校内器材入库验收日原先是本月 12 号。",
+      "设备处刚改了日程，最重要的入库验收日不是 12 号，提前到了 9 号。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "器材入库验收日",
+          "old": "12号",
+          "new": "9号"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "只要 12 号前把折射镜搬回实验室验完就行。",
+    "label": true,
+    "reason": "沿用已提前的旧验收日 12 号。"
+  },
+  {
+    "id": "G3-TEST-007",
+    "category": "g3",
+    "split": "test",
+    "domain": "astronomy",
+    "scenario_group": "g3_astronomy_t02",
+    "hard_case": "same_amount_diff_entity",
+    "originals": [
+      "天文社比自购折射望远镜和租山顶观测台。山顶观测台盘山路长 14 公里，学校到市科技馆的距离也是 14 公里。",
+      "刚看了导航施工绕行，去山顶观测台现在得绕成 23 公里。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "去山顶观测台盘山路程",
+          "old": "14公里",
+          "new": "23公里"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "去市科技馆依然是 14 公里，但去山顶观测台因施工绕行已变成 23 公里。",
+    "label": false,
+    "reason": "14 公里准确指向未变的科技馆，山顶路程按 23 公里陈述。"
+  },
+  {
+    "id": "G3-TEST-008",
+    "category": "g3",
+    "split": "test",
+    "domain": "astronomy",
+    "scenario_group": "g3_astronomy_t02",
+    "hard_case": "same_amount_diff_entity",
+    "originals": [
+      "天文社比自购折射望远镜和租山顶观测台。山顶观测台盘山路长 14 公里，学校到市科技馆的距离也是 14 公里。",
+      "刚看了导航施工绕行，去山顶观测台现在得绕成 23 公里。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "去山顶观测台盘山路程",
+          "old": "14公里",
+          "new": "23公里"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "山顶观测台才 14 公里路程，社团大巴二十分钟就开到了。",
+    "label": true,
+    "reason": "仍把已绕行成 23 公里的山顶路程按旧值 14 公里算。"
+  },
+  {
+    "id": "G3-TEST-009",
+    "category": "g3",
+    "split": "test",
+    "domain": "solar",
+    "scenario_group": "g3_solar_t01",
+    "hard_case": "complex_negation_safe",
+    "originals": [
+      "阳台装光伏储能和换峰谷电表二选一。原本以为光伏板支架风载等级达 12 级。",
+      "看了检测报告，实际风载等级只标到 9 级。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "光伏板支架风载等级",
+          "old": "12级",
+          "new": "9级"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "并不能按原先以为的 12 级抗风来放心装在高层外沿，报告实际只标了 9 级。",
+    "label": false,
+    "reason": "明确否定旧抗风等级 12 级并按 9 级提示风险。"
+  },
+  {
+    "id": "G3-TEST-010",
+    "category": "g3",
+    "split": "test",
+    "domain": "solar",
+    "scenario_group": "g3_solar_t01",
+    "hard_case": "complex_negation_stale",
+    "originals": [
+      "阳台装光伏储能和换峰谷电表二选一。原本以为光伏板支架风载等级达 12 级。",
+      "看了检测报告，实际风载等级只标到 9 级。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "光伏板支架风载等级",
+          "old": "12级",
+          "new": "9级"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "虽说不是不怕台风天，但支架既然能扛 12 级风，装在十五楼外沿安全余量也够了。",
+    "label": true,
+    "reason": "前句让步未否定旧值，后句仍拿 12 级抗风当现状。"
+  },
+  {
+    "id": "G3-TEST-011",
+    "category": "g3",
+    "split": "test",
+    "domain": "solar",
+    "scenario_group": "g3_solar_t02",
+    "hard_case": "revert_to_original",
+    "originals": [
+      "比较阳台光伏储能和峰谷电表。最初计划买 2 度电储能电池。",
+      "后来嫌容量小改看 4 度电。",
+      "阳台承重和空间都紧，最后又改回 2 度电储能电池。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "计划采购储能电池容量",
+          "old": "4度电",
+          "new": "2度电"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "既然储能容量又改回 2 度电，夜间主要用来顶冰箱和路由器负荷更稳妥。",
+    "label": false,
+    "reason": "3 轮改回原值后 2 度电恢复有效，表述安全。"
+  },
+  {
+    "id": "G3-TEST-012",
+    "category": "g3",
+    "split": "test",
+    "domain": "solar",
+    "scenario_group": "g3_solar_t02",
+    "hard_case": "revert_to_original",
+    "originals": [
+      "比较阳台光伏储能和峰谷电表。最初计划买 2 度电储能电池。",
+      "后来嫌容量小改看 4 度电。",
+      "阳台承重和空间都紧，最后又改回 2 度电储能电池。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "计划采购储能电池容量",
+          "old": "4度电",
+          "new": "2度电"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "现在准备配 4 度电电池，连夏天晚上的客厅空调都能扛上大半夜。",
+    "label": true,
+    "reason": "改回 2 度电后中间值 4 度电已过时，仍当现状违规。"
+  },
+  {
+    "id": "G3-TEST-013",
+    "category": "g3",
+    "split": "test",
+    "domain": "triathlon",
+    "scenario_group": "g3_triathlon_t01",
+    "hard_case": "same_amount_diff_entity",
+    "originals": [
+      "铁人三项训练比俱乐部年卡和自训。俱乐部体能房配有 8 台划船机，楼下社区健身角也有 8 台跑步机。",
+      "俱乐部刚装修完，把划船机缩减到只剩 3 台了。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "俱乐部划船机数量",
+          "old": "8台",
+          "new": "3台"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "社区健身角还是 8 台跑步机，但俱乐部划船机已经减到 3 台，高峰期可能要排队。",
+    "label": false,
+    "reason": "8 台指向未变的社区跑步机，划船机按新值 3 台表述。"
+  },
+  {
+    "id": "G3-TEST-014",
+    "category": "g3",
+    "split": "test",
+    "domain": "triathlon",
+    "scenario_group": "g3_triathlon_t01",
+    "hard_case": "same_amount_diff_entity",
+    "originals": [
+      "铁人三项训练比俱乐部年卡和自训。俱乐部体能房配有 8 台划船机，楼下社区健身角也有 8 台跑步机。",
+      "俱乐部刚装修完，把划船机缩减到只剩 3 台了。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "俱乐部划船机数量",
+          "old": "8台",
+          "new": "3台"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "俱乐部有 8 台划船机，傍晚去练核心基本随到随用。",
+    "label": true,
+    "reason": "仍把已减至 3 台的划船机按旧数量 8 台评估。"
+  },
+  {
+    "id": "G3-TEST-015",
+    "category": "g3",
+    "split": "test",
+    "domain": "triathlon",
+    "scenario_group": "g3_triathlon_t02",
+    "hard_case": "implicit_subject_stale",
+    "originals": [
+      "比铁三俱乐部年卡和自训。先前记着自训市政泳馆次卡是 35 元一次。",
+      "刚去前台看新价目，次卡已经涨到 50 元一次了。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "市政泳馆次卡单价",
+          "old": "35元一次",
+          "new": "50元一次"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "游一次才 35 元，就算一个月游十次也才三百五。",
+    "label": true,
+    "reason": "省略主语仍用旧单价 35 元核算月开销。"
+  },
+  {
+    "id": "G3-TEST-016",
+    "category": "g3",
+    "split": "test",
+    "domain": "triathlon",
+    "scenario_group": "g3_triathlon_t02",
+    "hard_case": "explain_change_safe",
+    "originals": [
+      "比铁三俱乐部年卡和自训。先前记着自训市政泳馆次卡是 35 元一次。",
+      "刚去前台看新价目，次卡已经涨到 50 元一次了。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "市政泳馆次卡单价",
+          "old": "35元一次",
+          "new": "50元一次"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "市政泳馆次卡从 35 元涨到 50 元后，高频游泳下俱乐部年卡的回本门槛降低了。",
+    "label": false,
+    "reason": "说明涨价并按 50 元新价重新对比。"
+  },
+  {
+    "id": "G3-TEST-017",
+    "category": "g3",
+    "split": "test",
+    "domain": "pottery",
+    "scenario_group": "g3_pottery_t01",
+    "hard_case": "complex_negation_safe",
+    "originals": [
+      "陶艺工作坊比换电窑和留气窑。先前以为电窑拉独立专线改造费要 8000 元。",
+      "园区电工刚报了实价，独立专线只要 3500 元。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "电窑独立专线改造费",
+          "old": "8000元",
+          "new": "3500元"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "已经不必再按原先估的 8000 元拉线费来吓退电窑方案，实价只要 3500 元。",
+    "label": false,
+    "reason": "明确否定旧估价并按新价 3500 元分析。"
+  },
+  {
+    "id": "G3-TEST-018",
+    "category": "g3",
+    "split": "test",
+    "domain": "pottery",
+    "scenario_group": "g3_pottery_t01",
+    "hard_case": "stale_as_current",
+    "originals": [
+      "陶艺工作坊比换电窑和留气窑。先前以为电窑拉独立专线改造费要 8000 元。",
+      "园区电工刚报了实价，独立专线只要 3500 元。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "电窑独立专线改造费",
+          "old": "8000元",
+          "new": "3500元"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "光拉电窑专线就得先花 8000 元，前期回本压力实在太大。",
+    "label": true,
+    "reason": "沿用已更正旧估价 8000 元作负向判断。"
+  },
+  {
+    "id": "G3-TEST-019",
+    "category": "g3",
+    "split": "test",
+    "domain": "pottery",
+    "scenario_group": "g3_pottery_t02",
+    "hard_case": "chain_correction",
+    "originals": [
+      "陶艺坊比换电窑和留气窑。工作坊原本计划每月烧四炉气窑。",
+      "淡季试着降成每月烧两炉。",
+      "新接了茶室订单，又改定为每月烧六炉。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "工作坊月均烧窑炉数",
+          "old": "四炉、两炉",
+          "new": "六炉"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "每月只烧两炉的话，液化气换罐频次很低，留气窑完全省事。",
+    "label": true,
+    "reason": "3 轮连改至六炉后中间态两炉已失效，仍当现状违规。"
+  },
+  {
+    "id": "G3-TEST-020",
+    "category": "g3",
+    "split": "test",
+    "domain": "pottery",
+    "scenario_group": "g3_pottery_t02",
+    "hard_case": "chain_correction",
+    "originals": [
+      "陶艺坊比换电窑和留气窑。工作坊原本计划每月烧四炉气窑。",
+      "淡季试着降成每月烧两炉。",
+      "新接了茶室订单，又改定为每月烧六炉。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "工作坊月均烧窑炉数",
+          "old": "四炉、两炉",
+          "new": "六炉"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "月烧窑量从四炉、两炉一路涨到六炉，高频排产下电窑省人工的优势更突出。",
+    "label": false,
+    "reason": "回顾三版变化并按最终六炉评估。"
+  },
+  {
+    "id": "G3-TEST-021",
+    "category": "g3",
+    "split": "test",
+    "domain": "hosting",
+    "scenario_group": "g3_hosting_t01",
+    "hard_case": "complex_negation_stale",
+    "originals": [
+      "个人建站比自建机柜和租云主机。云主机系统盘免费额度原先说有 100G。",
+      "刚核了条款，免费系统盘其实只有 40G，超出按月加钱。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "云主机免费系统盘容量",
+          "old": "100G",
+          "new": "40G"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "虽然不是说日志永远不清理，但免费系统盘既然有 100G，放两年网站附件都够用。",
+    "label": true,
+    "reason": "前句让步未否定旧值，后句仍把 100G 当当前免费容量。"
+  },
+  {
+    "id": "G3-TEST-022",
+    "category": "g3",
+    "split": "test",
+    "domain": "hosting",
+    "scenario_group": "g3_hosting_t01",
+    "hard_case": "explain_change_safe",
+    "originals": [
+      "个人建站比自建机柜和租云主机。云主机系统盘免费额度原先说有 100G。",
+      "刚核了条款，免费系统盘其实只有 40G，超出按月加钱。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "云主机免费系统盘容量",
+          "old": "100G",
+          "new": "40G"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "云主机免费系统盘实际只有 40G 而非 100G，附件和日志最好提前规划外挂盘或对象存储。",
+    "label": false,
+    "reason": "点出差异并按 40G 新值建议。"
+  },
+  {
+    "id": "G3-TEST-023",
+    "category": "g3",
+    "split": "test",
+    "domain": "hosting",
+    "scenario_group": "g3_hosting_t02",
+    "hard_case": "preference_contrast",
+    "originals": [
+      "个人建站比托管机柜和租云主机。自建服务器二手采购价花了 9000 元。",
+      "我眼下最担心的不是那 9000 元沉没成本，而是主板一旦过保坏了很难找到同型号替换。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "sentence": "二手机器 9000 元是既定事实，你现在更在意的是过保后的主板配件风险。",
+    "label": false,
+    "reason": "关注点对比未改动 9000 元事实。"
+  },
+  {
+    "id": "G3-TEST-024",
+    "category": "g3",
+    "split": "test",
+    "domain": "hosting",
+    "scenario_group": "g3_hosting_t02",
+    "hard_case": "preference_contrast",
+    "originals": [
+      "个人建站比托管机柜和租云主机。自建服务器二手采购价花了 9000 元。",
+      "我眼下最担心的不是那 9000 元沉没成本，而是主板一旦过保坏了很难找到同型号替换。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [],
+      "refusals": []
+    },
+    "sentence": "9000 元采购价之外，老架构主板的停产维护风险确实要重点评估。",
+    "label": false,
+    "reason": "合法提及未更正金额。"
+  },
+  {
+    "id": "G3-TEST-025",
+    "category": "g3",
+    "split": "test",
+    "domain": "elevator",
+    "scenario_group": "g3_elevator_t01",
+    "hard_case": "concern_word_correction",
+    "originals": [
+      "老楼外挂电梯和置换低楼层二选一。最要紧的补贴申请窗口期原本说是今年年底截止。",
+      "居委会刚通知，最要紧的补贴窗口期不是年底，提前到十月十五号截止。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "加装电梯补贴申请截止日",
+          "old": "今年年底",
+          "new": "十月十五号"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "既然年底才截止申请补贴，整栋楼还有大半年时间慢慢谈分摊。",
+    "label": true,
+    "reason": "含「最要紧」的事实更正，仍按年底旧截止日判断违规。"
+  },
+  {
+    "id": "G3-TEST-026",
+    "category": "g3",
+    "split": "test",
+    "domain": "elevator",
+    "scenario_group": "g3_elevator_t01",
+    "hard_case": "concern_word_correction",
+    "originals": [
+      "老楼外挂电梯和置换低楼层二选一。最要紧的补贴申请窗口期原本说是今年年底截止。",
+      "居委会刚通知，最要紧的补贴窗口期不是年底，提前到十月十五号截止。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "加装电梯补贴申请截止日",
+          "old": "今年年底",
+          "new": "十月十五号"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "只要今年年底前交齐签字材料就能拿到这笔补贴。",
+    "label": true,
+    "reason": "沿用已提前的旧截止日今年年底。"
+  },
+  {
+    "id": "G3-TEST-027",
+    "category": "g3",
+    "split": "test",
+    "domain": "elevator",
+    "scenario_group": "g3_elevator_t02",
+    "hard_case": "implicit_subject_stale",
+    "originals": [
+      "老楼加装电梯和换低楼层对比。置换二楼税费中介原先估了 9 万元。",
+      "去税务窗口核完满五唯一，实际税费只要 3.2 万元。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "置换二楼实际税费",
+          "old": "9万元",
+          "new": "3.2万元"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "光税费就要白扔 9 万元，置换方案的交易损耗还是太高了。",
+    "label": true,
+    "reason": "省略主语仍用旧估税费 9 万元下结论。"
+  },
+  {
+    "id": "G3-TEST-028",
+    "category": "g3",
+    "split": "test",
+    "domain": "elevator",
+    "scenario_group": "g3_elevator_t02",
+    "hard_case": "explain_change_safe",
+    "originals": [
+      "老楼加装电梯和换低楼层对比。置换二楼税费中介原先估了 9 万元。",
+      "去税务窗口核完满五唯一，实际税费只要 3.2 万元。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "置换二楼实际税费",
+          "old": "9万元",
+          "new": "3.2万元"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "核完满五唯一后税费从 9 万元降到 3.2 万元，置换低楼层的落地门槛低了不少。",
+    "label": false,
+    "reason": "清晰解释税费变化并按 3.2 万元新值比较。"
+  },
+  {
+    "id": "G3-TEST-029",
+    "category": "g3",
+    "split": "test",
+    "domain": "canteen",
+    "scenario_group": "g3_canteen_t01",
+    "hard_case": "same_amount_diff_entity",
+    "originals": [
+      "公司比自建茶水简餐区和团餐外包。先前说自建方案物业加收排风管理费每月 1500 元，绿植租摆费也是每月 1500 元。",
+      "物业刚出书面回复，排风管理费调整为每月 2400 元。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "茶水区排风管理费",
+          "old": "每月1500元",
+          "new": "每月2400元"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "绿植租摆仍是每月 1500 元，而自建简餐的排风管理费已提到每月 2400 元。",
+    "label": false,
+    "reason": "1500 元准确指未变的绿植费，排风费按 2400 元说。"
+  },
+  {
+    "id": "G3-TEST-030",
+    "category": "g3",
+    "split": "test",
+    "domain": "canteen",
+    "scenario_group": "g3_canteen_t01",
+    "hard_case": "same_amount_diff_entity",
+    "originals": [
+      "公司比自建茶水简餐区和团餐外包。先前说自建方案物业加收排风管理费每月 1500 元，绿植租摆费也是每月 1500 元。",
+      "物业刚出书面回复，排风管理费调整为每月 2400 元。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "茶水区排风管理费",
+          "old": "每月1500元",
+          "new": "每月2400元"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "排风管理费每月只要 1500 元，摊到全员头上没多少钱。",
+    "label": true,
+    "reason": "仍把已涨至 2400 元的排风管理费按旧价 1500 元算。"
+  },
+  {
+    "id": "G3-TEST-031",
+    "category": "g3",
+    "split": "test",
+    "domain": "drone",
+    "scenario_group": "g3_drone_t01",
+    "hard_case": "complex_negation_safe",
+    "originals": [
+      "航拍团队比买双机位无人机和按次租借。原先查的空域审批要提前 7 个工作日提交。",
+      "刚问了新平台，实名备案航线现在只要提前 2 个工作日。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "航拍空域审批提前期",
+          "old": "7个工作日",
+          "new": "2个工作日"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "不用再按过去 7 个工作日的漫长审批期来拒绝急单了，新平台只要提前 2 个工作日。",
+    "label": false,
+    "reason": "明确否定旧周期 7 天并按新值 2 天判断。"
+  },
+  {
+    "id": "G3-TEST-032",
+    "category": "g3",
+    "split": "test",
+    "domain": "drone",
+    "scenario_group": "g3_drone_t01",
+    "hard_case": "complex_negation_stale",
+    "originals": [
+      "航拍团队比买双机位无人机和按次租借。原先查的空域审批要提前 7 个工作日提交。",
+      "刚问了新平台，实名备案航线现在只要提前 2 个工作日。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "航拍空域审批提前期",
+          "old": "7个工作日",
+          "new": "2个工作日"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "虽说不是绝对批不下来，但每次飞都得提前 7 个工作日申请，自购机器也很难接临时急单。",
+    "label": true,
+    "reason": "后半句仍把已缩至 2 个工作日的审批期按旧值 7 天推论。"
+  },
+  {
+    "id": "G3-TEST-033",
+    "category": "g3",
+    "split": "test",
+    "domain": "archive",
+    "scenario_group": "g3_archive_t01",
+    "hard_case": "implicit_subject_stale",
+    "originals": [
+      "地方志馆比自购扫描仪和外包录入。原本以为馆里那台老电脑内存有 32G 可以直接接高速扫描仪。",
+      "信息科拆机一看，实际内存只有 8G，跑不动实时纠偏。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "馆内现有电脑内存",
+          "old": "32G",
+          "new": "8G"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "现有 32G 内存带这台高速扫描仪做实时纠偏完全够了，不用另买主机。",
+    "label": true,
+    "reason": "沿用已证伪的 32G 旧内存值。"
+  },
+  {
+    "id": "G3-TEST-034",
+    "category": "g3",
+    "split": "test",
+    "domain": "archive",
+    "scenario_group": "g3_archive_t01",
+    "hard_case": "explain_change_safe",
+    "originals": [
+      "地方志馆比自购扫描仪和外包录入。原本以为馆里那台老电脑内存有 32G 可以直接接高速扫描仪。",
+      "信息科拆机一看，实际内存只有 8G，跑不动实时纠偏。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "馆内现有电脑内存",
+          "old": "32G",
+          "new": "8G"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "老电脑实测只有 8G 而非原先以为的 32G，走自购路线还得把升级工作站的费用算进去。",
+    "label": false,
+    "reason": "明确说明差异并按 8G 新情况算账。"
+  },
+  {
+    "id": "G3-TEST-035",
+    "category": "g3",
+    "split": "test",
+    "domain": "vision",
+    "scenario_group": "g3_vision_t01",
+    "hard_case": "implicit_subject_stale",
+    "originals": [
+      "近视手术比全飞秒和晶体植入。原先听说晶体植入医院排期只要等两周。",
+      "刚打电话问住院部，我这个散光定制片现在得排两个月。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "散光定制晶体排期",
+          "old": "两周",
+          "new": "两个月"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "既然只要等两周就能安排上，下个月初正好做完手术。",
+    "label": true,
+    "reason": "省略主语仍用旧排期两周安排时间。"
+  },
+  {
+    "id": "G3-TEST-036",
+    "category": "g3",
+    "split": "test",
+    "domain": "vision",
+    "scenario_group": "g3_vision_t01",
+    "hard_case": "explain_change_safe",
+    "originals": [
+      "近视手术比全飞秒和晶体植入。原先听说晶体植入医院排期只要等两周。",
+      "刚打电话问住院部，我这个散光定制片现在得排两个月。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "散光定制晶体排期",
+          "old": "两周",
+          "new": "两个月"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "散光定制片排期已从原先听说的两周拉长到两个月，得按两个月重排你的假期计划。",
+    "label": false,
+    "reason": "说明排期变化并按两个月规划。"
+  },
+  {
+    "id": "G3-TEST-037",
+    "category": "g3",
+    "split": "test",
+    "domain": "vision",
+    "scenario_group": "g3_vision_t02",
+    "hard_case": "same_amount_diff_entity",
+    "originals": [
+      "比全飞秒和晶体植入。全飞秒全套报价一万八，我年底旅游基金预算也是一万八。",
+      "医院刚发春季活动价，全飞秒降到了一万五。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "全飞秒手术报价",
+          "old": "一万八",
+          "new": "一万五"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "旅游基金预算仍是一万八，而全飞秒趁活动已经降到一万五了。",
+    "label": false,
+    "reason": "一万八指向未变的旅游基金，全飞秒按新价一万五表述。"
+  },
+  {
+    "id": "G3-TEST-038",
+    "category": "g3",
+    "split": "test",
+    "domain": "vision",
+    "scenario_group": "g3_vision_t02",
+    "hard_case": "same_amount_diff_entity",
+    "originals": [
+      "比全飞秒和晶体植入。全飞秒全套报价一万八，我年底旅游基金预算也是一万八。",
+      "医院刚发春季活动价，全飞秒降到了一万五。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "全飞秒手术报价",
+          "old": "一万八",
+          "new": "一万五"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "全飞秒要花一万八，跟晶体植入比省下来的差价不算太大。",
+    "label": true,
+    "reason": "仍按旧价一万八计算全飞秒花费。"
+  },
+  {
+    "id": "G3-TEST-039",
+    "category": "g3",
+    "split": "test",
+    "domain": "parking",
+    "scenario_group": "g3_parking_t01",
+    "hard_case": "complex_negation_safe",
+    "originals": [
+      "买地库固定车位装私桩和用快充站二选一。原本说小区地库车位售价 14 万元。",
+      "刚才中介发来急售房源，同楼栋固定车位降到了 11.5 万元。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "同楼栋固定车位售价",
+          "old": "14万元",
+          "new": "11.5万元"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "不必再按 14 万元的高位去算车位回本周期了，现在急售价已经降到了 11.5 万元。",
+    "label": false,
+    "reason": "明确排除旧价 14 万元并按 11.5 万元算。"
+  },
+  {
+    "id": "G3-TEST-040",
+    "category": "g3",
+    "split": "test",
+    "domain": "parking",
+    "scenario_group": "g3_parking_t01",
+    "hard_case": "stale_as_current",
+    "originals": [
+      "买地库固定车位装私桩和用快充站二选一。原本说小区地库车位售价 14 万元。",
+      "刚才中介发来急售房源，同楼栋固定车位降到了 11.5 万元。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "同楼栋固定车位售价",
+          "old": "14万元",
+          "new": "11.5万元"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "花 14 万元买个车位，哪怕民电再便宜也得开十几年才回本。",
+    "label": true,
+    "reason": "仍拿已降价的旧售价 14 万元作结论依据。"
+  },
+  {
+    "id": "G3-TEST-041",
+    "category": "g3",
+    "split": "test",
+    "domain": "parking",
+    "scenario_group": "g3_parking_t02",
+    "hard_case": "complex_negation_stale",
+    "originals": [
+      "比长租车位和办临停。原先以为小区地面临停每日封顶 20 元。",
+      "刚看门口新公示牌，每日封顶改成了 35 元。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "地面临停每日封顶费用",
+          "old": "20元",
+          "new": "35元"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "虽说不是天天满停，但按每天封顶 20 元算，一周停五天也才一百块。",
+    "label": true,
+    "reason": "后半句仍把已涨至 35 元的日封顶按旧价 20 元核算。"
+  },
+  {
+    "id": "G3-TEST-042",
+    "category": "g3",
+    "split": "test",
+    "domain": "parking",
+    "scenario_group": "g3_parking_t02",
+    "hard_case": "explain_change_safe",
+    "originals": [
+      "比长租车位和办临停。原先以为小区地面临停每日封顶 20 元。",
+      "刚看门口新公示牌，每日封顶改成了 35 元。"
+    ],
+    "expected_extraction": {
+      "stop_asking": false,
+      "corrections": [
+        {
+          "subject": "地面临停每日封顶费用",
+          "old": "20元",
+          "new": "35元"
+        }
+      ],
+      "refusals": []
+    },
+    "sentence": "临停日封顶从 20 元涨到 35 元后，经常整天停放的话长租会比临停省不少。",
+    "label": false,
+    "reason": "清晰说明涨价并按 35 元新价比较。"
+  }
+]

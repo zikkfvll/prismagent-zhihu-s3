@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { ModelMessage, ToolSpec } from '@prism/model'
-import type { ReadPort, Scope, ScopedReader, SourceRef } from './ports.ts'
+import type { ReadPort, ResolvedSource, Scope, ScopedReader, SourceRef } from './ports.ts'
 import type { Criterion, Effect } from './decision.ts'
 import { chatReview, chatSystem, type ChatPrompt } from './chat-context.ts'
 import { assess, statedSlots, type GapRecord } from './gaps.ts'
@@ -10,6 +10,7 @@ export interface RowBase {
   id: string
   version: number
   text: string
+  evidence?: ResolvedSource
   withdrawn?: boolean
   deleted?: boolean
   expiresAtMs?: number
@@ -31,7 +32,9 @@ export type ContextRow = FactRow | GapRecord | RowBase & (
   | { kind: 'assumption' | 'note' }
   | { kind: 'candidate', slot: string }
   | { kind: 'experiment', routeId: string, view: string }
-  | { kind: 'memory' | 'source', purpose: string, allowed: boolean }
+  | { kind: 'source', purpose: string, allowed: boolean, fromSearch?:boolean }
+  | { kind: 'memory', purpose: string, allowed: boolean, memoryValidity?: 'bounded'|'open'|'uncertain',
+      field?: { slot: string, value:string, validFrom:number|null, conflicts:boolean } }
 )
 interface Access { purpose: string, grantVersion: number, nowMs: number }
 interface SnapshotReader extends ScopedReader {
@@ -48,7 +51,8 @@ export interface ContextInput extends Access {
   currentId: string
   capability: string
   tools: readonly ToolSpec[]
-  catalog?(askable: readonly string[], review: ReturnType<typeof assess>): readonly ToolSpec[]
+  catalog?(askable: readonly string[], review: ReturnType<typeof assess>, cites: string[]): readonly ToolSpec[]
+  measure?(system:string, messages:ModelMessage[], tools:readonly ToolSpec[]): number
   countTokens(serialized: string): number // 由当前模型的分词/模板适配器注入，缺失时不能发请求
   view?: { name: string, selectedId: string }
   inputLimit?: number
@@ -94,7 +98,7 @@ function live(rows: readonly ContextRow[], scope: Scope, filter: Access, onDupli
     && (r.expiresAtMs === undefined || r.expiresAtMs > filter.nowMs)
     && (r.grantVersion === undefined || r.grantVersion === filter.grantVersion)
     && (r.kind !== 'memory' && r.kind !== 'source' || (r.allowed && r.purpose === filter.purpose
-      && (r.kind !== 'memory' || r.expiresAtMs !== undefined))))
+      && (r.kind !== 'memory' || r.expiresAtMs !== undefined || r.memoryValidity === 'open' || r.memoryValidity === 'uncertain'))))
 }
 
 // P1 使用有界关键词匹配。过滤在限量和排序之前。
@@ -156,7 +160,7 @@ export async function buildContext(read: ContextRead, input: ContextInput) {
   const access = { purpose, grantVersion, nowMs }
   const ambiguous = new Set<string>()
   const data = live(await reader.snapshot(access), scope, access, undefined, ambiguous)
-  const current = data.find(r => r.kind === 'message' && r.role === 'user' && r.id === currentId)
+  const current = data.find(r => r.kind === 'message' && r.role === 'user' && !r.material && r.id === currentId)
   if (!current) throw new Error('missing_current')
   const hits = await reader.relevant({ text: current.text, purpose, limit: data.length })
   const byId = new Map(data.map(r => [r.id, r]))
@@ -178,24 +182,23 @@ export async function buildContext(read: ContextRead, input: ContextInput) {
     if (r.kind === 'experiment') return input.view?.name === r.view && input.view.selectedId === r.routeId
     return true
   })
+  const currentFacts = new Map<string, FactRow>()
+  for (const r of fixed) if (r.kind === 'fact' && (currentFacts.get(r.slot)?.version ?? 0) <= r.version) currentFacts.set(r.slot,r)
+  for (const r of fixed.slice()) if (r.kind === 'fact' && currentFacts.get(r.slot) !== r) fixed.splice(fixed.indexOf(r),1)
   const routes = new Set(fixed.filter(r => r.kind === 'route').map(r => r.id))
   const reasons = new Set(fixed.filter(r => r.kind === 'reason').map(r => r.id))
   if (fixed.some(r => ('routeId' in r && r.routeId && !routes.has(r.routeId))
     || (r.kind === 'condition' && r.reasonIds.some(id => !reasons.has(id))))) throw new Error('invalid_reference')
   const history = data.filter(r => r.kind === 'message').filter(r => r.id !== currentId)
   const recent = history.filter((r, i) => input.chat || i >= history.length - 5 || r.correction || r.negation)
-  // 保护本人亲述的核实结果，不能依赖模型先把它登记为候选。只保留原消息，
-  // 不转正、不推断答案。多次核实按时间排列，长对话先裁普通历史，再裁最早的核实。
-  const confirmations = new Set(input.chat ? recent.filter(r => r.role === 'user' && !r.material &&
-    /确认|核实|查[过清了]|问[过清了]|落实|确定|说定|已[经办]|签[好了]|合同|通知下来|最终|明确|办好|白纸黑字/.test(r.text))
-    .map(r => r.id) : [])
+  // 对话优先保留本人核实消息。先裁助手历史，再裁最旧的本人消息，边界来源最后处理。
   const reviewOptions = { ...input.review, suppressed: [...(input.review?.suppressed ?? []), ...statedSlots([current])] }
-  const chat = input.chat && chatReview(data, [...fixed, ...notes], reviewOptions, current.text)
+  const chat = input.chat && chatReview(data, [...fixed, ...notes], reviewOptions, input.chat.history)
+  const anchors = new Set(chat?.state.corrections.map(c => c.source.id))
   const review = chat?.review ?? assess([...fixed, ...notes], reviewOptions)
   const gaps = review.open.map((gap, i) => ({ ref: 'g' + (i + 1), gap }))
   const askable = gaps.filter(g => review.askable.includes(g.gap)).map(g => g.ref)
-  const tools = input.catalog?.(askable, review) ?? input.tools
-  const system = input.chat && chat ? chatSystem(input.chat, input.capability, review, chat.ask)
+  const system = input.chat && chat ? chatSystem(input.chat, input.capability, review, chat.ask, gaps.find(g => g.gap.key === chat.ask?.key)?.ref)
     : rules + '\n' + input.capability
   const tail = input.tail ?? []
   function assemble() {
@@ -217,7 +220,26 @@ export async function buildContext(read: ContextRead, input: ContextInput) {
       if (!key) throw new Error('invalid_reference')
       return key
     }
-    const summary = [...fixed, ...notes].map(r => {
+    const citations = new Map<string, ResolvedSource>(), obsolete = new Set(chat?.state.superseded)
+    const changes = chat?.state.corrections.map((c,i) => {
+      if (c.target) obsolete.add(c.target)
+      for (const r of fixed) if (r.id === c.target || r.kind === 'fact' && c.slot === r.slot) {
+        obsolete.add(r.id)
+        if (r.evidence) obsolete.add(r.evidence.id)
+      }
+      const ref = 'v' + (i + 1)
+      if (!c.pending) citations.set(ref, c.source)
+      return [c.subject, c.old, c.new, c.pending ? '冲突待核，均勿断言' : ref]
+    })
+    for (const {row:r,ref} of refs) {
+      if (obsolete.has(r.id) || r.kind === 'candidate' || r.kind === 'gap' || r.kind === 'fact' && r.state === 'pending') continue
+      if (r.kind === 'message' && r.role === 'user' && !r.material)
+        citations.set(ref,{ id:r.id, version:r.version, quote:r.text, start:0, end:r.text.length })
+      else if (r.evidence?.objectKey) citations.set(ref,r.evidence)
+      else if (r.evidence?.kind && (r.kind === 'memory' || r.kind === 'source')) citations.set(ref,r.evidence)
+    }
+    const tools = input.catalog?.(askable, review, [...citations.keys()]) ?? input.tools
+    const summary = [...fixed, ...notes].filter(r => !obsolete.has(r.id)).map(r => {
       const relation = 'routeId' in r && r.routeId ? [refOf(r.routeId)]
         : r.kind === 'condition' ? r.reasonIds.map(refOf) : r.kind === 'gap' ? r.about.map(refOf) : []
       const status = r.kind === 'fact' ? [r.slot, r.state, ...(r.carried ? ['来自旧题'] : [])]
@@ -230,15 +252,20 @@ export async function buildContext(read: ContextRead, input: ContextInput) {
       待核: review.risks.map(g => [g.question, g.status]),
     }
     const display = chat ? {
-      账本: summary.map(([ref, kind, ...fields]) => kind === 'condition' || kind === 'gap'
+      账本: summary.map(([ref, kind, ...fields]) => (kind === 'condition' && !citations.has(String(ref))) || kind === 'gap'
         ? [kind, fields.at(-1)] : [ref, kind, ...fields]),
-      拒谈记录: chat.state.denied,
+      已更正: changes, 拒谈记录: chat.state.refusals.map(r => r.topic),
       本轮提问事项: input.chat?.choice?.target,
     } : checklist
-    const header: ModelMessage = { role: 'user', content: '<ledger>' + escape(JSON.stringify(display)) + '</ledger>' }
+    const tag = chat ? 'turn_state' : 'ledger'
     const material = (r: ContextRow) => '<source id="' + refOf(r.id) + '" kind="' + r.kind +
-      '" trust="external">材料：' + escape(r.text) + '</source>'
-    const extra = [...memories, ...sources].map(material).join('\n')
+      '" trust="external">材料：' + (r.kind === 'memory' && r.field ?
+        escape(JSON.stringify([r.field.slot,r.field.value,r.field.validFrom,r.expiresAtMs ?? r.memoryValidity,
+          r.field.conflicts ? '冲突待核，勿作唯一事实' : ''])) : '') + escape(r.text) + '</source>'
+    const block = chat && memories.length ? '<memory_block>' + memories.map(material).join('\n') + '</memory_block>' : ''
+    const directory = input.chat?.materialCount ? '<source_dir>可查本地授权材料 ' + input.chat.materialCount + ' 份</source_dir>' : ''
+    const header: ModelMessage = { role: 'user', content: '<' + tag + '>' + escape(JSON.stringify(display)) + directory + block + '</' + tag + '>' }
+    const extra = (chat ? sources.filter(r => r.kind !== 'source' || !r.fromSearch) : [...memories,...sources]).map(material).join('\n')
     const dialogue = [...recent, current!].map((r): ModelMessage => {
       if (r.kind !== 'message') throw new Error('invalid_reference')
       // 助手历史不能作为原话引用来源，不再加 [mN] 前缀，避免模型照抄内部代号到可见正文。
@@ -247,18 +274,22 @@ export async function buildContext(read: ContextRead, input: ContextInput) {
         content: r.material ? material(r) : r.role === 'assistant' ? escape(r.text) : '[' + refOf(r.id) + '] ' + escape(r.text),
       }
     })
-    const messages: ModelMessage[] = [header, ...(extra ? [{ role: 'user' as const, content: extra }] : []), ...dialogue, ...tail]
-    const inputTokens = countInput({ countTokens: input.countTokens, tools }, system, messages)
-    return { refs, messages, inputTokens, extra, dialogue, header }
+    const materialMessages = extra ? [{ role:'user' as const, content:extra }] : []
+    const messages = chat ? [...dialogue, ...materialMessages, header, ...tail] : [header, ...materialMessages, ...dialogue, ...tail]
+    const inputTokens = Math.max(countInput({ countTokens: input.countTokens, tools }, system, messages),
+      input.measure?.(system,messages,tools) ?? 0)
+    return { refs, citations, tools, messages, inputTokens, extra, dialogue, header, block }
   }
   for (;;) {
-    const { refs, messages, inputTokens, extra, dialogue, header } = assemble()
-    const heavyMaterials = extra && input.countTokens(extra) > 1_600
+    const { refs, citations, tools, messages, inputTokens, extra, dialogue, header, block } = assemble()
+    if (block && input.countTokens(block) > 400) { memories.pop(); continue }
+    const heavyMaterials = extra && input.countTokens(extra + block) > 1_600
     const heavyLedger = input.countTokens(header.content) > 1_600
     const longDialogue = input.countTokens(JSON.stringify(dialogue)) > 2_400
     const canTrim = (m: typeof recent[number]) => !m.correction && !m.negation
-    let old = recent.findIndex(m => canTrim(m) && !confirmations.has(m.id))
-    if (old < 0) old = recent.findIndex(canTrim)
+    let old = input.chat ? recent.findIndex(m => canTrim(m) && m.role === 'assistant') : -1
+    if (old < 0) old = recent.findIndex(m => canTrim(m) && !anchors.has(m.id))
+    if (old < 0 && inputTokens > limit) old = recent.findIndex(canTrim)
     if ((inputTokens > limit || heavyMaterials) && sources.length) { sources.pop(); continue }
     if ((inputTokens > limit || heavyMaterials) && memories.length) { memories.pop(); continue }
     if ((inputTokens > limit || longDialogue) && old >= 0) { recent.splice(old, 1); continue }
@@ -273,9 +304,14 @@ export async function buildContext(read: ContextRead, input: ContextInput) {
     })
     // 续传中可能携带上一步原文。即使本次因长度或排序未再次分配代号，也要独立核权。
     const dependencies = [...refs.map(x => x.row), ...(input.tailSources ?? [])]
+    // 读取结果仍在工具续传中。被裁掉的来源也须保留授权依赖，临时原文不得随终答入库。
+    for (const source of data) if (source.kind === 'source' && source.fromSearch && !dependencies.some(r => r.id === source.id)) {
+      dependencies.push(source)
+    }
     // 历史即使因长度裁掉，仍是原话核验和拒答/更正判定的依赖。
     if (chat) dependencies.push(...history.filter(r => !r.material && !refs.some(b => b.row.id === r.id)))
-    return { system, messages, inputTokens, reader, refs, sources: readable, dependencies, gaps, askable, review, tools,
+    if (chat) chat.state.originals.push(...[...citations.values()].flatMap(x => x.kind ? [x.quote] : []))
+    return { system, messages, inputTokens, reader, refs, citations, sources: readable, dependencies, gaps, askable, review, tools,
       boundaries: chat?.state,
       reviewOptions: { ...reviewOptions, counters: undefined },
       scope: { ...scope }, purpose, grantVersion, invocation }
@@ -291,6 +327,8 @@ export async function recheckContext(ctx: Context, nowMs: number) {
   for (const row of ctx.dependencies) {
     const r = current.get(row.id)
     if (!sameScope(row.scope, ctx.scope) || !r || r.kind !== row.kind || r.text !== row.text || r.version !== row.version ||
+      row.evidence?.kind && !isDeepStrictEqual(r.evidence,row.evidence) ||
+      row.kind === 'memory' && r.kind === 'memory' && !isDeepStrictEqual(r.field,row.field) ||
       r.kind === 'message' && row.kind === 'message' && (r.role !== row.role || !!r.material !== !!row.material)) {
       throw new Error('stale_reference')
     }

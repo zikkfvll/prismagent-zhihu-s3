@@ -4,16 +4,17 @@ import type {
 import { archive, replay } from './archive.ts'
 import { deleteDecision, deleteFact } from './erase.ts'
 import { freeze, visible, writeFact } from './facts.ts'
-import { check, known, view } from './rules.ts'
+import { check, known, overlaps, sameSlot, sameValue, view } from './rules.ts'
 import { candidate, decide, prior, propose } from './preferences.ts'
 import type { Tradeoff } from './weights.ts'
 import {
-  authority, mayRead, noop, sameMatter, setRights, type Driver, type Tx,
+  authority, grantFor, mayRead, noop, sameMatter, setRights, type Driver, type Tx,
 } from './store.ts'
 
 export * from './types.ts'
 export type { Tradeoff, Schema, Proposal, Prior, Weights } from './weights.ts'
 export { day } from './rules.ts'
+export { createMemoryRanker, type MemoryRanker, type MemoryRankerOptions, type RankMode } from './ranker.ts'
 export type { Binding } from './store.ts'
 export type Memory = ReturnType<typeof memoryFor>
 
@@ -65,6 +66,16 @@ export function memoryFor(driver: Driver, notify?: Invalidate) {
       const q = { ...query, use: 'cite' as const, selected: [id] }
       return read(tx => visible(tx, q)[0] ?? null)
     },
+    // 只供本人管理保留的本题原件。展示并不提供引用或召回授权。
+    manage: () => read(tx => {
+      const grant = grantFor(tx,tx.scope)
+      if (!grant?.rights.retain) return []
+      const rows = tx.state.facts.filter(f => f.owner === tx.owner && f.domain === tx.scope.domain &&
+        f.purpose === tx.scope.purpose && sameMatter(f.scope,tx.scope) && f.consentVersion >= grant.cutoff &&
+        known(f,tx.state.tick))
+      return rows.map(f=>({...view(f),conflicts:rows.filter(other=>sameSlot(f,other) && overlaps(f,other) &&
+        !sameValue(f,other)).map(other=>other.id)}))
+    }),
     // 本人可复核时间范围。推荐与引用始终走 visible。
     review: () => read(tx => tx.state.facts.filter(f => sameMatter(f.scope, tx.scope) &&
       mayRead(tx, f, 'cite') && known(f, tx.state.tick)).map(view)),

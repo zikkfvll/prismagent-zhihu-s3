@@ -39,8 +39,8 @@ export function editClaim(context: CommandContext): CommandResult {
     // Carry only facts actually available in the previous scope. Withdrawn
     // entries and decision-specific routes, preferences and reasons stay there.
     sql.exec(`INSERT INTO checklist_item(matter_id,slot,value_text,status,origin,source_message_id,profile_id,
-        note_status,updated_at,topic_revision,carried_from_topic_revision)
-      SELECT matter_id,slot,value_text,status,origin,source_message_id,profile_id,note_status,?,?,topic_revision
+        note_status,updated_at,topic_revision,carried_from_topic_revision,background_sources_json)
+      SELECT matter_id,slot,value_text,status,origin,source_message_id,profile_id,note_status,?,?,topic_revision,background_sources_json
       FROM checklist_item WHERE matter_id=? AND topic_revision=? AND status='confirmed'
         AND slot IN ('limit','deadline','experience')`, now, revision, matterId, state.topic_basis_revision)
     retireQuestions(context, '题目已改，这个问题来自旧题。')

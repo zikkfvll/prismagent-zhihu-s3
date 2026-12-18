@@ -1,8 +1,24 @@
-import { createModel, type Frame, type ModelMessage, type StreamFactory } from './index.ts'
+import { createModel, type Frame, type Model, type ModelMessage, type ModelRequest, type StreamFactory } from './index.ts'
 
 export const flash = 'deepseek-flash'
 const endpoint = 'https://api.deepseek.com/beta/chat/completions'
 type Lookup = Parameters<StreamFactory>[2]
+
+function payload(req: ModelRequest, lookup: Lookup, thinking: boolean) {
+  return JSON.stringify({
+    model: flash, messages: [{ role: 'system', content: req.system }, ...req.messages.map(m => wire(m, lookup))],
+    stream: true, stream_options: { include_usage: true }, max_tokens: req.maxTokens,
+    thinking: { type: thinking ? 'enabled' : 'disabled' }, ...(thinking && { reasoning_effort: req.effort }),
+    ...(req.tools.length ? { tools: req.tools, tool_choice: req.toolChoice ?? 'auto' } : { tool_choice: 'none' }),
+  })
+}
+
+export function measureWire(req: ModelRequest, model?: Model, strictBytes = false) {
+  const body = payload(req, () => undefined, true), extra = model?.reasoningBytes?.(req) ?? 0
+  const ascii = body.replace(/[^\x00-\x7f]/g, '').length
+  return extra + 128 + (strictBytes ? Buffer.byteLength(body)
+    : ascii + Math.ceil((Buffer.byteLength(body) - ascii) * 0.55) + 8 * (req.messages.length + 1))
+}
 
 function wire(m: ModelMessage, lookup: Lookup) {
   if (m.role === 'tool') return { role: m.role, tool_call_id: m.callId, content: m.content }
@@ -88,16 +104,11 @@ async function* events(response: Response) {
   }
 }
 
-export function deepSeekModel({ thinking = true } = {}) {
-  return createModel(async function* (req, signal, lookup) {
+export function deepSeekModel({ thinking = true } = {}): Model {
+  const model = createModel(async function* (req, signal, lookup) {
     const key = process.env.DEEPSEEK_API_KEY?.trim()
     if (!key) throw new Error('model_unavailable')
-    const body = JSON.stringify({
-      model: flash, messages: [{ role: 'system', content: req.system }, ...req.messages.map(m => wire(m, lookup))],
-      stream: true, stream_options: { include_usage: true }, max_tokens: req.maxTokens,
-      thinking: { type: thinking ? 'enabled' : 'disabled' }, ...(thinking && { reasoning_effort: req.effort }),
-      ...(req.tools.length ? { tools: req.tools, tool_choice: 'auto' } : { tool_choice: 'none' }),
-    })
+    const body = payload(req, lookup, thinking)
     let response: Response
     try {
       response = await fetch(endpoint, { method: 'POST', redirect: 'error', signal, body,
@@ -113,4 +124,5 @@ export function deepSeekModel({ thinking = true } = {}) {
     }
     yield* events(response)
   })
+  return { ...model, fork: (enabled = thinking) => deepSeekModel({ thinking: enabled }) }
 }

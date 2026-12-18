@@ -1,7 +1,7 @@
 import { capture, rawDirectory } from './raw.ts'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { bindReceipt, costMicroCny as reserveCost, dailyBudget, newRunBudget, reserve, settle, type Quote } from '@prism/agent-core'
+import { GUARD_SYSTEM, REWRITE_SYSTEM, SIDE_SYSTEM, bindReceipt, costMicroCny as reserveCost, dailyBudget, newRunBudget, reserve, settle, type Quote } from '@prism/agent-core'
 import type { Model, ModelReceipt } from '@prism/model'
 import { costMicroCny, PRICE_VERSION, pricePeriodAt } from '../../../../worker/src/ops/deepseek-price.ts'
 
@@ -52,6 +52,8 @@ export function ledger(file: string, approvedAboveThreshold = false) {
   function wrap(model: Model, label: string): Model {
     return {
       discardReasoning: () => model.discardReasoning(),
+      fork: model.fork && (thinking => wrap(model.fork!(thinking), label)),
+      reasoningBytes: req => model.reasoningBytes?.(req) ?? 0,
       async *generate(req, signal, first) {
         verify()
         signal.throwIfAborted()
@@ -85,7 +87,9 @@ export function ledger(file: string, approvedAboveThreshold = false) {
             .run(runId, label, nowMs, start.charge.amount, 'started', period)
           db.exec('COMMIT')
         } catch (error) { db.exec('ROLLBACK'); throw error }
-        const captureOutput = capture(runId, label, !req.tools.length, nowMs, req.effort)
+        const lane = req.system === SIDE_SYSTEM ? 'side' : req.system === GUARD_SYSTEM ? 'guard' :
+          req.system === REWRITE_SYSTEM ? 'rewrite' : 'body'
+        const captureOutput = capture(runId, label, !req.tools.length, nowMs, req.effort, lane)
         let bill: ModelReceipt | null = null
         let status = 0
         try {

@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build && node scripts/offline.mjs",
     "preview": "vite preview",
     "test:acceptance": "npm run build && node tests/commands.mjs && node tests/acceptance.mjs",
-    "test:commands": "node tests/commands.mjs && node --test ../scripts/test/desktop-review.test.mjs && node --test tests/local-state.test.mjs tests/evidence-board.test.mjs tests/evidence-comparison.test.mjs tests/board-wait.test.mjs tests/thinking-typewriter.test.mjs tests/recall.test.mjs"
+    "test:commands": "node tests/commands.mjs && node --test ../scripts/test/desktop-review.test.mjs && node --test tests/local-state.test.mjs tests/evidence-board.test.mjs tests/evidence-comparison.test.mjs tests/board-wait.test.mjs tests/thinking-typewriter.test.mjs tests/recall.test.mjs tests/p1-client.test.mjs"
   },
   "dependencies": {
     "@prism/shared": "0.1.0",

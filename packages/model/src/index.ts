@@ -15,10 +15,12 @@ export type ModelMessage =
   | { role: 'assistant', content: string, calls?: readonly NativeCall[] }
   | { role: 'tool', callId: string, content: string }
 
+export type ToolChoice = 'auto' | 'none' | { type: 'function', function: { name: string } }
 export interface ModelRequest {
   system: string
   messages: readonly ModelMessage[]
   tools: readonly ToolSpec[]
+  toolChoice?: ToolChoice
   maxTokens: number
   effort: 'low' | 'high'
   timeoutMs: number
@@ -65,6 +67,8 @@ export function contentKind(e: ModelEvent): ContentKind | undefined {
 export interface Model {
   generate(req: ModelRequest, signal: AbortSignal, first?: FirstContent): ModelEventStream
   discardReasoning(): void
+  fork?(thinking?: boolean): Model
+  reasoningBytes?(req: ModelRequest): number
 }
 
 // 供应商适配器将一帧展平为零到多个片段。一个帧可同时携带用量和结束原因。
@@ -170,6 +174,16 @@ export function createModel(open: StreamFactory): Model {
     discardReasoning() {
       generation++
       memory.clear()
+    },
+    fork: () => createModel(open),
+    reasoningBytes(req) {
+      // 只返回线上序列化增加的字节数，绝不把续传内容交给调用方。
+      const prior = new Set(req.messages.flatMap(m => m.role === 'tool' ? [m.callId] : []))
+      return req.messages.reduce((n, m) => {
+        const id = m.role === 'assistant' && m.calls?.[0]?.callId
+        const value = id && prior.has(id) && memory.get(id)
+        return n + (value ? Buffer.byteLength(JSON.stringify({ reasoning_content: value })) - 1 : 0)
+      }, 0)
     },
     async *generate(req, signal, first) {
       if (!valid(req.timeoutMs) || req.timeoutMs > 2_147_483_647) throw new Error('invalid_timeout')

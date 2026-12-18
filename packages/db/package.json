@@ -6,6 +6,7 @@
   "exports": "./src/index.ts",
   "dependencies": {
     "@prism/agent-core": "0.1.0",
+    "@prism/contracts": "0.1.0",
     "kysely": "0.29.9",
     "mysql2": "3.26.6"
   }

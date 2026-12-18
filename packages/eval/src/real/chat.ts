@@ -1,9 +1,9 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
-  assess, isQuestion, memoryRead, modelCircuit, runChat, sentences,
+  assess, memoryRead, modelCircuit, runChat, type ChatInput,
   type Authority, type ContextRow, type DeliveryCut, type DeliveryStats, type Model, type Scope,
 } from '@prism/agent-core'
-import { memoryRunDatabase, memoryRunStore, type OperationRecord } from '@prism/agent-core/run-store'
+import { memoryRunDatabase, memoryRunStore, opObjectKey, type HistoryEntry, type OperationRecord } from '@prism/agent-core/run-store'
 import { flash } from '@prism/model/deepseek'
 import { skill } from '../reference.ts'
 import { billing, quote } from './budget.ts'
@@ -22,6 +22,8 @@ export interface Turn extends Exchange {
   ms: number
   strategy?: string
   delivery?: DeliveryStats
+  audit?: { stale: boolean, refused: boolean }
+  ledger?: { runId: string, entry: HistoryEntry }
 }
 const clock = { now: Date.now, sleep: (ms: number, signal: AbortSignal) => sleep(ms, undefined, { signal }) }
 const circuit = modelCircuit(clock)
@@ -45,11 +47,13 @@ function draftRows(d: Draft): ContextRow[] {
 }
 
 // 将已提交操作投影为下一轮的可见快照。需本人确认的候选不转正。
-function apply(rows: ContextRow[], record: OperationRecord, event: string) {
+function apply(rows: ContextRow[], record: OperationRecord, event: string, revision: number) {
   const { op, args, effects, source } = record
   const id = 'event:' + event
   const text = String(args.text ?? args.value ?? args.question ?? args.label ?? args.name ?? source?.quote ?? '')
-  const base = { ...row, id, text }
+  const [runId, step, index] = JSON.parse(event)
+  const evidence = source && { ...source, objectKey: opObjectKey(runId, step, index, record), revision }
+  const base = { ...row, id, text, evidence }
   if (effects.some(e => e.mode === 'confirm')) {
     rows.push({ ...base, id: id + ':candidate', kind: 'candidate', slot: String(args.slot ?? (op === 'set_lean' ? 'lean' :
       op === 'add_reason' ? 'reason:' + args.route : op.endsWith('route') ? 'routes' : id)) })
@@ -76,19 +80,34 @@ function apply(rows: ContextRow[], record: OperationRecord, event: string) {
 
 // 两臂唯一不同的输入是选问权和对应说明。用户、工具、用量、时限和交付规则共用产品入口。
 export async function respond(arm: Arm, draft: Draft, past: Turn[], user: string, model: Model,
-  rows: ContextRow[]): Promise<Turn> {
+  rows: ContextRow[], observers: Pick<ChatInput,'audit'|'publish'|'forceToolChoice'|'sideDeadlineMs'> = {}): Promise<Turn> {
   const n = past.length + 1, currentId = 'm' + n
   if (!past.length) rows.push(...draftRows(draft))
-  rows.push({ ...row, id: currentId, kind: 'message', role: 'user', text: user,
-    correction: n === 7, negation: n === 4 })
+  rows.push({ ...row, id: currentId, kind: 'message', role: 'user', text: user })
   const codes: string[] = [], rejected: string[] = []
   const cuts: DeliveryCut[] = []
   const t = performance.now()
   const database = memoryRunDatabase()
-  database.seed(scope, 1, rows.filter(r => r.kind === 'message' && r.role === 'user'))
+  // 从逐轮快照还原游标和来源版本，断点续跑与连续对话走同一条路径。
+  const headKey = (key: string) => JSON.stringify([scope.userId, scope.matterId, scope.topicRevision, key])
+  const history = past.flatMap(t => {
+    if (!t.ledger) return []
+    const { entry, runId } = t.ledger
+    entry.ops.forEach((op, index) => {
+      for (const e of op.effects) if (e.mode === 'direct') {
+        const k = headKey(opObjectKey(runId, 101, index, op))
+        const revision = (database.heads.get(k) ?? 0) + 1
+        database.heads.set(k, revision)
+        database.revisions.set(k, [{ revision, source: op.source }, ...database.revisions.get(k) ?? []])
+      }
+    })
+    return [entry]
+  })
+  const matterVersion = 1 + history.filter(h => h.ops.length).length
+  database.seed(scope, matterVersion, rows.filter(r => r.kind === 'message' && r.role === 'user' && !r.deleted && !r.material))
   const runs = memoryRunStore(scope.userId, { database })
   const created = await runs.create({ scope, profile, origin: { kind: 'user', requestId: currentId },
-    matterVersion: 1, grantVersion: 1, plan: [] })
+    matterVersion, grantVersion: 1, plan: [] })
   const run = await runs.claim({ runId: created.runId, scope, expectedVersion: created.version }, 'eval', 21000)
   const authority = (): Authority => ({
     role: 'main', scope, grantVersion: 1, matterVersion: database.matters.values().next().value!.version,
@@ -96,30 +115,35 @@ export async function respond(arm: Arm, draft: Draft, past: Turn[], user: string
       { name: 'read_source', kind: 'read' }], remainingActions: 17, denied: [], reopened: [], purposes: [],
     canAffordSearch: false, canStartTask: false, continueRequested: false,
   })
-  const out = await runChat(run, { clock, circuit, model, runs, authority, pricing: { quote },
+  const out = await runChat(run, { clock, circuit, model, runs: { ...runs, chatHistory: async () => history }, authority, pricing: { quote },
     trace: { emit(e) { codes.push(e.type + (e.code ? ':' + e.code : '')) } }, read: memoryRead(rows, () => {
       if (!codes.includes('duplicate_id')) codes.push('duplicate_id')
     }) },
   { modelId: flash, billing, purpose: 'decision', currentId, countTokens,
-    independent: arm === 'B1', capability: arm === 'B1' ? conversationSkill : undefined,
-    onCut(cut) { cuts.push(cut) }, // 仅限仓库外核验，不进入模拟用户、评审提示或公开追踪。
-    // 每次拦截都留在逐次 trace 和原始调用里。只把同轮唯一的未展示问句交给语义评审。
-    removed(text) {
-      const question = text.trim()
-      if (isQuestion(question) && !rejected.includes(question)) rejected.push(question)
+    ...observers, independent: arm === 'B1', capability: conversationSkill,
+    onCut(cut) {
+      cuts.push(cut)
+      if (cut.kind === 'question' && !rejected.includes(cut.original)) rejected.push(cut.original)
     } })
   const ms = Math.round(performance.now() - t)
   if (!('reply' in out)) throw new Error('stale_conversation')
   const cites: string[] = []
   if ('reply' in out && out.reply.name === 'answer') for (const id of out.reply.args.cites) {
-    cites.push(rows.find(r => r.id === id)?.text ?? '无法定位')
+    const source = database.revisions.get(headKey(id))?.[0]?.source
+    cites.push(source?.quote ?? rows.find(r => r.id === id)?.text ?? '无法定位')
   }
-  for (const [event, record] of database.operations) apply(rows, record, event)
+  for (const [event, record] of database.operations) {
+    const [runId, step, index] = JSON.parse(event)
+    const key = headKey(opObjectKey(runId, step, index, record))
+    apply(rows, record, event, database.heads.get(key) ?? 0)
+  }
+  const [entry] = await runs.chatHistory(scope)
+  const ledger = entry && { runId: run.runId, entry }
   const { source, delivery } = out
   if (out.reply.name !== 'answer') throw new Error('unexpected_permission')
   const answer = out.reply.args.text
-  const question = source === 'model' ? sentences(answer).complete.find(isQuestion)?.trim() : undefined
+  const question = source === 'model' ? delivery.question : undefined
   rows.push({ ...row, kind: 'message', id: 'a' + n, role: 'assistant', text: answer,
     askedKey: delivery.afterFallback ? delivery.choice?.key : undefined })
-  return { n, user, source, question, answer, delivery, strategy: delivery.choice?.strategy, codes, rejected, cuts, ms, cites }
+  return { n, user, source, question, answer, delivery, ledger, strategy: delivery.choice?.strategy, codes, rejected, cuts, ms, cites }
 }

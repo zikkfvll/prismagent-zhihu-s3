@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./health": "./src/health.ts",
+    "./decision": "./src/decision.ts",
     "./actions": "./src/actions/index.ts",
     "./actions/deepseek": "./src/actions/deepseek.ts"
   },

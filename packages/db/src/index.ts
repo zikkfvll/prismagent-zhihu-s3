@@ -15,7 +15,7 @@ export { mysqlRunStore } from './run/store.ts'
 const migrations = { '000': baseline, '001': visitors, '002': runs }
 export type Db = Kysely<Database>
 
-export function connect(env = process.env): Db {
+export function connect(env = process.env, acquire?: (elapsedMs: number) => void): Db {
   const database = env.P1_DB_NAME ?? 'prism_p1'
   const port = Number(env.P1_DB_PORT ?? 33084)
   if (!/^prism_p1(_[a-z0-9_]+)?$/.test(database) || !Number.isInteger(port) || port < 1 || port > 65535) {
@@ -30,7 +30,17 @@ export function connect(env = process.env): Db {
   })
   return new Kysely<Database>({
     dialect: new MysqlDialect({
-      pool,
+      // Measure the real eight-connection pool, excluding query execution.
+      pool: acquire ? {
+        getConnection(done) {
+          const start = performance.now()
+          pool.getConnection((error,connection) => {
+            try { acquire(performance.now() - start) } catch { /* metrics must never hold a connection */ }
+            done(error,connection)
+          })
+        },
+        end: done => pool.end(done),
+      } : pool,
       async onCreateConnection(connection) {
         await connection.executeQuery(CompiledQuery.raw("set time_zone = '+00:00'"))
       },
@@ -50,3 +60,8 @@ export async function checkSchema(db: Db) {
   const { rows } = await sql`select name from kysely_migration where name = ${latest}`.execute(db)
   if (rows.length !== 1) throw new Error('待执行迁移')
 }
+export { migrateDecision } from '../migrations/decision_001.ts'
+export { withDecision, purgeDecision, purgeDecisionVersion, decisionData, type DecisionRecord, type DecisionRepository, type DecisionChecks } from './decision.ts'
+export { archiveAttempts } from './isolation/billing.ts'
+export { attachIsolation, checkGate, isolation, touch, bumpScope, bumpHistorySources, type ErasedPart } from './isolation/runtime.ts'
+export { dependencyKey } from './isolation/transaction.ts'

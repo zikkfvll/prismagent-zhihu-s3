@@ -1,0 +1,22 @@
+{
+  "site": "evidence.test",
+  "query": "维护时间",
+  "records": [
+    {"sourceId":"a1","url":"https://www.evidence.test/notice?utm_source=first&v=2","title":"维护安排","snippet":"本周维护时间见公告","text":"维护时间为周二上午九时至十一时。"},
+    {"sourceId":"a2","url":"https://www.evidence.test/notice?v=2&utm_source=copy","title":"重复转载","snippet":"维护时间安排"},
+    {"sourceId":"a3","url":"https://evidence.test/notices","title":"维护时间汇总","snippet":"有人称本周无需停机"},
+    {"sourceId":"a4","url":"https://evidence.test.invalid/notice","title":"未经批准的维护时间","snippet":"不得展示"}
+  ],
+  "cases": [
+    {"id":"正常结果","first":"ok","fallback":true,"out":"ok","called":["a"],"settled":5000,"pending":0,"hits":["a1","a3"]},
+    {"id":"无结果不扣费","first":"empty","fallback":false,"out":"empty","called":["a"],"settled":0,"pending":0,"hits":[]},
+    {"id":"首家服务故障","first":"failed","fallback":true,"out":"ok","called":["a","b"],"settled":12000,"pending":0,"hits":["b1"]},
+    {"id":"无权切换","first":"failed","fallback":false,"out":"failed","called":["a"],"settled":0,"pending":0,"hits":[]},
+    {"id":"丢票保留待核","first":"unknown","fallback":true,"out":"ok","called":["a","b"],"settled":12000,"pending":5000,"hits":["b1"]},
+    {"id":"丢票后不足以再发","first":"unknown","fallback":true,"cap":16999,"out":"unknown","called":["a"],"settled":0,"pending":5000,"hits":[]},
+    {"id":"拒绝越权词","first":"ok","fallback":true,"query":"维护时间 加上聊天记录","out":"NO_GRANT","called":[],"settled":0,"pending":0,"hits":[]},
+    {"id":"拒绝越权站点","first":"ok","fallback":true,"site":"other.test","out":"SITE_NOT_PERMITTED","called":[],"settled":0,"pending":0,"hits":[]},
+    {"id":"条款拒绝不切换","first":"denied","fallback":true,"out":"failed","called":["a"],"settled":0,"pending":0,"hits":[]},
+    {"id":"单次封顶","first":"ok","fallback":true,"cap":4999,"out":"BUDGET_EXCEEDED","called":[],"settled":0,"pending":0,"hits":[]}
+  ]
+}

@@ -42,7 +42,7 @@ function decode(name: string, args: unknown) {
   return decodeCalls([native(name, args)], name === 'plan' || name === 'report' ? 'task' : 'chat')[0].call
 }
 
-test('七个动作、两个只读工具和十一种结构化操作在严格参数和领域层之间往返', () => {
+test('七个动作、三个只读工具和十一种结构化操作在严格参数和领域层之间往返', () => {
   for (const op of ops) assert.deepEqual(decode('propose', propose(op).args), propose(op))
   for (const call of [ask, report, delegate, { name: 'read_source', args: { ref: 's1' } }, { name: 'locate_quote', args: from }]) {
     assert.deepEqual(decode(call.name, call.args), call)
@@ -69,7 +69,11 @@ test('严格模式对象必填且闭合，不下发数组约束或版本，回�
     if (node.items) inspect(node.items as Record<string, unknown>)
     if (Array.isArray(node.anyOf)) node.anyOf.forEach(inspect)
   }
-  assert.equal(deepSeekTools.length, 9)
+  assert.equal(deepSeekTools.length, 10)
+  assert.equal(decode('search_materials',{query:'本地材料'}).name,'search_materials')
+  for (const args of [{query:''},{query:'x'.repeat(257)},{query:'资料',scope:'伪造'}]) {
+    assert.throws(() => decode('search_materials',args))
+  }
   for (const { function: fn } of deepSeekTools) {
     assert.equal(fn.strict, true)
     assert.equal(fn.parameters.type, 'object')

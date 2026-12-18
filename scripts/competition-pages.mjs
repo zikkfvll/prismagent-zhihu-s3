@@ -122,7 +122,7 @@ function recallEdits(ui) {
   return ui
 }
 
-export function connect(ui, adapter, mobile = false) {
+export function connect(ui, adapter, mobile = false, p1) {
   ui = wireEvidenceComparison(ui)
   if (!mobile) {
     const emptyJourney = 'if(!matches.length)return H("p",{className:"phase5-empty",role:"status"},query.trim()?"没有匹配的已保存判断。":"还没有保存的判断。");'
@@ -350,11 +350,11 @@ export function connect(ui, adapter, mobile = false) {
     ['  const [pending,setPending]=y.useState(false);\n  const [editing,setEditing]=y.useState(null);',
      '  const [pending,setPending]=y.useState(false);\n  const [revising,setRevising]=y.useState(null);\n  const [rethinking,setRethinking]=y.useState(false);\n  const [editing,setEditing]=y.useState(null);'],
     ['async function answer(value,skip=false,button=null){\n    if(!question?.slot||!value.trim()||!ready||lock.current)return;',
-     'async function answer(value,skip=false,button=null){\n    if(revising){\n      if(!value.trim()||lock.current)return;\n      lock.current=true;setPending(true);\n      try{\n        if(await run({type:"reviseAnswer",target:revising.id,text:value.trim(),skip:!!skip})){setRevising(null);setText("")}\n        else notify("修改没有提交，请稍后再试。")\n      }finally{lock.current=false;setPending(false)}\n      return\n    }\n    if(!question?.slot||!value.trim()||!ready||lock.current)return;'],
+     'async function answer(value,skip=false,button=null){\n    if(revising){\n      if(!value.trim()||lock.current)return;\n      if(!canRevise(matter,revising)){setRevising(null);setText("");notify("原回答已变化，请重新选择要修改的回答。");return}\n      lock.current=true;setPending(true);\n      try{\n        if(await run({type:"reviseAnswer",target:revising.id,text:value.trim(),skip:!!skip})){recordRevision(matter,revising.id);setRevising(null);setText("")}\n        else notify("修改没有提交，请稍后再试。")\n      }finally{lock.current=false;setPending(false)}\n      return\n    }\n    if(!question?.slot||!value.trim()||!ready||lock.current)return;'],
     ['  async function send(){\n    if(!ready||lock.current)return;',
      '  async function rethink(){\n    if(rethinking)return;\n    setRethinking(true);\n    try{if(!await run({type:"rethink"}))notify("重新思考没有成功，请稍后再试。")}\n    finally{setRethinking(false)}\n  }\n  async function send(){\n    if(revising){await answer(text);return}\n    if(!ready||lock.current)return;'],
     ['if(message.role==="user")return H(Mn,{key:message.id,muted:message.kind==="skip",via:!!message.via},message.text);',
-     'if(message.role==="user")return H(Mn,{key:message.id,muted:message.kind==="skip",via:!!message.via},H("span",null,message.text),\n      message!==matter.messages[0]&&H(ReviseAnswer,{H,message,active:revising?.id===message.id,\n        onStart:()=>{setRevising({id:message.id});setText(message.kind==="skip"?"":message.text);setSelected([])},\n        onCancel:()=>{setRevising(null);setText("")}}));'],
+     'if(message.role==="user")return H(Mn,{key:message.id,muted:message.kind==="skip",via:!!message.via},H("span",null,message.text),\n      canRevise(matter,message)&&H(ReviseAnswer,{H,message,active:revising?.id===message.id,\n        onStart:()=>{setRevising({id:message.id,text:message.text});setText(message.kind==="skip"?"":message.text);setSelected([])},\n        onCancel:()=>{setRevising(null);setText("")}}));'],
     ['function PrismChatConversation({matter,view,run,go}) {',
      'function PrismChatConversation({matter,view,run,go,notify}) {'],
     ['function Un(){\n  const {m:matter,view,run,go}=x();\n  return H(PrismChatConversation,{key:matter.id,matter,view,run,go});\n}',
@@ -750,7 +750,16 @@ export function connect(ui, adapter, mobile = false) {
   if (!mobile) ui = updateDesktopReview(ui)
   ui = recallEdits(ui)
 
-  return `import {blindReviewKey,blindVerificationLimit,labVerificationNotes,readBlindVerification,writeBlindVerification,recordedLeaning,savedJudgmentTitle,defaultLabConditionIds,routeConditionSuggestions,routeLabVariables,LabScenarioWorkspace,LabVariableMetadata,ModelSettings,setCompetitionReact,ExplanationDetails,LabResultExplanation,ChangeComparison,createCompetitionClient,observeWorkspace,commandRevision,labGuide,uid,onlineDataPanel,useExperimentRecords,waitForReview,waitForMatterSeq,exampleWeeks,filterQuestionOptions,boardLimitText,canGenerateBoard,hasCurrentBoard,missingCoreSlots,progress,isPending,layerOf,pendingSlotOf,evidenceRelation,evidenceLimitation,EVIDENCE_FOLD,EvidenceComparison,savedEvidenceComparison,BoardWaitLayer,lockedLayers,LOCK_HINT,presentLabConditions,RouteLedger,ConditionLedger,LedgerCompareTable,LedgerNotebookReasons,LedgerReasonEdit,TopicBasisBanner,TopicChangeChoices,duplicateScenarioNotice,ReviseAnswer,withThinking,V2LabVariables,V2LabFillValues,V2LabPlans,RecallAnswer,RecallMissing,RecallText,RecallValue} from "./${adapter}";\nsetCompetitionReact(()=>y);const competition=createCompetitionClient();
+  // 新接口只在独立入口加载。旧页不发新会话请求，内测页不初始化旧访客。
+  if (p1) ui = replaceOnce(ui, '(0,w.jsx)(Ti,{api:competition})',
+    `p1Entry ? (await import("./${p1.script}")).mount(y) : (0,w.jsx)(Ti,{api:competition})`)
+  const boot = p1 ? `
+const p1Route=()=>location.hash==="#/p1"||location.hash.startsWith("#/p1/");
+const p1Entry=p1Route();
+window.addEventListener("hashchange",()=>{if(p1Entry!==p1Route())location.reload()});
+if(p1Entry)document.head.append(Object.assign(document.createElement("link"),{rel:"stylesheet",href:"./v21/${p1.css}"}));
+const competition=p1Entry?null:createCompetitionClient();` : 'const competition=createCompetitionClient();'
+  return `import {blindReviewKey,blindVerificationLimit,labVerificationNotes,readBlindVerification,writeBlindVerification,recordedLeaning,savedJudgmentTitle,defaultLabConditionIds,routeConditionSuggestions,routeLabVariables,LabScenarioWorkspace,LabVariableMetadata,ModelSettings,setCompetitionReact,ExplanationDetails,LabResultExplanation,ChangeComparison,createCompetitionClient,observeWorkspace,commandRevision,labGuide,uid,onlineDataPanel,useExperimentRecords,waitForReview,waitForMatterSeq,exampleWeeks,filterQuestionOptions,boardLimitText,canGenerateBoard,hasCurrentBoard,missingCoreSlots,progress,isPending,layerOf,pendingSlotOf,evidenceRelation,evidenceLimitation,EVIDENCE_FOLD,EvidenceComparison,savedEvidenceComparison,BoardWaitLayer,lockedLayers,LOCK_HINT,presentLabConditions,RouteLedger,ConditionLedger,LedgerCompareTable,LedgerNotebookReasons,LedgerReasonEdit,TopicBasisBanner,TopicChangeChoices,duplicateScenarioNotice,ReviseAnswer,withThinking,V2LabVariables,V2LabFillValues,V2LabPlans,RecallAnswer,RecallMissing,RecallText,RecallValue,canRevise,recordRevision} from "./${adapter}";\nsetCompetitionReact(()=>y);${boot}
 function filteredReviewData(matter) {
   const data=matter.geoV2?.annotations?.[reviewKey]?.review ?? {};
   if(!data.premises?.length) return data;
@@ -811,22 +820,32 @@ export async function buildCompetitionPages(root, output) {
   if (digest(original) !== approved) throw Error('Unrecognized competition design')
   const dir = join(output,'v21')
   await mkdir(dir,{recursive:true})
-  const bundle = await build({configFile:false,define:{'process.env.NODE_ENV':JSON.stringify('production')},plugins:[{
-    name:'artwork-react-hooks',
-    enforce:'pre',
-    transform(code,id) {
-      if (!/web\/src\/ui\/(explanations|Dialog|labScenario)\.tsx$/.test(id)) return
-      return code.replace(/from ['"]react['"]/g, 'from "./competitionReact"')
-    },
-  }],root:join(root,'web'),logLevel:'error',
-    build:{target:'safari16.4',lib:{entry:join(root,'web/src/api/competition.ts'),formats:['es'],fileName:'adapter'},write:false,minify:true}})
+  const compile = async entry => {
+    const bundle = await build({configFile:false,define:{'process.env.NODE_ENV':JSON.stringify('production')},plugins:[{
+      name:'artwork-react-hooks',
+      enforce:'pre',
+      transform(code,id) {
+        if (/web\/src\/p1\/.*\.tsx?$/.test(id)) return code.replace(/from ['"]react['"]/g,
+          'from ' + JSON.stringify(join(root, 'web/src/ui/competitionReact.ts')))
+        if (!/web\/src\/ui\/(explanations|Dialog|labScenario)\.tsx$/.test(id)) return
+        return code.replace(/from ['"]react['"]/g, 'from "./competitionReact"')
+      },
+    }],root:join(root,'web'),logLevel:'error',
+      build:{target:'safari16.4',lib:{entry:join(root,'web/src',entry),formats:['es'],fileName:'adapter'},write:false,minify:true}})
+    return (Array.isArray(bundle) ? bundle[0] : bundle).output
+  }
   const assets = new Map()
   function put(bytes, ext) {
     const name = digest(bytes).slice(0,20)+'.'+ext
     assets.set(name,bytes)
     return name
   }
-  const chunks = (Array.isArray(bundle) ? bundle[0] : bundle).output
+  const chunks = await compile('api/competition.ts')
+  const workspace = await compile('p1/entry.tsx')
+  const p1 = {
+    script: put(workspace.find(chunk => chunk.type === 'chunk' && chunk.isEntry).code, 'js'),
+    css: put(workspace.find(chunk => chunk.type === 'asset' && chunk.fileName.endsWith('.css')).source, 'css'),
+  }
   const adapter = put(chunks.find(chunk=>chunk.type==='chunk'&&chunk.isEntry).code,'js')
   const river = await readFile(join(root, 'web/artwork/river-voyage.html'), 'utf8')
   const desktopArtwork = original.toString()
@@ -841,7 +860,7 @@ export async function buildCompetitionPages(root, output) {
     mobileSource = replaceOnce(mobileSource, '<link id="'+id+'" rel="stylesheet" href="./'+file+'">',
       '<style id="'+id+'">'+css+'</style>')
   }
-  const points = uiChars(desktopSource + mobileSource + chunks.map(chunk => chunk.code ?? '').join(''))
+  const points = uiChars(desktopSource + mobileSource + [...chunks, ...workspace].map(chunk => chunk.code ?? '').join(''))
   const desktop = compileArtwork(await withUiFontSubsets(desktopSource, points), put)
   const mobile = compileArtwork(await withUiFontSubsets(mobileSource, points), put)
   const loader = put(await readFile(join(root, 'scripts/competition-home.js')), 'js')
@@ -854,7 +873,7 @@ export async function buildCompetitionPages(root, output) {
   const labScenarioCss = put(await readFile(join(root, 'web/src/ui/labScenario.css')), 'css')
   const recallCss = put(await readFile(join(root, 'web/src/ui/recall.css')), 'css')
   const template = (name, design) => {
-    const source = connect(design.ui, adapter, name === 'mobile')
+    const source = connect(design.ui, adapter, name === 'mobile', p1)
     const checked = spawnSync(process.execPath, ['--input-type=module','--check'],
       { input:source, encoding:'utf8', windowsHide:true })
     if (checked.error) throw checked.error

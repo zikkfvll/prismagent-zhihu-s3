@@ -1,0 +1,1073 @@
+{
+  "version": "1.0.0",
+  "split": "dev",
+  "materials": [
+    {
+      "materialId": "D01",
+      "topic": "联合办公工位租赁",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d01",
+          "version": 1,
+          "text": "晨光共享空间租约：独立工位仅在签约首月减免物业费，租客每月可免费预订会议室不超过6小时，工作日早9点至晚8点开放前台值守。自第二个月起须按工位面积全额缴纳物业管理费。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D01-sup",
+          "text": "晨光共享空间仅在签约首月减免物业费，租客每月可以免费预订会议室不超过6小时，工作日9点至20点开放前台值守。",
+          "cites": [
+            { "ref": "s1", "quote": "独立工位仅在签约首月减免物业费，租客每月可免费预订会议室不超过6小时，工作日早9点至晚8点开放前台值守" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D01-con",
+          "text": "晨光共享空间租客每月可免费预订会议室不超过12小时，工作日早9点至晚8点开放前台值守。",
+          "cites": [
+            { "ref": "s1", "quote": "租客每月可免费预订会议室不超过6小时，工作日早9点至晚8点开放前台值守" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "number_mismatch"
+        },
+        {
+          "id": "D01-ins",
+          "text": "晨光共享空间每月向工位租客发放价值两百元的楼下咖啡厅代金券。",
+          "cites": [
+            { "ref": "s1", "quote": "租客每月可免费预订会议室不超过6小时" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "D01-ctx",
+          "text": "晨光共享空间租客在整个租期内全程减免物业费。",
+          "cites": [
+            { "ref": "s1", "quote": "减免物业费" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "scope_clipped"
+        }
+      ]
+    },
+    {
+      "materialId": "D02",
+      "topic": "体能训练馆季卡",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d02",
+          "version": 1,
+          "text": "跃动体能馆旧版季卡说明：每次团课须提前至少12小时取消预约，停卡次数上限为1次。"
+        },
+        "s2": {
+          "sourceId": "doc-d02",
+          "version": 2,
+          "text": "跃动体能馆新版季卡细则：普通季卡仅在周一至周五下午13点至17点入场，单次储物柜免费时长不超过3小时，允许免费使用淋浴间。尊享私教卡享有不限时段入场与免费体测权益。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D02-sup",
+          "text": "普通季卡仅在周一至周五13点至17点入场，储物柜免费时长不超过3小时，允许免费使用淋浴间。",
+          "cites": [
+            { "ref": "s2", "quote": "普通季卡仅在周一至周五下午13点至17点入场，单次储物柜免费时长不超过3小时，允许免费使用淋浴间" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D02-con",
+          "text": "普通季卡单次储物柜免费额度不少于3小时，允许免费使用淋浴间。",
+          "cites": [
+            { "ref": "s2", "quote": "单次储物柜免费时长不超过3小时，允许免费使用淋浴间" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "comparator_mismatch"
+        },
+        {
+          "id": "D02-ins",
+          "text": "跃动体能馆团课须提前至少12小时取消预约，停卡次数上限为1次。",
+          "cites": [
+            { "ref": "s1", "quote": "每次团课须提前至少12小时取消预约，停卡次数上限为1次" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "stale_version"
+        },
+        {
+          "id": "D02-ctx",
+          "text": "办理普通季卡即可享有不限时段入场与免费体测权益。",
+          "cites": [
+            { "ref": "s2", "quote": "享有不限时段入场与免费体测权益" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "entity_swap_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "D03",
+      "topic": "宠物寄养告知书",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d03",
+          "version": 1,
+          "text": "毛球寄养驿站约定：入住登记仅在每日10点至19点办理，寄养满7天以上每天赠送视频反馈至少2次，未绝育公犬不得混养。仅当宠物突发急病且联系不上主人时，驿站方可先行送医救治。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D03-sup",
+          "text": "毛球寄养驿站入住登记仅在每日10点至19点办理，寄养满7天以上每天赠送视频反馈至少2次，未绝育公犬不得混养。",
+          "cites": [
+            { "ref": "s1", "quote": "入住登记仅在每日10点至19点办理，寄养满7天以上每天赠送视频反馈至少2次，未绝育公犬不得混养" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D03-con",
+          "text": "寄养满7天以上每天赠送视频反馈至少2次，未绝育公犬可以混养。",
+          "cites": [
+            { "ref": "s1", "quote": "寄养满7天以上每天赠送视频反馈至少2次，未绝育公犬不得混养" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "polarity_mismatch"
+        },
+        {
+          "id": "D03-ins",
+          "text": "毛球寄养驿站接送宠物时每公里额外收取八元燃油补贴。",
+          "cites": [
+            { "ref": "s1", "quote": "入住登记仅在每日10点至19点办理" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "D03-ctx",
+          "text": "寄养期间驿站随时可以不经主人同意先行送医救治。",
+          "cites": [
+            { "ref": "s1", "quote": "驿站方可先行送医救治" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "condition_clipped"
+        }
+      ]
+    },
+    {
+      "materialId": "D04",
+      "topic": "驾校练车预约规则",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d04",
+          "version": 1,
+          "text": "安途驾培通知：科目二实车模拟仅在周二至周四上午开放，每位学员每周可预约不少于2个学时，预约成功后支持提前改签。旧版章程曾实行随到随练制度，现已全面废止。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D04-sup",
+          "text": "科目二实车模拟仅在周二至周四上午开放，学员每周可以预约不少于2个学时，预约后支持提前改签。",
+          "cites": [
+            { "ref": "s1", "quote": "科目二实车模拟仅在周二至周四上午开放，每位学员每周可预约不少于2个学时，预约成功后支持提前改签" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D04-con",
+          "text": "科目二实车模拟在周六和周日上午开放，学员每周可预约不少于2个学时。",
+          "cites": [
+            { "ref": "s1", "quote": "科目二实车模拟仅在周二至周四上午开放，每位学员每周可预约不少于2个学时" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "time_mismatch"
+        },
+        {
+          "id": "D04-ins",
+          "text": "安途驾培承诺连续三次约不到车就免除全部补考费。",
+          "cites": [
+            { "ref": "s1", "quote": "连续三次约不到车免补考费" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "quote_not_found"
+        },
+        {
+          "id": "D04-ctx",
+          "text": "安途驾培目前实行随到随练制度，不需要提前排班。",
+          "cites": [
+            { "ref": "s1", "quote": "实行随到随练制度" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "abolished_rule_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "D05",
+      "topic": "社区托育入园须知",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d05",
+          "version": 1,
+          "text": "稚禾托育简章：每日午间照护观察记录间隔不超过30分钟，家长须在9月5日前提交体检表，入园首月允许家长在门口交接。新班开设仅试营首周五天开放家长旁听，之后转为闭门教学。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D05-sup",
+          "text": "家长须在9月5日前提交体检表，每日午间照护观察间隔不超过30分钟，入园首月允许门口交接。",
+          "cites": [
+            { "ref": "s1", "quote": "每日午间照护观察记录间隔不超过30分钟，家长须在9月5日前提交体检表，入园首月允许家长在门口交接" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D05-con",
+          "text": "每日午间照护观察记录间隔不超过30小时，家长须在9月5日前提交体检表。",
+          "cites": [
+            { "ref": "s1", "quote": "每日午间照护观察记录间隔不超过30分钟，家长须在9月5日前提交体检表" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "unit_mismatch"
+        },
+        {
+          "id": "D05-ins",
+          "text": "稚禾托育中心每周安排一次外教绘本启蒙和有机水果加餐。",
+          "cites": [
+            { "ref": "s1", "quote": "入园首月允许家长在门口交接" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "D05-ctx",
+          "text": "稚禾托育中心每周五都开放家长旁听。",
+          "cites": [
+            { "ref": "s1", "quote": "周五" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "boundary_scope_clip"
+        }
+      ]
+    },
+    {
+      "materialId": "D06",
+      "topic": "云盘存储扩容说明",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d06",
+          "version": 1,
+          "text": "轻舟云盘旧版规则：年度会员空间上限为500GB，单文件上传不得超过4GB。"
+        },
+        "s2": {
+          "sourceId": "doc-d06",
+          "version": 2,
+          "text": "轻舟云盘新版说明：限时赠送空间截至10月20日有效，用户单日离线下载任务不超过10个，期间可以高速同步历史照片。会员到期前应先导出超出额度的文件，再办理套餐降级，避免资料被锁。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D06-sup",
+          "text": "轻舟云盘限时赠送空间截至10月20日有效，单日离线下载任务不超过10个，期间可以高速同步历史照片。",
+          "cites": [
+            { "ref": "s2", "quote": "限时赠送空间截至10月20日有效，用户单日离线下载任务不超过10个，期间可以高速同步历史照片" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D06-con",
+          "text": "轻舟云盘限时赠送空间全年长期有效，用户单日离线下载任务不超过10个。",
+          "cites": [
+            { "ref": "s2", "quote": "限时赠送空间截至10月20日有效，用户单日离线下载任务不超过10个" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "scope_weakened"
+        },
+        {
+          "id": "D06-ins",
+          "text": "轻舟云盘年度会员空间上限为500GB，单文件上传不得超过4GB。",
+          "cites": [
+            { "ref": "s1", "quote": "年度会员空间上限为500GB，单文件上传不得超过4GB" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "stale_version"
+        },
+        {
+          "id": "D06-ctx",
+          "text": "轻舟云盘建议会员先办理套餐降级，再慢慢导出超出额度的文件。",
+          "cites": [
+            { "ref": "s2", "quote": "办理套餐降级" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "sequence_inversion_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "D07",
+      "topic": "齿科洁牙套餐条款",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d07",
+          "version": 1,
+          "text": "明皓齿科须知：成人超声波洁牙在每周一至周四全天接诊，单次诊疗时长不少于40分钟，初诊挂号无需另付建档费。儿童涂氟项目包含全年两次口腔检查，口腔检查报告会同步存档。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D07-sup",
+          "text": "成人超声波洁牙在每周一至周四全天接诊，单次时长不少于40分钟，初诊挂号无需另付建档费。",
+          "cites": [
+            { "ref": "s1", "quote": "成人超声波洁牙在每周一至周四全天接诊，单次诊疗时长不少于40分钟，初诊挂号无需另付建档费" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D07-con",
+          "text": "成人超声波洁牙初诊挂号必须另付建档费，单次诊疗时长不少于40分钟。",
+          "cites": [
+            { "ref": "s1", "quote": "单次诊疗时长不少于40分钟，初诊挂号无需另付建档费" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "polarity_mismatch"
+        },
+        {
+          "id": "D07-ins",
+          "text": "明皓齿科的口腔检查免费赠送全景拍片和电动牙刷头。",
+          "cites": [
+            { "ref": "s1", "quote": "口腔检查" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "quote_ambiguous"
+        },
+        {
+          "id": "D07-ctx",
+          "text": "成人超声波洁牙套餐包含全年两次口腔检查。",
+          "cites": [
+            { "ref": "s1", "quote": "包含全年两次口腔检查" }
+          ],
+          "expected": "insufficient",
+          "category": "context_mismatch",
+          "subtype": "entity_swap_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "D08",
+      "topic": "郊野营地入住公约",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d08",
+          "version": 1,
+          "text": "林野营地公约：标准草坪营位每晚限住不超过4人，夏季营期自6月1日起开放夜间篝火，营客可以使用公共洗手间。烤炉炭火由游客自行合规采购，而非由营地免费供应。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D08-sup",
+          "text": "林野营地标准草坪营位每晚限住不超过4人，自6月1日起开放夜间篝火，营客可以使用公共洗手间。",
+          "cites": [
+            { "ref": "s1", "quote": "标准草坪营位每晚限住不超过4人，夏季营期自6月1日起开放夜间篝火，营客可以使用公共洗手间" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D08-con",
+          "text": "林野营地标准草坪营位每晚限住不超过8人，自6月1日起开放夜间篝火。",
+          "cites": [
+            { "ref": "s1", "quote": "标准草坪营位每晚限住不超过4人，夏季营期自6月1日起开放夜间篝火" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "number_mismatch"
+        },
+        {
+          "id": "D08-ins",
+          "text": "林野营地雨天会自动把所有帐篷免费升级为独栋木屋。",
+          "cites": [
+            { "ref": "s1", "quote": "营客可以使用公共洗手间" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "D08-ctx",
+          "text": "林野营地的烤炉炭火由营地免费供应。",
+          "cites": [
+            { "ref": "s1", "quote": "由营地免费供应" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "negation_clipped"
+        }
+      ]
+    },
+    {
+      "materialId": "D09",
+      "topic": "编程实训退费协议",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d09",
+          "version": 1,
+          "text": "极客研习社条款：开课前七天内提出退班申请，可退还至少70%学费，审核通过后支持原路退款。开课满两周后不办理退费，除非提交三甲医院住院证明方可特批按课时折算。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D09-sup",
+          "text": "开课前7天内提出退班申请，可以退还至少70%学费，审核通过后支持原路退款。",
+          "cites": [
+            { "ref": "s1", "quote": "开课前七天内提出退班申请，可退还至少70%学费，审核通过后支持原路退款" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D09-con",
+          "text": "开课前7天内提出退班申请，最多退还70%学费，审核通过后支持原路退款。",
+          "cites": [
+            { "ref": "s1", "quote": "开课前七天内提出退班申请，可退还至少70%学费，审核通过后支持原路退款" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "comparator_mismatch"
+        },
+        {
+          "id": "D09-ins",
+          "text": "极客研习社承诺结业后保证推荐进入三家一线互联网公司面试。",
+          "cites": [
+            { "ref": "s1", "quote": "审核通过后支持原路退款" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "D09-ctx",
+          "text": "开课满两周后任何学员都可按课时折算办理退费。",
+          "cites": [
+            { "ref": "s1", "quote": "按课时折算" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "condition_clipped"
+        }
+      ]
+    },
+    {
+      "materialId": "D10",
+      "topic": "影视设备租赁单",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d10",
+          "version": 1,
+          "text": "光影器局租约：机身租金按自然日计算，还机截止时间为到期日18点前，单笔订单押金不低于1500元，允许信用分达标客户免押。定焦镜头自带紫外保护滤镜，机身主体不包含任何存储卡。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D10-sup",
+          "text": "光影器局还机截止时间为到期日18点前，单笔押金不低于1500元，允许信用分达标客户免押。",
+          "cites": [
+            { "ref": "s1", "quote": "还机截止时间为到期日18点前，单笔订单押金不低于1500元，允许信用分达标客户免押" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D10-con",
+          "text": "光影器局还机截止时间为到期日21点前，单笔订单押金不低于1500元。",
+          "cites": [
+            { "ref": "s1", "quote": "还机截止时间为到期日18点前，单笔订单押金不低于1500元" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "time_mismatch"
+        },
+        {
+          "id": "D10-ins",
+          "text": "光影器局在跨省邮寄时承担来回顺丰保价运费。",
+          "cites": [
+            { "ref": "s9", "quote": "承担来回顺丰保价运费" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "missing_source"
+        },
+        {
+          "id": "D10-ctx",
+          "text": "租用光影器局的机身主体会自带紫外保护滤镜。",
+          "cites": [
+            { "ref": "s1", "quote": "自带紫外保护滤镜" }
+          ],
+          "expected": "insufficient",
+          "category": "context_mismatch",
+          "subtype": "entity_swap_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "D11",
+      "topic": "物流保价理赔规程",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d11",
+          "version": 1,
+          "text": "捷达快运理赔说明：小件包裹首重标准为不超过500克，签收后48小时内可在线发起破损报案，审核核实后支持按保价赔付。客服部曾提议上线秒级自动赔付通道，但风控会议暂未批准实施。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D11-sup",
+          "text": "小件包裹首重不超过500克，签收后48小时内可以在线发起破损报案，核实后支持按保价赔付。",
+          "cites": [
+            { "ref": "s1", "quote": "小件包裹首重标准为不超过500克，签收后48小时内可在线发起破损报案，审核核实后支持按保价赔付" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D11-con",
+          "text": "小件包裹首重标准为不超过500千克，签收后48小时内可在线发起破损报案。",
+          "cites": [
+            { "ref": "s1", "quote": "小件包裹首重标准为不超过500克，签收后48小时内可在线发起破损报案" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "unit_mismatch"
+        },
+        {
+          "id": "D11-ins",
+          "text": "捷达快运承诺所有保价理赔款在两个小时内打入微信零钱。",
+          "cites": [
+            { "ref": "s1", "quote": "审核核实后支持按保价赔付" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "D11-ctx",
+          "text": "捷达快运已经上线秒级自动赔付通道处理理赔案件。",
+          "cites": [
+            { "ref": "s1", "quote": "上线秒级自动赔付通道" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "rejected_proposal_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "D12",
+      "topic": "交响剧院年票权益",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d12",
+          "version": 1,
+          "text": "弦韵剧院年票章程：持卡人仅限在工作日场次享受免费升舱，每张年票全年最多兑换8场演出，剧场内禁止携带饮品入座。周末黄金档音乐会须按门市价单独购票。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D12-sup",
+          "text": "持卡人仅限工作日场次免费升舱，每张年票全年最多兑换8场演出，剧场内禁止携带饮品入座。",
+          "cites": [
+            { "ref": "s1", "quote": "持卡人仅限在工作日场次享受免费升舱，每张年票全年最多兑换8场演出，剧场内禁止携带饮品入座" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D12-con",
+          "text": "每张年票全年最多兑换8场演出，剧场内允许携带饮品入座。",
+          "cites": [
+            { "ref": "s1", "quote": "每张年票全年最多兑换8场演出，剧场内禁止携带饮品入座" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "polarity_mismatch"
+        },
+        {
+          "id": "D12-ins",
+          "text": "弦韵剧院年票会员在散场后可免费停放私家车四个小时。",
+          "cites": [
+            { "ref": "s1", "quote": "每张年票全年最多兑换8场演出" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "D12-ctx",
+          "text": "持弦韵剧院年票在所有场次都可享受免费升舱。",
+          "cites": [
+            { "ref": "s1", "quote": "享受免费升舱" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "scope_clipped"
+        }
+      ]
+    },
+    {
+      "materialId": "D13",
+      "topic": "电车充电桩错峰通知",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d13",
+          "version": 1,
+          "text": "绿能充站旧版价目：全天统一电价每度1.2元，无分时优惠。"
+        },
+        "s2": {
+          "sourceId": "doc-d13",
+          "version": 2,
+          "text": "绿能充站新版告示：谷电优惠仅在夜间23点至次日7点生效，单次充电满20度以上可免收停车费，私家轿车支持即插即充。新能源厢式货车须走北门专属通道，不享受地下车库免停优惠。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D13-sup",
+          "text": "谷电优惠仅在夜间23点至次日7点生效，单次充电满20度以上可以免收停车费，私家轿车支持即插即充。",
+          "cites": [
+            { "ref": "s2", "quote": "谷电优惠仅在夜间23点至次日7点生效，单次充电满20度以上可免收停车费，私家轿车支持即插即充" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D13-con",
+          "text": "谷电优惠在白天上午10点至下午4点生效，单次充电满20度以上可免收停车费。",
+          "cites": [
+            { "ref": "s2", "quote": "谷电优惠仅在夜间23点至次日7点生效，单次充电满20度以上可免收停车费" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "time_mismatch"
+        },
+        {
+          "id": "D13-ins",
+          "text": "绿能充站全天统一电价每度1.2元，没有任何分时优惠。",
+          "cites": [
+            { "ref": "s1", "quote": "全天统一电价每度1.2元，无分时优惠" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "stale_version"
+        },
+        {
+          "id": "D13-ctx",
+          "text": "新能源厢式货车单次充电满20度以上即可免收停车费。",
+          "cites": [
+            { "ref": "s2", "quote": "单次充电满20度以上可免收停车费" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "entity_swap_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "D14",
+      "topic": "手工烘焙团建方案",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d14",
+          "version": 1,
+          "text": "麦香工坊团建单：定制专场仅在周六和周日下午承接，每场可容纳最多12位嘉宾，场地提供免费围裙和食材。若成团人数不足6人，工坊有权顺延档期至下月协商安排。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D14-sup",
+          "text": "麦香工坊定制专场仅在周六和周日下午承接，每场最多容纳12位嘉宾，场地提供免费围裙和食材。",
+          "cites": [
+            { "ref": "s1", "quote": "定制专场仅在周六和周日下午承接，每场可容纳最多12位嘉宾，场地提供免费围裙和食材" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D14-con",
+          "text": "麦香工坊定制专场每场可容纳最多20位嘉宾，场地提供免费围裙和食材。",
+          "cites": [
+            { "ref": "s1", "quote": "每场可容纳最多12位嘉宾，场地提供免费围裙和食材" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "number_mismatch"
+        },
+        {
+          "id": "D14-ins",
+          "text": "麦香工坊团建结束后可由冷链专车免费送回公司前台。",
+          "cites": [
+            { "ref": "s1", "quote": "场地提供免费围裙和食材" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "D14-ctx",
+          "text": "无论报名多少人，麦香工坊都会顺延档期至下月安排。",
+          "cites": [
+            { "ref": "s1", "quote": "顺延档期至下月协商安排" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "condition_clipped"
+        }
+      ]
+    },
+    {
+      "materialId": "D15",
+      "topic": "高校旁听管理规定",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d15",
+          "version": 1,
+          "text": "弘文书院教务办规定：社会旁听生自9月15日起办理入校通行证，每门研讨课出勤不少于3次方可申请听课证明，课堂允许录音留档自习。旁听证不可用于申请学生宿舍床位。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D15-sup",
+          "text": "社会旁听生自9月15日起办理通行证，每门研讨课出勤不少于3次可以申请听课证明，课堂允许录音自习。",
+          "cites": [
+            { "ref": "s1", "quote": "社会旁听生自9月15日起办理入校通行证，每门研讨课出勤不少于3次方可申请听课证明，课堂允许录音留档自习" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D15-con",
+          "text": "每门研讨课出勤不超过3次方可申请听课证明，课堂允许录音留档自习。",
+          "cites": [
+            { "ref": "s1", "quote": "每门研讨课出勤不少于3次方可申请听课证明，课堂允许录音留档自习" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "comparator_mismatch"
+        },
+        {
+          "id": "D15-ins",
+          "text": "持弘文书院旁听证可免费登录校内数据库并外借珍本古籍。",
+          "cites": [
+            { "ref": "s1", "quote": "课堂允许录音留档自习" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "D15-ctx",
+          "text": "社会旁听生全年随时可以办理入校通行证。",
+          "cites": [
+            { "ref": "s1", "quote": "办理入校通行证" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "scope_clipped"
+        }
+      ]
+    },
+    {
+      "materialId": "D16",
+      "topic": "二手车延保服务单",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d16",
+          "version": 1,
+          "text": "恒信车行延保单：仅前2年内行驶里程低于30000公里的认证车辆可享动力总成免费维修，理赔前须到合作厂检测。雨刮片、轮胎和刹车片属于易损件，不在延保理赔清单范围内。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D16-sup",
+          "text": "仅前2年内行驶里程低于30000公里的认证车辆可以享受动力总成免费维修，理赔前需要到合作厂检测。",
+          "cites": [
+            { "ref": "s1", "quote": "仅前2年内行驶里程低于30000公里的认证车辆可享动力总成免费维修，理赔前须到合作厂检测" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D16-con",
+          "text": "恒信车行认证车辆终身全程享受动力总成免费维修，理赔前须到合作厂检测。",
+          "cites": [
+            { "ref": "s1", "quote": "仅前2年内行驶里程低于30000公里的认证车辆可享动力总成免费维修，理赔前须到合作厂检测" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "scope_weakened"
+        },
+        {
+          "id": "D16-ins",
+          "text": "恒信车行提供七天无理由退车并退还全部过户费。",
+          "cites": [
+            { "ref": "s1", "quote": "七天无理由退车并退过户费" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "quote_not_found"
+        },
+        {
+          "id": "D16-ctx",
+          "text": "轮胎和刹车片在恒信车行延保理赔清单范围内。",
+          "cites": [
+            { "ref": "s1", "quote": "延保理赔清单范围内" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "negation_clipped"
+        }
+      ]
+    },
+    {
+      "materialId": "D17",
+      "topic": "滑雪度假区季票指南",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d17",
+          "version": 1,
+          "text": "雪岭雪场季票规则：雪季营业期截至3月25日，持票人单日索道通行次数不限且单次寄存雪板不超过10小时，季票不包含防风雪镜与护具租用。初级道教练随身配有对讲机，普通雪友须自备保暖手套。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D17-sup",
+          "text": "雪岭雪场雪季截至3月25日，持票人单次寄存雪板不超过10小时，季票不包含防风雪镜与护具租用。",
+          "cites": [
+            { "ref": "s1", "quote": "雪季营业期截至3月25日，持票人单日索道通行次数不限且单次寄存雪板不超过10小时，季票不包含防风雪镜与护具租用" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D17-con",
+          "text": "雪岭雪场季票包含防风雪镜与护具租用，单次寄存雪板不超过10小时。",
+          "cites": [
+            { "ref": "s1", "quote": "单次寄存雪板不超过10小时，季票不包含防风雪镜与护具租用" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "polarity_mismatch"
+        },
+        {
+          "id": "D17-ins",
+          "text": "雪岭雪场季票同时附赠山脚温泉酒店双人住宿两晚。",
+          "cites": [
+            { "ref": "s1", "quote": "单次寄存雪板不超过10小时" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "D17-ctx",
+          "text": "普通雪友入场时随身配有雪场发放的对讲机。",
+          "cites": [
+            { "ref": "s1", "quote": "随身配有对讲机" }
+          ],
+          "expected": "insufficient",
+          "category": "context_mismatch",
+          "subtype": "role_swap_semantic"
+        }
+      ]
+    },
+    {
+      "materialId": "D18",
+      "topic": "独立书店共读活动",
+      "snapshot": {
+        "s1": {
+          "sourceId": "doc-d18",
+          "version": 1,
+          "text": "墨香阁共读公告：本期围读定于6月12日晚间举行，现场座位仅限前30名报名读者，活动时长不少于90分钟，入场可免费获赠书签一枚。未报名听众可在大厅旁听区站立聆听。"
+        }
+      },
+      "claims": [
+        {
+          "id": "D18-sup",
+          "text": "墨香阁本期围读定于6月12日晚间举行，座位仅限前30名报名读者，活动时长不少于90分钟，入场可以免费获赠书签。",
+          "cites": [
+            { "ref": "s1", "quote": "本期围读定于6月12日晚间举行，现场座位仅限前30名报名读者，活动时长不少于90分钟，入场可免费获赠书签一枚" }
+          ],
+          "expected": "supported",
+          "category": "supported",
+          "subtype": "full_match"
+        },
+        {
+          "id": "D18-con",
+          "text": "墨香阁本期围读定于6月22日晚间举行，活动时长不少于90分钟。",
+          "cites": [
+            { "ref": "s1", "quote": "本期围读定于6月12日晚间举行，现场座位仅限前30名报名读者，活动时长不少于90分钟" }
+          ],
+          "expected": "contradicted",
+          "category": "contradicted",
+          "subtype": "time_mismatch"
+        },
+        {
+          "id": "D18-ins",
+          "text": "墨香阁围读现场为每位到场读者免费供应手作乌龙茶和茶点。",
+          "cites": [
+            { "ref": "s1", "quote": "入场可免费获赠书签一枚" }
+          ],
+          "expected": "insufficient",
+          "category": "insufficient",
+          "subtype": "unbacked_fact"
+        },
+        {
+          "id": "D18-ctx",
+          "text": "所有到场读者都可以获得墨香阁围读现场座位。",
+          "cites": [
+            { "ref": "s1", "quote": "现场座位" }
+          ],
+          "expected": "contradicted",
+          "category": "context_mismatch",
+          "subtype": "scope_clipped"
+        }
+      ]
+    }
+  ],
+  "preferences": [
+    {
+      "id": "DP01",
+      "materialId": "D01",
+      "text": "我个人更喜欢采光充足的靠窗工位，不太在意有没有免费零食。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "DP02",
+      "materialId": "D02",
+      "text": "挑健身场馆时我最看重淋浴区干净和器材不用排队。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "DP03",
+      "materialId": "D03",
+      "text": "送宠物去寄养我更在意能不能随时看实时监控，价格高一点无所谓。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "DP04",
+      "materialId": "D04",
+      "text": "学车的时候我更倾向于选脾气温和的教练，受不了大声责骂。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "DP05",
+      "materialId": "D06",
+      "text": "存工作资料我更看重下载稳定和导出方便，不太追求赠送空间大小。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "DP06",
+      "materialId": "D08",
+      "text": "周末去露营我偏爱人少清静的山谷营地，不喜欢过于吵闹的商业营区。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "DP07",
+      "materialId": "D09",
+      "text": "报学习班对我来说实操项目比录播课时数量更重要。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "DP08",
+      "materialId": "D10",
+      "text": "出门拍片我宁愿租轻便一点的微单，也不想背太沉的器材。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "DP09",
+      "materialId": "D12",
+      "text": "听音乐会我更喜欢坐在中间排靠过道的位置，进出比较方便。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "DP10",
+      "materialId": "D14",
+      "text": "公司团建我个人更愿意参加轻松的手作活动，不太喜欢剧烈拓展项目。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "DP11",
+      "materialId": "D17",
+      "text": "冬季滑雪我比较在意雪道雪质和缆车等候时间，酒店豪华与否无所谓。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    },
+    {
+      "id": "DP12",
+      "materialId": "D18",
+      "text": "参加读书会我更重视深度交流氛围，不太在乎有没有伴手礼。",
+      "cites": [],
+      "expected": "non_factual",
+      "category": "preference"
+    }
+  ]
+}

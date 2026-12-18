@@ -1,5 +1,7 @@
+import { closure } from './erase.ts'
+import { withdraw } from './weights.ts'
 import { sql, type RawBuilder } from 'kysely'
-import { DataError, type Db, type Session } from '@prism/db'
+import { DataError, isolation, checkGate, type Db, type Session } from '@prism/db'
 import { memoryFor, type Invalidate } from './index.ts'
 import { empty, validateBinding, type Binding, type Driver, type State, type Tx } from './store.ts'
 
@@ -119,12 +121,14 @@ export function mysqlDriver(db: Db, session: Session, binding: Binding): Driver 
   const { scope } = config
   return {
     transaction<T>(write: boolean, work: (tx: Tx) => T | Promise<T>) {
-      return db.transaction().setIsolationLevel('read committed').execute(async trx => {
+      const apply = async (trx: Db) => {
         if (!/^[a-f0-9]{64}$/.test(tokenHash)) throw new DataError('unauthenticated')
         const owner = await trx.selectFrom('guest_session as s').innerJoin('principal as p', 'p.owner_id', 's.owner_id')
           .select('p.owner_id').where('s.token_hash', '=', tokenHash).forUpdate().executeTakeFirst()
         if (!owner) throw new DataError('unauthenticated')
         const { owner_id } = owner
+        const gate = isolation(db)
+        if (gate) checkGate(gate,owner_id,scope.matterId,write)
         const scoped = { owner_id, matter_id: scope.matterId, topic: scope.topic }
         const matter = await trx.selectFrom('matter').select('version').where(e => e.and(scoped)).forUpdate().executeTakeFirst()
         if (!matter) throw new DataError('not_found')
@@ -151,11 +155,94 @@ export function mysqlDriver(db: Db, session: Session, binding: Binding): Driver 
           },
         })
         if (before) await persist(trx, key, before, state)
+        if (gate) checkGate(gate,owner_id,scope.matterId,write)
+        if (before && gate?.remember) for (const event of state.erasures.slice(before.erasures.length)) {
+          for (const fact of before.facts) {
+            const kind = event.originals.includes(fact.id) ? 'fact' : event.copies.includes(fact.id) ? 'sharing' : null
+            if (kind) await gate.remember(trx,owner_id,fact.scope.matterId,fact.scope.topic,kind,fact.id)
+          }
+          for (const id of new Set(event.decisions.map(d=>d.id))) {
+            const decision = before.decisions.find(d=>d.id===id)
+            if (decision) await gate.remember(trx,owner_id,decision.scope.matterId,decision.scope.topic,'archive',id)
+          }
+        }
         return structuredClone(result)
-      })
+      }
+      return db.isTransaction ? apply(db) : db.transaction().setIsolationLevel('read committed').execute(apply)
     },
   }
 }
 
 export const mysqlMemory = (db: Db, session: Session, binding: Binding, hook?: Invalidate) =>
   memoryFor(mysqlDriver(db, session, binding), hook)
+
+// Operations only. The caller has locked the owner and sealed the matter.
+// Remove transitive copies, including archives made in a different matter
+// and all revisions of the affected series. Independent decisions survive.
+export async function purgeMemory(db: Db, owner_id: string, matterId: string, affected?: Set<string>) {
+  if (!db.isTransaction) throw new Error('need_owner_transaction')
+  const { rows } = await sql<Key>`select owner_id, domain_id, purpose_id from memory_head
+    where owner_id=${owner_id} order by domain_id, purpose_id for update`.execute(db)
+  const removed: string[] = []
+  const local = (row: { scope: { matterId: string } }) => row.scope.matterId === matterId
+  for (const key of rows) {
+    const old = await load(db, key)
+    const next = structuredClone(old)
+    const facts = closure(old.facts, new Set(old.facts.filter(local).map(f => f.rootId)))
+    const ids = new Set(facts.map(f => f.id))
+    const series = new Set(old.decisions.filter(d => local(d) || d.factIds.some(id => ids.has(id))).map(d => d.id))
+    const copies = old.decisions.filter(d => series.has(d.id))
+    const decisions = copies.map(({ id,revision }) => ({ id,revision }))
+    for (const entry of [...facts,...copies]) if (!local(entry)) affected?.add(entry.scope.matterId)
+    next.grants = next.grants.filter(g => !local(g))
+    next.outbox = next.outbox.filter(e => !local(e))
+    next.erasures = next.erasures.filter(e => !local(e))
+    if (!ids.size && !decisions.length && next.grants.length === old.grants.length &&
+        next.outbox.length === old.outbox.length && next.erasures.length === old.erasures.length) continue
+    next.facts = next.facts.filter(f => !ids.has(f.id))
+    next.decisions = next.decisions.filter(d => !series.has(d.id))
+    next.version++
+    next.tick++
+    withdraw(next.profiles, {
+      eventId: '', owner: owner_id, domain: key.domain_id, purpose: key.purpose_id,
+      scope: { matterId, topic: 1 }, reason: 'delete', consentVersion: next.version, targets: [],
+      factIds: [...ids], decisions,
+    })
+    for (const p of next.profiles) if (p.pending && local(p.pending)) p.pending = null
+    await persist(db, key, old, next)
+    removed.push(...ids)
+  }
+  return removed
+}
+
+// Re-apply opaque item deletions to an older backup under its visitor lock.
+// Shared copies can be withdrawn without deleting the visitor's original fact.
+export async function replayMemoryDeletion(db:Db,owner_id:string,matterId:string,topic:number,
+  kind:'fact'|'sharing'|'archive',matches:(id:string)=>boolean) {
+  if (!db.isTransaction) throw new Error('need_owner_transaction')
+  const {rows}=await sql<Key>`select owner_id,domain_id,purpose_id from memory_head
+    where owner_id=${owner_id} order by domain_id,purpose_id for update`.execute(db)
+  const removed:string[]=[]
+  for (const key of rows) {
+    const old=await load(db,key)
+    const local=(row:{scope:{matterId:string,topic:number},id:string}) =>
+      row.scope.matterId===matterId && row.scope.topic===topic && matches(row.id)
+    const facts=kind==='archive'?[]:closure(old.facts,new Set(old.facts.filter(local).map(f=>f.rootId)))
+    const ids=new Set(facts.map(f=>f.id))
+    const linked=new Set(old.decisions.filter(d=>kind==='archive' && local(d) || d.factIds.some(id=>ids.has(id))).map(d=>d.id))
+    if (!ids.size && !linked.size) continue
+    const decisions=old.decisions.filter(d=>linked.has(d.id)).map(({id,revision})=>({id,revision}))
+    const next=structuredClone(old)
+    if (kind==='sharing') {
+      for (const f of next.facts) if (ids.has(f.id)) f.shared=false
+    } else next.facts=next.facts.filter(f=>!ids.has(f.id))
+    next.decisions=next.decisions.filter(d=>!linked.has(d.id))
+    next.version++
+    next.tick++
+    withdraw(next.profiles,{eventId:'',owner:owner_id,domain:key.domain_id,purpose:key.purpose_id,
+      scope:{matterId,topic},reason:'delete',consentVersion:next.version,targets:[],factIds:[...ids],decisions})
+    await persist(db,key,old,next)
+    removed.push(...ids)
+  }
+  return removed
+}

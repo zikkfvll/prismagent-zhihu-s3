@@ -244,3 +244,4 @@ export function onlineDataPanel({React,H,api,notify}: any) {
       H('button',{disabled:busy,onClick:()=>act(true)},'确认删除')))
 }
 export { RecallAnswer, RecallMissing, RecallText, RecallValue } from '../ui/recall'
+export { canRevise, recordRevision } from './recall'

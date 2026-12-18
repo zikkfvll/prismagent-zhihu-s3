@@ -1,0 +1,199 @@
+/* Shared by the two release layouts. Keep artwork tokens, type and contrast settings. */
+.p2 {
+  --p2-line: var(--line, #dfdacb);
+  --p2-paper: var(--surface, #faf6ee);
+  --p2-ink: var(--primary-deep, #173e34);
+  --p2-dim: var(--ink-2, #46564c);
+  --p2-accent: var(--bad-ink, #924426);
+  --p2-gutter: clamp(16px, 2.1vw, 26px);
+  display: grid;
+  gap: 18px;
+  padding: 36px 6px 90px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  -webkit-tap-highlight-color: rgb(38 93 67 / 12%);
+}
+.p2 *, .p2 *::before, .p2 *::after { box-sizing: border-box; min-width: 0 }
+.p2 :is(h2,h3,h4,p,blockquote,fieldset,dl,dd) { margin: 0 }
+.p2 :is(h2,h3,h4) { color: var(--p2-ink); line-height: 1.4; letter-spacing: .015em }
+.p2 h2 { font-size: clamp(22px, 2.25vw, 30px) }
+.p2 h3 { font-size: 21px; display: flex; align-items: center; gap: 9px }
+.p2 h4 { font-size: 17px }
+.p2 small { display: block; font-size: 14px; color: var(--p2-dim) }
+.p2 p { color: var(--p2-dim); white-space: pre-wrap }
+.p2 .glyph { flex: none; display: inline-block; vertical-align: middle }
+.p2 button, .p2 summary, .p2 input, .p2 select, .p2 textarea { font: inherit; color: inherit; letter-spacing: normal }
+.p2 :is(button, summary, select, input[type=checkbox], input[type=radio]) { cursor: pointer; touch-action: manipulation }
+.p2 button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  min-height: 41px;
+  padding: 8px 15px;
+  line-height: 1.4;
+  text-align: center;
+  border: 1px solid var(--primary-line);
+  border-radius: 12px;
+  background: var(--p2-paper);
+  color: var(--p2-ink);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.p2 .p2-plain { border-color: transparent; background: transparent; padding-inline: 8px }
+.p2 .p2-danger, .p2 [role=alert] { color: var(--p2-accent) }
+.p2 .p2-danger { border-color: currentColor }
+.p2 button.p2-main, .p2 button[aria-pressed=true] {
+  color: var(--primary-ink, white); background: var(--primary); border-color: var(--primary)
+}
+.p2 :is(button, select, input):disabled { opacity: .6; cursor: default }
+.p2 button:disabled[aria-pressed=true] { opacity: 1 }
+.p2 :is(button,summary,input,textarea,select):focus-visible { outline: 3px solid var(--focus, #356c58); outline-offset: 3px }
+.p2 label { display: block; flex: 1; color: var(--p2-dim); font-size: 16px }
+.p2 :is(input:not([type=checkbox],[type=radio]), select, textarea) {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong, #b7b6a8);
+  border-radius: 9px;
+  background: var(--surface-cell, var(--p2-paper));
+  color: var(--ink);
+  line-height: 1.55;
+}
+/* WebKit 会把下拉框内被截断的长选项算进外层的可滚动宽度。Linux 版不认 select 的 overflow，另加绘制隔离。 */
+.p2 select { overflow: hidden; contain: paint; text-overflow: ellipsis }
+.p2 textarea { resize: vertical }
+.p2 input:is([type=checkbox],[type=radio]) { flex: none; width: 19px; height: 19px; margin: 0; accent-color: var(--primary) }
+.p2 label.p2-check { display: flex; align-items: center; min-height: 42px; gap: 8px; flex: 0 1 auto; cursor: pointer }
+.p2 summary { color: var(--p2-ink); padding-block: 9px; min-height: 42px }
+.p2 details[open] > :not(summary) { margin-block: 5px 12px }
+.p2 .p2-row, .p2 .p2-actions, .p2 .p2-nav { display: flex; flex-wrap: wrap; gap: 10px; align-items: center }
+.p2 .p2-row { justify-content: space-between }
+.p2 .p2-row > input { flex: 1 1 170px; margin: 0 }
+.p2 .p2-row > :is(h3,h4) { flex: 1 1 152px }
+.p2 .p2-stack, .p2 .p2-tile, .p2 .p2-card, .p2 .p2-task { display: grid; align-content: start; gap: 14px }
+.p2 .p2-stack { gap: 20px }
+.p2 :is(.p2-card, .p2-task, .p2-tile, .p2-start) {
+  padding: var(--p2-gutter); border: 1px solid var(--p2-line); border-radius: 18px; background: var(--p2-paper)
+}
+.p2 .p2-tile { padding: 14px; gap: 12px; border-radius: 12px }
+.p2 legend { padding-inline: 7px; font-size: 17px; font-weight: 600; color: var(--p2-ink) }
+.p2 .p2-task, .p2 .p2-note { padding: 12px 16px; border-radius: 12px; background: var(--primary-soft); color: var(--p2-ink); gap: 4px }
+.p2 .p2-note > * + * { margin-top: 8px }
+.p2 [data-p2-jump] { scroll-margin-block: 15px }
+@media (min-height: 660px) {
+  .p2 .p2-task[data-running=true], .p2 > .p2-note[role=alert] { position: sticky; top: 8px; z-index: 2; background: var(--p2-paper) }
+}
+.p2 .p2-quote { display: block; padding: 8px 14px; margin-top: 8px; border-inline-start: 3px solid var(--primary-mid); white-space: pre-wrap }
+.p2 .p2-quote strong { display: block }
+.p2 .p2-pair, .p2 .p2-segment { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+.p2 .p2-basis { padding-inline: 12px; border-left: 2px solid var(--primary-mid); border-radius: 0 9px 9px 0; background: #fffaf1d9 }
+.p2 details > summary { list-style: none }
+.p2 details > summary::-webkit-details-marker { display: none }
+.p2 details > summary:not(.p2-river summary)::before {
+  content: ''; display: inline-block; width: 8px; height: 8px; margin: 0 11px 2px 1px;
+  border-top: 1.5px solid; border-right: 1.5px solid; transform: rotate(45deg)
+}
+.p2 details[open] > summary:not(.p2-river summary)::before { transform: rotate(135deg) }
+.p2 .p2-start { display: grid; place-items: center; gap: 16px; padding-block: clamp(44px, 10vh, 110px); text-align: center }
+.p2 .p2-start .glyph { color: var(--primary) }
+.p2 .p2-start .p2-actions { justify-content: center }
+.p2 .p2-nav { gap: 4px; padding: 4px; border-radius: 16px; background: var(--primary-soft) }
+.p2 .p2-nav button[aria-pressed=false] { background: transparent; border-color: transparent }
+.p2 .p2-lab, .p2 .p2-profile { display: grid; grid-template-columns: minmax(275px, 2fr) 3fr; gap: 18px; align-items: start }
+.p2 .p2-variable, .p2 .p2-candidate, .p2 .p2-reference { display: grid; gap: 9px; border-top: 1px solid var(--p2-line); padding-top: 14px }
+.p2 .p2-variable .p2-actions { gap: 2px; justify-content: flex-end }
+.p2 .p2-segment button { width: 100% }
+.p2 .p2-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px }
+.p2 .p2-route { padding: 16px; background: var(--surface-cell, var(--primary-soft)); border-left: 2px solid var(--geo-dash) }
+.p2 .p2-route h4 { margin-bottom: 8px }
+.p2 .p2-line { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-top: 10px }
+.p2 .p2-line > strong { flex: none; font-size: 15px }
+.p2 .p2-line .against, .p2 .p2-weeks.over { color: var(--p2-accent) }
+.p2 .p2-line .favor, .p2 .p2-weeks.fits { color: var(--p2-ink) }
+.p2 .p2-line .unknown { color: var(--p2-dim); font-weight: normal }
+.p2 progress { max-width: 100%; accent-color: var(--primary) }
+.p2 .p2-map { display: grid; align-items: center; grid-template-columns: 36% 1fr }
+.p2 .p2-map .colsvg { position: static; width: 100%; height: auto; display: block }
+.p2 .p2-map nav { display: grid; align-items: center; grid-auto-rows: 1fr; position: relative; top: 12.64%; height: 81.94%; align-self: start }
+.p2 .p2-map button { justify-content: flex-start; width: 100%; flex-wrap: wrap }
+.p2 .p2-map small { margin-left: auto; color: inherit }
+.p2 .p2-review { padding-inline: 12px; background: var(--primary-soft); border-radius: 12px }
+.p2 .p2-source { padding-block: 8px; border-bottom: 1px solid var(--p2-line) }
+.p2 .p2-stance { font-size: 20px; color: var(--p2-ink) }
+.p2 .p2-river { padding-left: 8px }
+.p2 .p2-river details { padding-left: 22px; border-left: 2px solid var(--geo-dash) }
+.p2 .p2-river summary { position: relative; padding-block: 14px }
+.p2 .p2-river summary::before {
+  content: ''; width: 14px; height: 14px; position: absolute; left: -30px; top: 20px;
+  border: 3px solid var(--geo-pin); border-radius: 50%; background: var(--p2-paper)
+}
+.p2 .p2-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px }
+.p2 .p2-counts > div { padding: 8px 12px; background: var(--primary-soft); border-radius: 10px }
+.p2 .p2-counts dd { color: var(--p2-ink); font-size: 22px }
+.p2 dialog.p2-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(530px, calc(100vw - 32px));
+  max-width: none;
+  max-height: 90dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--p2-line);
+  border-radius: 18px;
+  color: inherit;
+  background: var(--p2-paper);
+  overscroll-behavior: contain;
+  overflow-y: auto;
+}
+.p2 dialog.p2-wide { width: min(780px, calc(100vw - 32px)) }
+.p2 .p2-dialog::backdrop { background: rgb(16 38 31 / 35%) }
+.p2 .p2-dialog-head, .p2 .p2-footer { position: sticky; z-index: 1; background: var(--p2-paper) }
+.p2 .p2-dialog-head { top: 0; padding: 12px var(--p2-gutter); border-bottom: 1px solid var(--p2-line) }
+.p2 .p2-dialog-head h2 { font-size: 21px }
+.p2 .p2-dialog-body { display: grid; gap: 14px; padding: 16px var(--p2-gutter) var(--p2-gutter) }
+.p2 .p2-dialog-body :is(input,select,textarea) { scroll-margin: 90px 0 }
+.p2 .p2-footer { bottom: 0; padding-block: 8px; display: flex; align-items: center; gap: 8px; justify-content: flex-end }
+.p2 .p2-footer .p2-plain { flex-shrink: 0 }
+@media (min-width: 861px) and (min-height: 650px) {
+  .p2 .p2-map { position: sticky; top: 24px }
+}
+@media (hover:hover) {
+  .p2 button:enabled:hover { box-shadow: inset 0 0 0 1px var(--primary) }
+  .p2 button.p2-main:enabled:hover { background: var(--primary-hover) }
+  .p2 summary:hover { text-decoration: underline; text-underline-offset: 4px }
+}
+@media (max-width: 860px) {
+  .p2 .p2-lab, .p2 .p2-profile { grid-template-columns: 1fr }
+  .p2 .p2-map { grid-template-columns: minmax(80px, 105px) 1fr; max-width: 500px; margin: auto; width: 100% }
+}
+@media (max-width: 760px) {
+  .p2 { gap: 14px; padding: 12px 2px 48px }
+  .p2 .p2-nav { display: grid; grid-template-columns: repeat(3, 1fr); width: 100% }
+  .p2 .p2-nav button { width: 100%; font-size: 15px; padding: 8px 2px }
+  .p2 .p2-nav .glyph { display: none }
+  .p2 button, .p2 summary, .p2 label.p2-check { min-height: 44px }
+  .p2 .p2-top > button { margin-left: auto }
+  .p2 .p2-pair { grid-template-columns: 1fr }
+  .p2 .p2-counts { grid-template-columns: repeat(2, 1fr) }
+  .p2 .p2-map nav { gap: 2px }
+  .p2 .p2-map button { padding: 7px 9px }
+  .p2 dialog.p2-dialog { width: calc(100dvw - 32px); max-height: 94dvh }
+  .p2 .p2-dialog-body { padding-bottom: calc(var(--p2-gutter) + env(safe-area-inset-bottom)) }
+  .p2 .p2-footer .p2-main { width: 100% }
+}
+@media (max-width: 360px) {
+  .p2 .p2-map { grid-template-columns: 1fr }
+  .p2 .p2-map .colsvg { display: none }
+  .p2 .p2-map nav { top: auto; height: auto; gap: 6px }
+}
+@media (max-height: 510px) {
+  .p2 .p2-dialog-head, .p2 .p2-footer { position: static }
+  .p2 dialog.p2-dialog { max-height: 100dvh }
+}

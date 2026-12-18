@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@prism/db": "0.1.0",
+    "@prism/retrieval": "0.1.0",
     "kysely": "0.29.9"
   },
   "devDependencies": {

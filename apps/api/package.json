@@ -12,7 +12,12 @@
     "@prism/agent-core": "0.1.0",
     "@prism/contracts": "0.1.0",
     "@prism/db": "0.1.0",
-    "@prism/model": "0.1.0"
+    "@prism/decision": "0.1.0",
+    "@prism/memory": "0.1.0",
+    "@prism/model": "0.1.0",
+    "@prism/retrieval": "0.1.0",
+    "@prism/search-mcp": "0.1.0",
+    "@prism/verify": "0.1.0"
   },
   "devDependencies": {
     "kysely": "0.29.9"

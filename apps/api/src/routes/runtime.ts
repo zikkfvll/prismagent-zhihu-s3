@@ -1,0 +1,223 @@
+import { setTimeout as delay } from 'node:timers/promises'
+import {
+  memoryRead, modelCircuit, recoverTask, restoreTask, runChat, runTask, type ChatEvent, type ContextRow,
+  type LoopPorts, type RunRecord, type TaskInput, type TaskOutcome, type TaskPorts,
+} from '@prism/agent-core'
+import { digest } from '@prism/agent-core/run-store'
+import { DataError, mysqlRunStore } from '@prism/db'
+import { chatWiring } from '../adapters/chat-wiring.ts'
+import { localModel } from '../adapters/local-model.ts'
+import { listMaterials, readMaterial, withMaterials, type Materials, type Original } from '../adapters/materials.ts'
+import { purpose } from '../adapters/memory.ts'
+import { history, publicAnswer } from './history.ts'
+import { grantVersion, read } from './store.ts'
+import { features, type ApiOptions, type Context, type Event, type Features, type Reserve } from './types.ts'
+import { randomUUID } from 'node:crypto'
+
+export const quote = {version:'local-1',period:'fake',miss:100,hit:2,output:400}
+export const inputFor = (currentId:string):TaskInput => ({
+  purpose,currentId,billing:{provider:'fake',billingAccountRef:'local'},modelId:'local-fake',
+  countTokens:s => Math.ceil(Buffer.byteLength(s)/3),
+})
+const clock = {now:Date.now,sleep:(ms:number,signal:AbortSignal) => delay(ms,undefined,{signal})}
+
+export function taskView(run:RunRecord,result?:TaskOutcome) {
+  const {profile,money} = run.budget
+  if (profile.mode !== 'task') throw new DataError('not_found')
+  // 终态提交到发布之间可能已换题或撤权。存储脱敏后的空计划优先于先前生成的正文。
+  if (!run.plan.length || result?.status === 'paused' && run.status !== 'paused')
+    result = {status:'stale',steps:0,plan:[]}
+  const pause = result?.pause
+  return {runId:run.runId,runVersion:run.version,tier:profile.tier,funding:profile.funding,budget:money,
+    plan:run.plan,steps:run.step-1,status:run.status === 'failed' ? 'partial' : run.status,...result,
+    notice:result?.status === 'stale' ? '事项、授权或可用版本已变化，旧任务内容不可读取。' : undefined,
+    pause:pause && {action:pause.action,payload:pause.payload}}
+}
+export interface Execution extends Context {
+  run:RunRecord,signal:AbortSignal,publish:(event:Event) => void,requestId:string
+}
+
+async function taskReader(ctx:Context,dialogue:ContextRow[],flags:Features) {
+  const {db,scope} = ctx
+  const local = flags.retrieval ? (await listMaterials(db,scope)).slice(0,3) : []
+  const data = [...dialogue]
+  for (const item of local) {
+    const original = await readMaterial(db,scope,item.id,item.version)
+    if (!original) throw new DataError('conflict')
+    data.push({scope,id:'source:'+digest(item),version:item.version,kind:'source',purpose,allowed:true,
+      text:Array.from(original).slice(0,250).join('')})
+  }
+  const base = memoryRead(data)
+  return {local:!!local.length,dependencies:() => local.map(item=>({
+    kind:'source' as const,id:'source:'+digest(item),version:item.version,originId:item.id,start:0,end:0,quote:'',
+  })),read:{scoped(s) {
+    const reader = base.scoped(s)
+    return {...reader,async snapshot(filter) {
+      for (const x of local) if (!await readMaterial(db,s,x.id,x.version)) throw new Error('stale_reference')
+      return reader.snapshot(filter)
+    }}
+  }} satisfies LoopPorts['read']}
+}
+
+export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve) {
+  const circuit = modelCircuit(clock)
+  const base = {clock,circuit,trace:{emit(){}},pricing:{quote:()=>quote},blockedVersions:options.blockedVersions}
+
+  async function inspect(ctx:Context,runId:string):Promise<ReturnType<typeof taskView>> {
+    if (!ctx.db.isTransaction) return ctx.db.transaction().setIsolationLevel('read committed')
+      .execute(tx=>inspect({...ctx,db:tx},runId))
+    const {db,scope,session} = ctx, runs = mysqlRunStore(db,session)
+    const run = await runs.get(scope,runId)
+    if (run.budget.profile.mode !== 'task' || options.ownsTask?.(run)) throw new DataError('not_found')
+    const matter = await read(ctx), version = await grantVersion(db,scope)
+    const ports:TaskPorts = {
+      ...base,runs,read:memoryRead([]),
+      model:{async *generate() {throw Error('read_only')},discardReasoning(){}},
+      authority:()=>({scope,grantVersion:version,matterVersion:matter.version,role:'main',canStartTask:false,canAffordSearch:false,
+        purposes:[],denied:[],reopened:[],continueRequested:false,remainingActions:0,allowedTools:[],tools:[]}),
+    }
+    const result = await restoreTask(scope,runId,ports,inputFor(matter.messages.at(-1)?.id ?? ''))
+    if (!features(env).retrieval && result.progress?.some(p=>p.actions.includes('read_source')))
+      return taskView(run,{status:'stale',steps:0,plan:[]})
+    if (result.status !== 'stale') return taskView(run,result)
+    const current = await runs.get(scope,runId)
+    return current.status === 'running' && current.plan.length ? taskView(current) : taskView(current,result)
+  }
+
+  // 队列拒绝和热关闭都不能遗留可被定时扫描再次启动的任务。只停止当前租约，
+  // 不碰已经交给其他执行者或已成功落库的运行。
+  async function closeOwned(ctx:Context,runId:string,owner?:string) {
+    const runs = mysqlRunStore(ctx.db,ctx.session)
+    const r = await runs.get(ctx.scope,runId), lease = r.lease
+    if (!lease || lease.owner !== owner || r.status !== 'running') return
+    const key = {scope:r.scope,runId,expectedVersion:r.version}
+    try {
+      await runs.finish({...key,owner,generation:lease.generation,matterVersion:r.matterVersion,grantVersion:r.grantVersion},
+        'failed',{callId:'partial',text:'interrupted'})
+    } catch (err) {
+      if (!(err instanceof Error && ['permission','conflict','expired'].includes(err.message))) throw err
+      try { await runs.cancel(key) }
+      catch (e) { if (!(e instanceof Error && e.message === 'conflict')) throw e }
+    }
+  }
+
+  async function execute(ctx:Execution, start:'chat'|'task'|'recover',settings:{
+    ignoreMemory?:boolean,selected?:{memoryIds:string[],expectedConsentVersion:number}, originals?:Original[],
+  }={}) {
+    const {db,session,scope,run,signal,requestId} = ctx, {runId,budget:{profile}} = run
+    const owner = start === 'recover' ? randomUUID() : run.lease?.owner
+    const flags = features(env), matter = await read(ctx)
+    const current = matter.messages.at(-1)
+    if (!current || matter.version !== run.matterVersion || matter.topic !== scope.topicRevision) throw new DataError('conflict')
+    const {dialogue} = await history(ctx,matter,flags)
+    const input = inputFor(current.id)
+    const publish = (event:Event) => {
+      if (!signal.aborted || event.type === 'reset') ctx.publish({...event,runId,requestId})
+    }
+    const live = new Map<string,Awaited<ReturnType<Reserve>>>()
+    const version = await grantVersion(db,scope)
+    let matterVersion = matter.version
+    let denied:unknown
+
+    async function go(materials?:Materials) {
+      const task = profile.mode === 'task' ? await taskReader(ctx,dialogue,flags) : undefined
+      const memory = flags.memory && !settings.ignoreMemory && !task
+      const data = task ? {runs:mysqlRunStore(db,session,{dependencies:task.dependencies}),read:task.read} : await chatWiring({
+        db,session,scope,rows:dialogue,currentId:current!.id,memory,materials,selected:settings.selected,
+        turn:settings.selected ? matter.messages.at(-2)?.id : current!.id,
+      })
+      const {runs} = data
+      const allowed = [...(task?.local || materials?.count ? ['read_source','locate_quote'] : []),
+        ...(materials?.count ? ['search_materials'] : [])]
+      const disabled = () => {
+        const now = features(env)
+        return !!(task && !now.taskMode || memory && !now.memory || (materials?.count || task?.local) && !now.retrieval)
+      }
+      const make = (lane:'body'|'guard'|'side'|'rewrite'|'task') =>
+        localModel({scope,profile,runId,lane,signal},options,current!.text,run.step,flags.retrieval,disabled,
+          'excerpt' in data ? data.excerpt : undefined)
+      const model = make(task ? 'task' : 'body')
+      const ports:TaskPorts = {
+        ...base,model,modelFor:lane => lane === 'body' ? model : make(lane),read:data.read,
+        onDispatch({step,attempt}) {
+          const permit=live.get(step+':'+attempt)
+          if (!permit) throw new Error('missing_reservation')
+          try { return permit.dispatch?.() }
+          catch (error) { denied=error; throw error }
+        },
+        authority() {
+          const now = features(env)
+          const stale = signal.reason === 'security_abort' || memory && !now.memory || (!!materials?.count || task?.local) && !now.retrieval
+          return {scope,matterVersion,grantVersion:stale ? -1 : version,role:'main',canStartTask:true,canAffordSearch:false,
+            purposes:[...(now.taskMode && !task ? ['start_task' as const] : []),
+              ...(now.retrieval ? ['search' as const] : []),...(memory ? ['use_memory' as const] : [])],
+            denied:[],reopened:[],continueRequested:false,remainingActions:400,allowedTools:allowed,
+            tools:allowed.map(name => ({name,kind:'read' as const}))}
+        },
+        runs:{
+          ...runs,
+          async beginAttempt(a) {
+            if (disabled()) return {kind:'denied',reason:'permission'}
+            const key = a.step+':'+a.attempt
+            let release
+            try {
+              release = await reserve({scope,profile,runId,signal,step:a.step,attempt:a.attempt,tool:!!a.call.tool})
+              await options.safety?.check?.(db,scope)
+              if (signal.aborted || disabled()) { release(); return {kind:'denied',reason:'permission'} }
+              const result = await runs.beginAttempt(a)
+              if (result.kind === 'started') live.set(key,release)
+              else release()
+              return result
+            } catch (e) { release?.(); denied=e; throw e }
+          },
+          async finishAttempt(a) {
+            try {
+              const result = await runs.finishAttempt(a)
+              if (result.run) matterVersion = result.run.matterVersion
+              if (task && result.advanced && a.kind === 'commit') publish({type:'task_progress',step:a.step,
+                actions:a.update.actions.map(action => action.kind === 'tool' ? action.name : action.kind)})
+              return result
+            } finally {
+              const key = a.step+':'+a.attempt
+              live.get(key)?.()
+              live.delete(key)
+            }
+          },
+          async finish(...args) {
+            const result = await runs.finish(...args)
+            matterVersion = result.matterVersion
+            return result
+          },
+        },
+      }
+      if (task) {
+        const t:TaskInput = {...input,signal,publish(e) { if (e.type === 'plan') publish({type:'task_plan',plan:e.goals}) }}
+        const result = start === 'recover' ? await recoverTask({scope,runId,expectedVersion:run.version},owner!,ports,t)
+          : await runTask(run,ports,t)
+        if (denied) throw denied
+        if (result.status === 'stale') await closeOwned(ctx,runId,owner)
+        const view = result.status === 'stale' && disabled() ? await inspect(ctx,runId) : taskView(await runs.get(scope,runId),result)
+        publish({type:'task_'+view.status,task:view})
+        return view
+      }
+      const event = (e:ChatEvent) => {
+        if (e.type !== 'reply') publish(e)
+      }
+      const result = await runChat(run,ports,{...input,signal,materialCount:materials?.count,taskMode:flags.taskMode,
+        claimChecker:options.claimChecker,publish:event,countTokens:s => Buffer.byteLength(s)})
+      if (denied) throw denied
+      if (!('reply' in result)) return {requestId,runId,source:result.source}
+      const answer = publicAnswer(requestId,runId,result)
+      publish({type:'reply',...answer})
+      return answer
+    }
+    try {
+      return flags.retrieval && start === 'chat' ?
+        await withMaterials(db,scope,signal,settings.originals ?? [],go) : await go()
+    } catch (err) {
+      if (start === 'recover') await closeOwned(ctx,runId,owner)
+      throw err
+    } finally { for (const release of live.values()) release() }
+  }
+  return {inspect,execute,closeOwned}
+}

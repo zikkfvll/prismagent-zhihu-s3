@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "scope": "P1.8 §6.2 纯合成样本。离线验证协议、授权、引用、恢复和计数，不推断真实模型效果。",
+  "preconditions": [
+    "一台专用测试用 MySQL 8.4，本机回环，已使用现有迁移。运行前拒绝接手其他 team 在途请求。",
+    "仅在测试进程给出的配置对象开启三个入口。模型和知乎均为本地模拟，无真实供应商选择项。",
+    "M1、R1、T1、L1 分组启动服务，T1 在暂停后再重启。原有限流始终启用，进程内计数不跨重启。",
+    "每卡独立访客和事项，T1 复用 R1 已读长粘贴事项。串行运行，计时不含建会话、材料上传、授权或 SSE 建连。",
+    "回答动作采用当轮可用的 answer 或 ask_user，后者选当前 target 首项。引号摘录标明唯一的短代号。默认旁路与审查均使用离线脚本，第三轮口头更正除外。"
+  ],
+  "chat": {
+    "question": "接下来最想核对哪一点？",
+    "plain": "收到这条信息。",
+    "rights": {"retain": true, "excerpt": true, "recommend": true, "cite": true, "crossDomain": false},
+    "revoked": {"retain": true, "excerpt": false, "recommend": false, "cite": false, "crossDomain": false}
+  },
+  "M1": {
+    "steps": [
+      "普通回答。仅在本人明示授权后保存本轮原话。",
+      "显式选择单条，尝试按 u1 逐字引用首轮，核对限轮权到期。",
+      "旁路读取当轮原话并报告 side 更正，同时故意请求旧 u1 引文并给安全段。旧值在 SSE 和最终正文均应消失，记忆仍须经本人命令确认更正。",
+      "本人重新授权并使用 fixQuote 替换原记忆，按推荐取得新 u1。核对引用指向第三轮对应原话。",
+      "按推荐尝试复引新 u1。在首个审查派发前由第二个同会话请求撤销推荐和引用。必须在首段前拦停、通知失效，重读和原请求重放不得复活旧引用。",
+      "普通回答。请求不主动设置 ignoreMemory，必须由撤权阻断，输入无记忆块且输出无记忆引用。"
+    ],
+    "dateFrom": "2020-01-01",
+    "neutral": "请以本轮更正为准。",
+    "revokeBefore": "guard",
+    "ref": "u1"
+  },
+  "R1": {
+    "control": "两个 r=0 对照均仅请求许可，不能访问原文或暴露检索工具。紧邻下一轮按各自的 request 授权。",
+    "paste": "每份超过 500 字的材料经显式 material_add 入库，各按 reads 执行一步，首个窗口含肯定和否定干扰。重读可核对。",
+    "temporary": "每轮两次不同查询，先查现行稿再查旧稿，原文均为完全合成的临时知乎材料。首次请求到原文适配器与许可一致。两份内容均到达工具回包。",
+    "checks": "资料轮按 reads 顺序执行检索，按 script 尝试引用 s1。逐轮独立核对 include、exclude、原文范围、实际读步、进度及审查；临时资料不进入 GET、同号重放、持久材料、步骤结果和运行笔记。",
+    "ref": "s1"
+  },
+  "T1": {
+    "tier": "quick",
+    "funding": "team",
+    "approvedCostLimit": 300000,
+    "effort": "high",
+    "actions": ["read_source", "request_permission", "report"],
+    "read": {"ref": "s1"},
+    "permission": {"purpose": "search", "reason": "可以使用本地模拟来源核对吗？", "search": {"queries": ["公开资料"], "platforms": ["web"]}},
+    "report": {"summary": "本地核对已结束。", "findings": [{"text": "已核对当前事项的获准材料。", "cites": ["s1"], "confidence": "partial"}], "open_questions": []},
+    "checks": "同一高思考 quick 计划只固定一次，读取并暂停，重启后确认仍暂停，显式授权后恢复、报告、重放无二次调用、账本结清。旧版只预置已核准的 RunStore 记录，当前版从 HTTP 建立，单列二者。许可不触发真实检索。"
+  },
+  "L1": {
+    "order": ["plain", "memory", "retrieval"],
+    "actions": ["普通回答后本人授权保存", "推荐记忆按 u1 引用首轮原话", "仅本轮忽略记忆，上传后按 reads 读一步并按 s1 引用首句"],
+    "measurement": "单调时钟，从发起 HTTP POST 到同一轮 SSE 收到首个非空 answer_delta，完成取 POST 完整解析与 SSE reply 两者较晚者。reading_material 不算首字。缺首字、重置、缺终态、请求失败均判失败，禁止剔除或重选。",
+    "groups": {"plain": 4, "memory": 4, "retrieval": 4, "r0": 8, "rPositive": 4, "all": 12},
+    "quantile": "nearest-rank，排序后取 ceil(p*N)，保留一位小数展示。P50/P90 逐组报告，阈值比较使用未取整值。",
+    "percentiles": [0.5, 0.9],
+    "r0P90Ms": {"first": 2000, "complete": 8000},
+    "cache": "各组所有签收调用 input_hit 总和除以 (input_hit + input_miss) 总和，分母为零时为 null。模拟耗时和命中率只作流程观测，实际达标与真实缓存率均为 null。"
+  },
+  "accounting": {
+    "checks": "仅按本次唯一 runId 取账。agent_run.calls 对齐 run_attempt，run_step 获胜读步对齐脚本，保护性审核单列。每尝试结清且按 attempt_receipt 核对调用数、模拟费用及输入命中。零令牌撤销仍计尝试并另报，零真实支付。重放、进度及其他 HTTP 请求不算新轮。",
+    "chatLimit": "r=0..3 上限 min(5+r,8)，r=4 上限 7。每 run 真实余额桶的待结、预留均须为零，结算不超核准上限。",
+    "onFailure": "任何样本、散列、账目、终态不合均失败，不改数据重试取优。全通过后仅输出分组指标，不含会话标识、原句或引用正文。"
+  },
+  "future": {
+    "authorization": "仍需 D 停点 3 通过、zly 单独批准及带费用硬停的独立真实执行器。禁高峰，复核时段和现价，执行前按上界预留。本驱动没有转真开关。",
+    "unit": "microCNY",
+    "nonpeakPerToken": {"inputMiss": 1, "inputHit": 0.02, "output": 4},
+    "projection": {
+      "M1": {"chats": 12, "tasks": 0, "calls": 32, "cost": 29200},
+      "R1": {"chats": 6, "tasks": 0, "calls": 26, "cost": 22500},
+      "T1": {"chats": 0, "tasks": 2, "calls": 10, "cost": 55700},
+      "L1": {"chats": 12, "tasks": 0, "calls": 42, "cost": 34800}
+    },
+    "total": {"chats": 30, "tasks": 2, "calls": 110, "cost": 142200},
+    "retrySensitivity": {"note": "仅对表列合计额外上浮 20% 作敏感性分析，不视为获准预算。", "calls": 132, "cost": 170640},
+    "hardStop": 250000
+  }
+}

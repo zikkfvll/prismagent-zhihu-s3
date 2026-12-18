@@ -16,7 +16,6 @@ export type EndAction = Extract<Action, { name: 'answer' | 'ask_user' | 'request
 export interface ToolIdentity { name: string, digest: string, resultVersion: number }
 interface Checks {
   intermediate?: boolean
-  questionKey?: string
   retry?: boolean
   plan?: readonly string[]
   completed?: readonly string[]
@@ -88,21 +87,12 @@ export function uniqueKeys(raw: string) {
   }
 }
 
-function matches(key: string, standard: string, question: string) {
-  if (question === standard) return true
-  if (question.split(/[?？]/).filter(x => x.trim()).length !== 1) return false
-  const markers: Record<string, RegExp> = {
-    routes: /哪些选择|什么选项|比较哪些|哪几条路线|有哪些路线|哪些方案/,
-    lean: /倾向|偏好|偏向|更想选|更喜欢/,
-    limit: /限制|约束|不能突破|不能接受|底线/,
-    deadline: /截止|期限|最迟|什么时候.*决定|哪天.*决定/,
-    experience: /经历|经验|做过|试过/,
-  }
-  const hit = Object.keys(markers).filter(k => markers[k].test(question))
-  return hit.length === 1 && hit[0] === key
-}
-
 export function readIdentity(turn: BoundTurn, call: ReadCall) {
+  if (call.name === 'search_materials') {
+    const resultVersion = turn.registry.frozen.grantVersion
+    const digest = createHash('sha256').update(JSON.stringify([call.name,call.args.query.trim(),resultVersion])).digest('hex')
+    return { name:call.name, digest, resultVersion }
+  }
   const ref = turn.registry.frozen.readable.find(r => r.ref === call.args.ref)
   if (!ref || (call.name === 'read_source' && ref.kind !== 'source')) throw new Error('source_unavailable')
   const digest = createHash('sha256').update(JSON.stringify([ref.id, 'quote' in call.args ? call.args.quote : null])).digest('hex')
@@ -127,14 +117,20 @@ export async function checkActions(turn: BoundTurn, batch: { invocation: string,
   let standardQuestion = false
   for (const { call, callId } of calls) {
     if (!turn.offered(call.name)) throw new Error('action_denied')
-    if (call.name === 'read_source' || call.name === 'locate_quote') {
+    if (call.name === 'read_source' || call.name === 'locate_quote' || call.name === 'search_materials') {
       const identity = readIdentity(turn, call)
-      const violation = checkTool(profile, turn.policy(), { ...identity, grantVersion: ctx.grantVersion, ref: call.args.ref },
+      const violation = checkTool(profile, turn.policy(), { ...identity, grantVersion: ctx.grantVersion,
+        ref:'ref' in call.args ? call.args.ref : undefined },
         'dispatch', [...(options.previous ?? []), ...reads.map(r => r.identity)])
       if (violation) throw new Error(violation)
-      const row = projected.resolve(call.args.ref)
       reads.push({ callId, call, identity })
-      actions.push({ kind: 'tool', name: call.name, callId, args: { ...call.args, ref: row.id } })
+      if (call.name === 'search_materials') {
+        actions.push({kind:'tool', name:call.name, callId, args:{query:identity.digest}})
+      } else {
+        const row = projected.resolve(call.args.ref)
+        actions.push({ kind:'tool', name:call.name, callId, args:{...call.args,ref:row.id,
+          ...(row.evidence?.kind === 'temporary' && call.name === 'locate_quote' && {quote:identity.digest})} })
+      }
       continue
     }
     const { quotes } = await requireAction(call, registry)
@@ -148,12 +144,11 @@ export async function checkActions(turn: BoundTurn, batch: { invocation: string,
       const offer = question === '继续深挖还是先生成？'
       const denial = checkAction(profile, state, offer ? { kind: 'ask_user', choice: 'continue_or_generate' } : { kind: 'ask_user', fills })
       if (denial) throw new Error(denial)
-      const mismatch = !offer && !matches(item.gap.key, item.gap.question, question)
-      if (mismatch && !options.retry) throw new Error('question_mismatch')
-      standardQuestion = mismatch || offer
+      // 旧 fills 协议只接受清单原问。对话选问单独走 target 枚举和 guard_q。
+      standardQuestion = offer || question !== item.gap.question
+      if (!offer && standardQuestion && !options.retry) throw new Error('question_mismatch')
       end = { name: call.name, args: standardQuestion ? {
-        fills: item.gap.key, question: offer ? question : item.gap.question, multi: false, options: [],
-        why: offer ? '已有足够材料生成剖面。' : '这项信息可以帮助比较路线。',
+        fills: item.gap.key, question: offer ? question : item.gap.question, multi: false, options: [], why: offer ? '已有足够材料生成剖面。' : '这项信息可以帮助比较路线。',
       } : { ...call.args, fills: item.gap.key } }
     } else if (call.name === 'request_permission') {
       const a = call.args
@@ -201,7 +196,5 @@ export async function checkActions(turn: BoundTurn, batch: { invocation: string,
     ? { status: 'paused', pause: { action: end.name, payload: end.args } }
     : { status: outcome === 'end' ? 'done' : 'running' }
   const update: StepUpdate = { actions, next, notes: [] }
-  const gap = options.questionKey && ctx.gaps.find(g => g.gap.key === options.questionKey)
-  const canSupplement = !!gap && projected.review().askable.includes(gap.ref)
-  return { update, end, reads, standardQuestion, canSupplement }
+  return { update, end, reads, standardQuestion }
 }

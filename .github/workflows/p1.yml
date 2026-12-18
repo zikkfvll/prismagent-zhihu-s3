@@ -16,6 +16,7 @@ jobs:
     env:
       MODEL_MODE: fake
       ZHIHU_MODE: fake
+      ONNXRUNTIME_NODE_INSTALL: skip
       CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
     steps:
       - uses: actions/checkout@v7.0.1
@@ -26,17 +27,49 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - name: Claim verification (unit tests and frozen data integrity only)
+        run: |
+          npm --prefix packages/verify run check
+          npm --prefix packages/verify test
+      - name: Search MCP (offline only)
+        run: |
+          npm --prefix packages/search-mcp run check
+          npm --prefix packages/search-mcp test
       - name: Offline replay (fixed seed, fake only)
         run: |
           npm --prefix packages/eval run check
           npm --prefix packages/eval test
+          npm --prefix packages/memory run check
+          npm --prefix packages/memory test
+          node --test "packages/eval/src/memory/*.test.ts"
           npm --prefix packages/eval run replay -- --ci
       - run: npm run build:p1
       - run: npm run test:core
+      - run: sha256sum -c eval/fixtures/phase2/decisions.sha256 && npm run test:decision
       - run: npm run db:p1
       - run: npm run migrate:p1
       - run: npm run test:p1
       - run: npm run test:p1:web
+      - name: 发布页接入同源 Node 与 MySQL（1280 与 375，离线模型）
+        env:
+          P1_DB_PORT: '33084'
+          FEATURE_MEMORY_CHAT: 'true'
+          FEATURE_RETRIEVAL_CHAT: 'true'
+          FEATURE_TASK_MODE: 'true'
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          # Ubuntu 镜像预装 Chrome。自托管机缺失时使用锁文件中的 Playwright 安装 Chromium。
+          if ! test -x "$CHROMIUM_EXECUTABLE"; then
+            ./node_modules/.bin/playwright-core install --with-deps chromium
+            unset CHROMIUM_EXECUTABLE
+          fi
+          npm run migrate:p1
+          node scripts/build-pages.mjs
+          node web/tests/p1-pages.mjs
+      - name: Prepare and verify pinned CPU encoder assets for integration tests
+        env:
+          NODE_USE_ENV_PROXY: '1'
+        run: node packages/retrieval/scripts/fetch-model.ts
       - name: Retrieval checks, unit tests, and MySQL tests (fresh 001->002 + legacy 001->002 upgrade)
         run: |
           npm --prefix packages/retrieval run check
@@ -52,3 +85,36 @@ jobs:
           npm --prefix packages/memory run test:mysql
       - if: always()
         run: docker compose -f apps/compose.yaml down
+
+  decision-pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    env:
+      MODEL_MODE: fake
+      ZHIHU_MODE: fake
+      ONNXRUNTIME_NODE_INSTALL: skip
+      P2_BROWSER: ${{ matrix.engine }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Install the browser from the locked Playwright release
+        run: ./node_modules/.bin/playwright-core install --with-deps "$P2_BROWSER"
+      - run: npm run db:p1
+      - run: node scripts/build-pages.mjs
+      - name: T13 decision paths on the published build (offline providers)
+        run: npm run test:p2:pages
+      - name: Check access expiry, export and deletion after concurrent changes
+        run: npm run test:p2:lifecycle
+      - if: always()
+        run: docker compose -f apps/compose.yaml down --volumes

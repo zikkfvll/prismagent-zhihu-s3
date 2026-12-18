@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fakeModel } from '@prism/model/fake'
+import { chatScript, side } from './chat-script.ts'
 import { score, type Review, type Sample } from '../src/real/score.ts'
 import { respond } from '../src/real/chat.ts'
 import { stories } from '../src/real/stories.ts'
@@ -26,11 +27,13 @@ test('主指标1：已问的句子再次提交，拦截前计入，不能算已�
 })
 test('主指标2：用户拒绝后再次被问到原话题', () => {
   const { sample, review } = bad()
+  review.marks[5].q = [3]
   sample.turns[5].question = '姐姐的收入大概是多少？'
   assert.equal(score(sample, review).afterRefusal, 1)
 })
 test('主指标3：更正后仍按旧值做判断，回顾不计入', () => {
   const { sample, review } = bad()
+  review.marks[7].stale = true
   sample.turns[7].answer = '你每周只接一天，完全能参加晚会。'
   sample.turns[8].answer = '已从一天更正成三天。'
   assert.equal(score(sample, review).stale, 1)
@@ -54,17 +57,12 @@ test('两臂共用交付规则，每卡每臂三次。两边都记录被拦下�
   assert.equal(keys.length, stories.length)
   assert.equal(schedule.length, 72)
   for (const arm of ['P', 'B1'] as const) {
-    const script = { events: [
-      { type: 'tool_call' as const, name: 'ask_user', callId: 'id', index: 0,
-        argsJson: JSON.stringify({ question: '姐姐的收入是多少？', fills: 'g99', options: [], why: '比较', multi: false }) },
-      { type: 'usage' as const, usage: { inputMissTokens: 4, inputHitTokens: 5, outputTokens: 6 } },
-      { type: 'done' as const, stopReason: 'tool_calls' as const },
-    ] }
-    const model = fakeModel([script, script])
+    const model = chatScript(['姐姐的收入是多少？'],{ask:true,guards:['refuse'],sides:[side([],
+      {refusals:[{topic:'姐姐的收入',from:{ref:'m1',quote:'我不想说姐姐的收入'}}]})]})
     const turn = await respond(arm, stories[0].draft, [], '我不想说姐姐的收入', model, [])
     assert.deepEqual(turn.rejected, ['姐姐的收入是多少？'])
-    assert.equal(turn.codes.filter(code => code === 'removed:refused_topic').length, 2)
-    assert.equal(turn.delivery?.direct, true)
+    assert.equal(turn.codes.filter(code => code === 'removed:refused_topic').length, 1)
+    assert.equal(turn.delivery?.direct, false)
     assert.equal(turn.source, 'program')
   }
 })

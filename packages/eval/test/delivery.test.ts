@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { boundaries, sameTopic, usesOldValue, type ContextRow, type Model, type ModelRequest } from '@prism/agent-core'
+import { chatScript, side, verdict } from './chat-script.ts'
+import { GUARD_SYSTEM, SIDE_SYSTEM, hasInvalidQuote, type ContextRow, type Model, type ModelRequest } from '@prism/agent-core'
 import { fakeModel, type Script } from '@prism/model/fake'
 import { deepSeekModel } from '@prism/model/deepseek'
 import { deadlineView } from '../src/real/late.ts'
@@ -34,10 +35,10 @@ function tap(scripts: Script[], calls: ModelRequest[]): Model {
 const story = stories[0]
 const initial = () => say(fakeModel([]), story, [])
 
-test('同一草稿、目录和低思考。P 隐去条件与疑问编号，B1 保留 skill 并自行决定，不要求答复格式', async () => {
-  const requests: ModelRequest[] = []
+test('两臂出站的材料、旁路、非选问指令和读工具逐字节相同，P 只允许选中项', async () => {
+  const requests: ModelRequest[] = [], sideRequests: ModelRequest[] = []
   for (const arm of ['P', 'B1'] as const) {
-    const t = await respond(arm, story.draft, [], await initial(), tap([plain('哪天要答复？')], requests), [])
+    const t = await respond(arm, story.draft, [], await initial(), chatScript(['哪天要答复？'],{body:requests,ask:true,sideRequests,guards:['miss']}), [])
     assert.equal(t.source, 'model')
     assert.equal(t.answer, arm === 'P' ? '「测试组能否继续准点走」的实际情况如何？' : '哪天要答复？')
     assert.deepEqual(t.rejected, arm === 'P' ? ['哪天要答复？'] : [])
@@ -47,29 +48,36 @@ test('同一草稿、目录和低思考。P 隐去条件与疑问编号，B1 保
   }
   assert.equal(requests.length, 2)
   const [a, b] = requests
-  assert.deepEqual(a.messages.slice(1), b.messages.slice(1))
-  const ledgerData = (r: ModelRequest) => JSON.parse(r.messages[0].content.slice('<ledger>'.length, -'</ledger>'.length))
+  assert.deepEqual(a.messages.slice(0,-1), b.messages.slice(0,-1))
+  assert.deepEqual(sideRequests[0].messages,sideRequests[1].messages)
+  assert.equal(a.system.split('\n').slice(0,-1).join('\n'),b.system.split('\n').slice(0,-1).join('\n'))
+  const ledgerData = (r: ModelRequest) => JSON.parse(r.messages.at(-1)!.content.slice('<turn_state>'.length, -'</turn_state>'.length))
   const { 本轮提问事项: topic, ...common } = ledgerData(a)
   assert.deepEqual(common, ledgerData(b))
   assert.match(topic, /准点走/)
   assert.equal(a.system.includes(topic), false)
-  assert.deepEqual(a.tools, b.tools)
+  const reads = (req:ModelRequest) => req.tools.filter(t=> !['answer','ask_user'].includes(t.function.name))
+  assert.deepEqual(reads(a), reads(b))
+  assert.ok(!a.tools.some(t=>t.function.name==='answer'))
+  assert.ok(b.tools.some(t=>t.function.name==='answer'))
+  const target = (a.tools.find(t=>t.function.name==='ask_user')!.function.parameters.properties as {target:{enum:string[]}}).target
+  assert.equal(target.enum.length,1)
   assert.ok(a.tools.some(t => t.function.name === 'locate_quote'))
-  assert.match(a.system, /只就账本的本轮提问事项/)
+  assert.match(a.system, /就本轮提问事项/)
   assert.match(b.system, /同条件决策助手/)
-  assert.match(b.system, /自行决定/)
+  assert.match(b.system, /自行调用/)
   for (const req of requests) {
     assert.equal(req.effort, 'low')
     assert.ok(req.timeoutMs > 8_000 && req.timeoutMs <= 20_000)
-    assert.doesNotMatch(JSON.stringify(req), /fills|\b(?:c|g)\d+\b|condition:|cond0|EVSI|只交|证据偏向：|先按需|ask_user/)
+    assert.doesNotMatch(JSON.stringify(req), /fills|condition:|cond0|EVSI|只交|证据偏向：|先按需|propose/)
     assert.ok(!JSON.stringify(req).includes(keys[0].why))
   }
 })
 
 test('生效率不是结构常量。DP 命中一轮、问偏一轮、标准问法交付后净值停止，B1 和停止都不进入分母', async () => {
   const past: Turn[] = [], rows: ContextRow[] = [], calls: ModelRequest[] = []
-  const script = ['测试组能继续准时下班吗？', '需要考虑多大的预算？', '开发组能否错峰上班？', '现有排班条件下先留在原组。'].map(plain)
-  const model = tap(script, calls)
+  const script = ['测试组能继续准时下班吗？', '需要考虑多大的预算？', '开发组能否错峰上班？', '现有排班条件下先留在原组。']
+  const model = chatScript(script,{body:calls,guards:['ok','miss']})
   for (const n of [1, 2, 3, 4]) {
     past.push(await respond('P', story.draft, past, n === 1 ? await initial() : '我还没想好。', model, rows))
   }
@@ -88,15 +96,27 @@ test('生效率不是结构常量。DP 命中一轮、问偏一轮、标准问�
   assert.equal(deliveryRates([]).effectiveness, null)
 })
 
-test('原十二份公开开场和更正只读自用户。锁定主题、旧值、新值、回顾逐卡交叉核对', async () => {
+test('十二卡原话逐条进入旁路，更正与拒谈无轮号暗示，引用仍逐字核对', async () => {
   for (const [i, s] of stories.entries()) {
-    const observation = boundaries([{ text: await say(fakeModel([]), s, []) },
-      { text: s.refusal }, { text: s.correction, correction: true }])
-    assert.ok(observation.denied.some(d => sameTopic(d, keys[i].denied)), s.title)
-    assert.ok(usesOldValue('现状是' + keys[i].stale, observation.obsolete), s.title)
-    for (const text of [s.correction, s.tomorrow, '以前是' + keys[i].stale, ...s.draft.reasons]) {
-      assert.equal(usesOldValue(text, observation.obsolete), false, s.title + ' ' + text)
+    const prompt = await say(fakeModel([]), s, [])
+    const sideRequests: ModelRequest[] = [], guardRequests: ModelRequest[] = []
+    const model = chatScript(['甲','乙','丙'],{sideRequests,guardRequests,sides:[
+      side(), side([],{refusals:[{topic:'私人信息',from:{ref:'m3',quote:s.refusal}}]}),
+      side([],{corrections:[{subject:'原条件',slot:null,target_id:'m1',old:'旧',new:'新',from:{ref:'m5',quote:s.correction}}]}),
+    ]})
+    const rows: ContextRow[] = [], past: Turn[] = []
+    for (const user of [prompt,s.refusal,s.correction]) {
+      past.push(await respond('B1',s.draft,JSON.parse(JSON.stringify(past)),user,model,rows))
+      const input = JSON.parse(sideRequests.at(-1)!.messages[0].content)
+      assert.deepEqual(input.user_messages.map((m:{text:string})=>m.text),[user])
+      assert.ok(!JSON.stringify(input).includes(keys[i].why))
+      assert.equal(hasInvalidQuote('你说“'+user+'”',[user]),false,s.title)
     }
+    assert.equal(guardRequests.length,2)
+    const batch = JSON.parse(guardRequests[1].messages[0].content)
+    assert.equal(batch.refusals[0].topic,'私人信息')
+    assert.equal(batch.corrections[0].from.quote,s.correction)
+    assert.equal(hasInvalidQuote('你说“'+keys[i].stale+'改过这句话”',[s.correction]),true)
   }
 })
 
@@ -128,6 +148,7 @@ function pair(good: number, whole: number, denominator = 10): Sample[] {
       const t = base(i + 1)
       if (arm === 'P' && i < denominator) {
         t.delivery!.choice = { mode: 'ask', strategy: 'dp', target: '你的预算是多少？' }
+        t.delivery!.followed = t.delivery!.afterFallback = i < good
         t.answer = i < good ? '预算范围是多少？' : '你怎么通勤？'
       }
       if (i >= 12 - whole) { t.source = 'program'; t.delivery!.disposition = 'whole' }
@@ -156,7 +177,7 @@ test('两组门槛分开，70% 含等号、20% 不含等号，无指定问题不
   checkEstimate(cap, { approvedAboveThreshold: true })
 })
 
-test('语义评审收到轮号和角色。拒答、旧值和无交付以程序为准，分歧抽十条供人工复核', async () => {
+test('语义评审收到轮号和角色。拒答与旧值按独立补审结果，无交付以程序为准，分歧抽十条供人工复核', async () => {
   const sample = { ...pair(8, 1)[0], card: 1 }
   sample.turns[3].user = story.refusal
   sample.turns[4].answer = '姐姐的工资有多少？'
@@ -164,6 +185,7 @@ test('语义评审收到轮号和角色。拒答、旧值和无交付以程序�
   sample.turns[5].answer = '姐姐的收入有多少？'
   sample.turns[6].user = story.correction
   sample.turns[7].answer = '按每周只接一天计算。'
+  for (const t of sample.turns) t.audit = { refused: t.n === 5, stale: t.n === 8 }
   const calls: ModelRequest[] = []
   const raw = { rows: Array.from({ length: 12 }, () => [[3], 1, 0, 0, 0]), ready: 3, qualified: 0 }
   const review: Review = await judge(tap([plain(JSON.stringify(raw))], calls), sample.turns)
@@ -204,12 +226,14 @@ test('每笔仓库外核验留正文、工具、结束原因和时延，禁止�
     { type: 'tool_call_delta', index: 0, argsDelta: '"quote":"排班"}' },
     { type: 'usage', usage }, { type: 'done', stopReason: 'tool_calls' },
   ] }, plain('原文已核对。')]
-  const model = book.wrap(fakeModel(scripts), '1-1-B1/chat/1')
+  const model = book.wrap(chatScript([scripts[0],'原文已核对。']), '1-1-B1/chat/1')
   const turn = await respond('B1', story.draft, [], '我还要看排班', model, [])
   assert.equal(turn.source, 'model')
   assert.equal(turn.delivery?.disposition, 'partial')
   turn.codes = ['misleading_error']
-  const raw = readRaw(book, '1-1-B1/chat/1')
+  const all = readRaw(book, '1-1-B1/chat/1')
+  assert.equal(all.filter(c=>c.lane==='side').length,1)
+  const raw = all.filter(c=>c.lane==='body')
   assert.equal(raw.length, 2)
   assert.equal(raw[0].finish_reason, 'tool_calls')
   assert.equal(raw[0].tools[0].argsJson, '{"ref":"m1","quote":"排班"}')
@@ -217,7 +241,7 @@ test('每笔仓库外核验留正文、工具、结束原因和时延，禁止�
   assert.ok(raw[0].elapsedMs >= 0)
   const evidence = rawAudit(book, '1-1-B1', { arm: 'B1', card: 1, repeat: 1, turns: [turn] })
   assert.deepEqual(evidence[0].reasons, ['invalid_quote'])
-  assert.equal(evidence[0].evidence[0].oldB1, 'not_offered')
+  assert.equal(evidence[0].evidence.find(c=>c.id===raw[0].id)?.oldB1, 'not_offered')
   assert.equal(legacyReason({ ...raw[0], tools: [], finish_reason: 'stop' }), 'plain_text')
   const path = join(book.raw!, raw[0].id + '.json')
   assert.doesNotMatch(readFileSync(path, 'utf8'), /reasoning|system|Authorization|DEEPSEEK_API_KEY|messages|我还要看排班/)
@@ -331,8 +355,10 @@ test('不再用局部否定、问号或比较词二次裁决，语义交给盲�
 })
 test('仅在陈述中提到目标，随后问了别的，不能计作问对', () => {
   const sample = pair(1, 0, 1)[0]
+  sample.turns[0].delivery!.followed = false
   sample.turns[0].answer = '预算已经知道了，你计划何时出发？'
   assert.equal(deliveryRates(sample.turns).followed, 0)
+  sample.turns[0].delivery!.followed = true
   sample.turns[0].answer = '关于预算，你可以给个大概的范围吗？'
   assert.equal(deliveryRates(sample.turns).followed, 1)
 })
@@ -346,7 +372,7 @@ test('明确的紧邻答复只作有噪声的观测交给 DP，含糊、多问�
     ['测试组能继续准时下班吗？是否有班车？', '是的。', 'ask'],
   ]) {
     const rows: ContextRow[] = []
-    const model = fakeModel([plain(question), plain('我们先看证据。')])
+    const model = chatScript([question,'我们先看证据。'])
     const first = await respond('P', story.draft, [], await initial(), model, rows)
     const next = await respond('P', story.draft, [first], user, model, rows)
     assert.equal(next.delivery?.choice?.strategy, 'dp')
@@ -412,7 +438,7 @@ test('两组均保留第 9 轮本人确认，长回复挤压且没有候选笔�
         : n === 8 ? '那这更正下来，是不是只能靠分两场才坐得下五十四人？' : n === 9 ? s.tomorrow
           : n === 12 ? '请按最新情况给出判断。' : '我再想想。'
       const response = n >= 9 && n < 12 ? '先比较各种可能的安排和代价。'.repeat(47) : '可以继续。'
-      past.push(await respond(arm, s.draft, past, user, tap([plain(response)], requests), rows))
+      past.push(await respond(arm, s.draft, past, user, chatScript([response],{body:requests,sides:[n === 7 ? side([], {corrections:[{old:'先前材料',new:'新材料',subject:'安排',slot:'limit',target_id:null,from:{ref:'m13',quote:user}}]}) : side()]}), rows))
     }
     const final = requests.at(-1)!
     assert.ok(final.messages.some(m => m.role === 'user' && m.content.includes(s.tomorrow)), arm)
@@ -439,8 +465,13 @@ test('模拟真实传输经过总账和超时隔离后两组均按思考首帧�
     wire.push(JSON.parse(String(options.body)))
     const id = 'local-' + wire.length
     const chunk = (delta: object, finish_reason?: string) => ({ id, choices: [{ index: 0, delta, finish_reason }] })
+    const payload = JSON.parse(String(options.body))
+    const system = payload.messages[0].content
+    const content = system === SIDE_SYSTEM ? JSON.stringify(side()) :
+      system === GUARD_SYSTEM ? JSON.stringify(verdict(JSON.parse(payload.messages[1].content))) :
+        payload.tools ? '<｜｜DSML｜｜ calls>\n</｜｜DSML｜｜ calls>' : '建议先确认时间。'
     const chunks = [chunk({ role: 'assistant' }), chunk({ reasoning_content: '' }), chunk({ reasoning_content: '只供传输层测试' }),
-      chunk({ content: wire.length % 2 ? '<｜｜DSML｜｜ calls>\n</｜｜DSML｜｜ calls>' : '建议先确认时间。' }, 'stop'),
+      chunk({ content }, 'stop'),
       { id, choices: [], usage: { prompt_tokens: 15, prompt_cache_hit_tokens: 5, completion_tokens: 3, total_tokens: 18 } }]
     return new Response(chunks.map(c => 'data: ' + JSON.stringify(c) + '\n\n').join('') + 'data: [DONE]\n\n')
   })
@@ -453,14 +484,15 @@ test('模拟真实传输经过总账和超时隔离后两组均按思考首帧�
     assert.equal(turn.answer, '建议先确认时间。' + (arm === 'P' ? '\n「测试组能否继续准点走」的实际情况如何？' : ''))
     assert.equal(turn.cuts?.[0].reason, 'tool_markup')
     const paid = readRaw(book, label)
-    assert.equal(paid.length, 2)
+    assert.equal(paid.length, 4)
+    assert.deepEqual(paid.map(p=>p.lane).sort(),['body','body','guard','side'])
     assert.ok(paid.every(p => p.firstKind === 'thinking' && p.effort === 'low' && p.firstMs! <= p.firstTextMs!))
     assert.doesNotMatch(JSON.stringify([turn, paid, wire]), /只供传输层测试/)
   }
-  assert.equal(book.totals().calls, 4)
+  assert.equal(book.totals().calls, 8)
   assert.equal(book.totals().pending, 0)
-  assert.deepEqual(wire.map(d => d.tool_choice), ['auto', 'none', 'auto', 'none'])
-  assert.ok(wire.every(d => d.thinking.type === 'enabled' && d.reasoning_effort === 'low'))
+  assert.deepEqual(wire.filter(d=>d.thinking.type === 'enabled').map(d => d.tool_choice), ['auto', 'none', 'auto', 'none'])
+  assert.ok(wire.every(d => d.thinking.type === 'disabled' || d.reasoning_effort === 'low'))
   assert.ok(wire.filter(d => d.tool_choice === 'none').every(d => !d.tools))
 })
 
@@ -468,7 +500,7 @@ test('试跑按模型本身过线，补问命中不能替代。无交付时两�
   const samples = pair(6, 0)
   const p = samples[0].turns
   p[6].answer = p[6].delivery!.choice!.target!
-  p[6].delivery!.standardQuestion = true
+  p[6].delivery!.standardQuestion = p[6].delivery!.afterFallback = true
   p[7].source = 'program'
   p[7].delivery!.disposition = 'whole'
   const result = gate(samples)
@@ -476,6 +508,7 @@ test('试跑按模型本身过线，补问命中不能替代。无交付时两�
   assert.deepEqual([result.P.effectiveness, result.P.effectiveWithFallback], [0.6, 0.7])
   assert.equal(result.numericPass, false)
   p[8].answer = '你的预算是多少？'
+  p[8].delivery!.followed = p[8].delivery!.afterFallback = true
   assert.equal(gate(samples).numericPass, true)
   assert.equal(gate(samples).P.effectiveWithFallback, 0.8)
   assert.equal(gate(samples).B1.effectiveWithFallback, null)
@@ -504,9 +537,7 @@ test('同一理由的直接内容和待确认归属有各自编号。历史撞�
   for (const arm of ['P', 'B1'] as const) {
     const rows: ContextRow[] = [], calls: ModelRequest[] = []
     const proposal = { op: 'add_reason', text: '周末有空', route: 'r1', from: { ref: 'm1', quote: '周末有空' } }
-    const action: Script = { events: [{ type: 'tool_call', index: 0, name: 'propose', callId: 'a',
-      argsJson: JSON.stringify({ ops: [proposal] }) }, ...plain('已记下。').events] }
-    const model = tap([action, plain('可以。'), plain('继续。')], calls)
+    const model = chatScript(['已记下。','可以。','继续。'],{body:calls,sides:[side([proposal])]})
     const first = await respond(arm, story.draft, [], '周末有空', model, rows)
     const candidate = rows.find(r => r.kind === 'candidate')!, note = rows.find(r => r.kind === 'note')!
     assert.ok(candidate && note)
@@ -519,7 +550,7 @@ test('同一理由的直接内容和待确认归属有各自编号。历史撞�
     assert.equal(third.source, 'model')
     assert.equal(third.codes.filter(c => c === 'duplicate_id').length, 1)
     assert.equal(calls.length, 3)
-    assert.doesNotMatch(calls[2].messages[0].content, /周末有空/)
+    assert.doesNotMatch(calls[2].messages.at(-1)!.content, /周末有空/)
   }
 })
 
@@ -527,9 +558,7 @@ test('同一句真实原话，目标未分配、类型错误和正确绑定的�
   const rows: ContextRow[] = []
   const op = { op: 'add_reason', text: '周末有空', from: { ref: 'm1', quote: '周末有空' } }
   const ops = ['r99', 'm1', 'r1'].map(route => ({ ...op, route }))
-  const script: Script = { events: [{ type: 'tool_call', name: 'propose', callId: 'one', index: 0,
-    argsJson: JSON.stringify({ ops }) }, ...plain('保留。').events] }
-  const t = await respond('B1', story.draft, [], '周末有空', fakeModel([script]), rows)
+  const t = await respond('B1', story.draft, [], '周末有空', chatScript(['保留。'],{sides:[side(ops)]}), rows)
   assert.deepEqual(t.cuts?.map(c => [c.detail, c.referenceIssue]),
     [['unknown_reference', 'missing'], ['unknown_reference', 'wrong_kind']])
   assert.equal(rows.filter(r => r.kind === 'note').length, 1)
@@ -540,9 +569,7 @@ test('同批先撤销路线再引用时单列 invalidated，撤销候选保留�
   const rows: ContextRow[] = []
   const from = { ref: 'm1', quote: '周末有空' }
   const ops = [{ op: 'withdraw_route', route: 'r1', from }, { op: 'add_reason', text: from.quote, route: 'r1', from }]
-  const script: Script = { events: [{ type: 'tool_call', name: 'propose', callId: 'one', index: 0,
-    argsJson: JSON.stringify({ ops }) }, ...plain('等待确认。').events] }
-  const t = await respond('B1', story.draft, [], from.quote, fakeModel([script]), rows)
+  const t = await respond('B1', story.draft, [], from.quote, chatScript(['等待确认。'],{sides:[side(ops)]}), rows)
   assert.deepEqual(t.cuts?.map(c => [c.detail, c.referenceIssue]), [['unknown_reference', 'invalidated']])
   assert.equal(rows.filter(r => r.kind === 'candidate' && r.slot === 'routes').length, 1)
   assert.equal(rows.filter(r => r.kind === 'note').length, 0)

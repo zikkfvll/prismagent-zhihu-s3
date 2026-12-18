@@ -14,12 +14,18 @@ export interface RetryContext {
   affordable: boolean
   uncertain: boolean // 上一次付费调用是否可能已执行且用量未知
   planApproved: boolean
+  extraUsed?: boolean
+  remainingCalls?: number
 }
 
 // null 表示停止，0 表示可以立即纠错。等待结束后 beginAttempt 仍需重查时间、权限、额度。
 export function retryDelay(failure: Failure, ctx: RetryContext, random = Math.random): number | null {
   if (!ctx.permitted || !ctx.affordable || ctx.attempt !== 1) return null
-  if (ctx.mode === 'chat' && ctx.calls !== 1) return null
+  if (ctx.mode === 'chat') {
+    if (ctx.extraUsed !== undefined || ctx.remainingCalls !== undefined) {
+      if (ctx.extraUsed || (ctx.remainingCalls ?? 1) <= 0) return null
+    } else if (ctx.calls !== 1) return null
+  }
   if (ctx.uncertain && (ctx.mode !== 'task' || !ctx.planApproved)) return null
 
   let delay: number

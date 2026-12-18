@@ -12,6 +12,7 @@
     "study": "python study.py",
     "check": "tsc -p tsconfig.json",
     "test": "node --test \"test/**/*.test.ts\"",
+    "d1": "node src/d1/cli.ts",
     "replay": "node src/cli.ts"
   }
 }

@@ -32,7 +32,7 @@ export function registerTools(entries: readonly Registration[]) {
 }
 
 export const registry = registerTools(deepSeekTools.map(({ function: fn }) =>
-  ({ name: fn.name, v: 2, provider: { kind: 'local' } })))
+  ({ name: fn.name, v: fn.name === 'search_materials' ? 3 : 2, provider: { kind: 'local' } })))
 
 export interface SourceRef {
   readonly ref: string
@@ -52,6 +52,8 @@ export interface ToolScope {
 }
 
 export interface ScopedReader {
+  searchMaterials?(query:string): Promise<{ hits: { ref:string, kind:string, excerpt:string,
+    start:number, end:number, score:number }[], rerank:'off' }>
   // 实现已绑定主体、事项、题目版本和用途。只读取获准的那一个版本。
   read(source: SourceRef): Promise<{ id: string, version: number, text: string } | null>
 }
@@ -76,10 +78,11 @@ export interface CallContext {
 }
 
 function isRead(name: Name) {
-  return name === 'read_source' || name === 'locate_quote'
+  return name === 'read_source' || name === 'locate_quote' || name === 'search_materials'
 }
 
 function allowed(scope: ToolScope, name: Name) {
+  if (name === 'search_materials' && (scope.mode !== 'chat' || scope.role !== 'main')) return false
   return (scope.role === 'main' || (scope.role === 'expert' && isRead(name))) &&
     disposition(name, scope.mode) !== 'denied' && scope.allowed.includes(name)
 }
@@ -127,6 +130,13 @@ async function readCurrent(ctx: CallContext, name: Name, ref: string, kind?: Sou
 
 export async function requireRead(value: unknown, ctx: CallContext) {
   const call = parseRead(value)
+  if (call.name === 'search_materials') {
+    checkAccess(ctx, call.name)
+    if (!ctx.reader.searchMaterials) throw new Error('tool_denied')
+    const result = await ctx.reader.searchMaterials(call.args.query)
+    checkAccess(ctx, call.name)
+    return result
+  }
   const row = await readCurrent(ctx, call.name, call.args.ref, call.name === 'read_source' ? 'source' : undefined)
   if (call.name === 'read_source') return { ref: call.args.ref, text: row.text }
   return { ref: call.args.ref, ...locateQuote(row.text, call.args.quote) }

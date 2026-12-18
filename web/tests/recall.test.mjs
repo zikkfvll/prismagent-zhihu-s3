@@ -5,6 +5,8 @@ import { beforeEach, test } from 'node:test'
 const store = new Map()
 globalThis.localStorage = {
   getItem: key => store.get(key) ?? null,
+  get length() { return store.size },
+  key: index => [...store.keys()][index] ?? null,
   setItem: (key, value) => store.set(key, String(value)),
   removeItem: key => store.delete(key),
 }
@@ -38,6 +40,7 @@ test('fold：问句只来自 question / reply；reset 清空分段；fallback �
   assert.equal(fold([seg(0, 'a'), { type: 'question', text: 'Q' }]).question, 'Q')
   const reset = fold([seg(0, 'a'), { type: 'question', text: 'Q' }, { type: 'reset', reason: 'security_abort' }])
   assert.deepEqual([reset.segments, reset.question, reset.end.type], [[], undefined, 'reset'])
+  assert.deepEqual(fold([{ type: 'reset', reason: 'security_abort' }, seg(0, '迟到正文'), { type: 'question', text: '迟到问句' }]), reset)
   const fallback = fold([{ type: 'fallback', text: '程序提示' }])
   assert.equal(fallback.end.text, '程序提示')
   const reply = fold([seg(0, 'a'), { type: 'reply', segments: [{ idx: 0, text: 'a', cites: [] }], question: 'Q' }])
@@ -73,7 +76,7 @@ test('memoryOf：AI 整理的待确认、原话的已确认、路线带精确出
   assert.equal(byId('lean:r1').kind, 'lean')
   assert.equal(byId('route:r2'), undefined)
   assert.equal(byId('skip:deadline').status, 'refused')
-  recordConfirm(m.id, 'limit')
+  recordConfirm(m, byId('slot:limit'))
   assert.equal(memoryOf(m).find(i => i.id === 'slot:limit').status, 'confirmed')
 })
 
@@ -114,4 +117,123 @@ test('合并的背景项：只把已从现值消失的那一段列为已更正�
   // 后端保留了原值（没有真正改掉）时，不显示旧值。
   recordCorrection(m.id, { slot: 'limit', messageId: 'u2', before: '存款大概 5 万', oldValue: '家里每月补贴 1 千；存款大概 5 万' })
   assert.equal(memoryOf({ ...m }).filter(i => i.status === 'corrected').length, 1)
+})
+
+test('连续两次更正各取对应版本的原话，旧确认不能沿用到同槽位的新值', () => {
+  const m = matter()
+  const getLimit = m => memoryOf(m).find(i => i.id === 'slot:limit')
+  const first = getLimit(m)
+  recordConfirm(m, first)
+  assert.equal(getLimit(m).status, 'confirmed')
+  function change(previous, value) {
+    const text = '我手上' + value
+    const next = { ...previous, known: { ...previous.known, limit: value },
+      messages: previous.messages.map(message => message.id === 'u2' ? { ...message, text } : message) }
+    recall.recordRevision(previous, 'u2')
+    return next
+  }
+  const second = change(m, '存款大概 5 万')
+  assert.equal(getLimit(second).status, 'pending')
+  const middle = getLimit(second)
+  const third = change(second, '存款大概 12 万')
+  assert.equal(citeState(third, first.source).quote, '存款大概 2 万')
+  assert.equal(citeState(third, middle.source).quote, '存款大概 5 万')
+  assert.equal(citeState(third, first.source).now.text, '存款大概 12 万')
+  assert.equal(citeState(third, { ...first.source, version: 123 }).state, 'missing')
+  assert.equal(citeState(third, { ...middle.source, start: -5 }).state, 'missing')
+  assert.equal(citeState(third, { ...getLimit(third).source, end: 999 }).state, 'missing')
+})
+
+test('删除草稿和清空工作区一并清除本机回执与更正，不影响其他站内设置或因迟到回执复活', async () => {
+  const { createRemoteClient } = await import('../src/api/remote.ts')
+  const a = matter(), b = matter()
+  store.set('prism.theme', 'ink')
+  const fill = m => {
+    recall.recordRevision(m, 'u2')
+    turnEvents(m, m.messages[3])
+  }
+  fill(a)
+  fill(b)
+  const entries = () => [...store.keys()].filter(k => k.startsWith('prism.recall.'))
+  assert.equal(entries().length, 2)
+  let cleared = false
+  const api = createRemoteClient({ fetch: async (url, init) => {
+    const command = init.body && JSON.parse(init.body).command
+    const data = command?.type === 'profileClear' ? { cleared } : command?.type === 'deleteDraft' ? { deleted: true } : {}
+    return Response.json({ ok: true, data })
+  } })
+  await api.send({ type: 'deleteDraft', id: a.id }, null)
+  fill(a)
+  assert.deepEqual(entries(), ['prism.recall.v1.' + b.id])
+  await assert.rejects(api.clearOnlineWorkspace())
+  assert.equal(entries().length, 1)
+  cleared = true
+  await api.clearOnlineWorkspace()
+  fill(b)
+  assert.deepEqual([...store.entries()], [['prism.theme', 'ink']])
+})
+
+test('重开一题只从新开题原话推算，明确沿用的旧题背景需重新确认，不沿用旧拒谈、选项、改答链', () => {
+  const m = matter()
+  recordConfirm(m, memoryOf(m).find(i => i.id === 'slot:limit'))
+  recordCorrection(m.id, { slot: 'limit', messageId: 'u2', before: '很早以前', oldValue: '很早以前' })
+  const next = { ...m, topicBasis: { revision: 2 }, known: { ...m.known, topic: '现在是否要换城市？' },
+    knownNotes: { limit: { ...m.knownNotes.limit, carriedFromTopicRevision: 1 } },
+    routeLedger: m.routeLedger.map(route => ({ ...route, basedOnOldTopic: true })),
+    messages: [...m.messages, { id: 'u3', role: 'user', kind: 'skip', slot: 'deadline', text: '暂不回答' },
+      { id: 'u4', role: 'user', kind: 'answer', slot: 'topic', text: '现在是否要换城市？' }] }
+  const items = memoryOf(next)
+  assert.deepEqual(items.map(i => i.id), ['slot:topic', 'slot:limit'])
+  assert.equal(items[0].source.messageId, 'u4')
+  assert.equal(items[1].source.messageId, 'u2')
+  assert.equal(items[1].status, 'pending')
+  assert.deepEqual(recall.currentUsers(next).map(m => m.id), ['u4'])
+  assert.deepEqual(recall.currentUsers({ ...next, topicBasis: { revision: 3, needsReframe: true } }), [])
+})
+
+test('气泡和面板只能改当前题未变化的回答，其他页改过或换题后拒交旧草稿', () => {
+  const m = matter()
+  const target = m.messages[2]
+  assert.equal(recall.canRevise(m, target), true)
+  assert.equal(recall.canRevise(m, m.messages[0]), false)
+  assert.equal(recall.canRevise(m, { ...target, text: '我在另一页改过' }), false)
+  assert.equal(recall.canRevise({ ...m, topicBasis: { revision: 2, needsReframe: true } }, target), false)
+})
+
+test('其他标签页刚删过数据时，不等重载也不把旧回执再写回', () => {
+  const m = matter()
+  turnEvents(m, m.messages[3])
+  assert.ok(store.delete('prism.recall.v1.' + m.id))
+  recall.recordRevision(m, 'u2')
+  assert.equal(store.size, 0)
+  const b = matter()
+  store.set('prismagent.deleted-workspace', 'changed')
+  turnEvents(b, b.messages[3])
+  assert.deepEqual([...store.keys()], ['prismagent.deleted-workspace'])
+})
+
+test('合并条目展示完整整理值，回执与出处只覆盖最近一段，缺少来源时不猜', () => {
+  const m = matter()
+  m.known.limit = '家里每月补贴 1 千；存款大概 2 万'
+  const limit = memoryOf(m).find(i => i.id === 'slot:limit')
+  assert.equal(limit.text, m.known.limit)
+  assert.equal(limit.latestPart, '存款大概 2 万')
+  assert.equal(citeState(m, limit.source).quote, '存款大概 2 万')
+  const receipt = turnEvents(m, m.messages[3])[0].segment
+  assert.equal(receipt.text, '限制（最近一项）「存款大概 2 万」')
+  const uncertain = { ...m, knownNotes: { limit: { status: 'answered' } } }
+  assert.equal(memoryOf(uncertain).find(i => i.id === 'slot:limit').source.messageId, '')
+})
+
+test('重新打开完整目录后清理已过期的回执，保留同一访客现有事项与并发新建事项', async () => {
+  const { createRemoteClient } = await import('../src/api/remote.ts')
+  const expired = matter(), active = matter(), started = matter()
+  recall.recordRevision(expired, 'u2')
+  recall.recordRevision(active, 'u2')
+  const api = createRemoteClient({ fetch: async url => {
+    if (url.endsWith('/workspace')) recall.recordRevision(started, 'u2')
+    return Response.json({ ok: true, data: { state: { matters: [{ id: active.id }] } } })
+  } })
+  await api.openWorkspace()
+  assert.deepEqual([...store.keys()], [active, started].map(m => 'prism.recall.v1.' + m.id))
 })

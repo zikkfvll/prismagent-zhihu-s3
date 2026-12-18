@@ -6,5 +6,5 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "manual", "test", "../eval/src/retrieval"]
+  "include": ["src", "scripts", "manual", "test", "../eval/src/retrieval"]
 }

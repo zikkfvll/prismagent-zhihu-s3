@@ -21,6 +21,7 @@ concurrency:
 env:
   MODEL_MODE: fake
   ZHIHU_MODE: fake
+  ONNXRUNTIME_NODE_INSTALL: skip
   WRANGLER_SEND_METRICS: 'false'
 
 jobs:

@@ -26,6 +26,7 @@ export type MemoryItem = {
   text: string
   status: 'confirmed' | 'pending' | 'corrected' | 'refused'
   source: Cite
+  latestPart?: string
   supersededBy?: string
 }
 
@@ -35,13 +36,14 @@ export type RecallMessage = {
 }
 export type RecallMatter = {
   id: string
+  topicBasis?: { revision?: number; needsReframe?: boolean }
   known: Partial<Record<string, string>>
-  knownNotes?: Partial<Record<string, { status: string; source?: string; turn?: number }>>
+  knownNotes?: Partial<Record<string, { status: string; source?: string; turn?: number; carriedFromTopicRevision?: number }>>
   messages: RecallMessage[]
   profiles?: { id: string; text: string; slot?: string }[]
-  routeLedger?: { id: string; label: string; status: string; lean: boolean; quote?: string; sourceMessageId?: string }[]
+  routeLedger?: { id: string; label: string; status: string; lean: boolean; basedOnOldTopic?: boolean; quote?: string; sourceMessageId?: string }[]
 }
-type Correction = { slot: string; messageId: string; before: string; oldValue: string }
+type Correction = { revision?: number; slot: string; messageId: string; before: string; oldValue: string }
 type Saved = { receipts: Record<string, Segment[]>; corrections: Correction[]; confirmed: string[] }
 
 export const slotLabels: Record<string, string> = {
@@ -72,39 +74,116 @@ const parts = (text: string) => text.split('；').map(part => part.trim()).filte
 
 // ---------- 本机存储（模拟） ----------
 const memo = new Map<string, Saved>()
-const key = (matterId: string) => 'prism.recall.v1.' + matterId
+const prefix = 'prism.recall.v1.'
+const key = (matterId: string) => prefix + matterId
+const retired = new Set<string>()
+const persisted = new Set<string>()
+export const deletedWorkspaceKey = 'prismagent.deleted-workspace'
+const epoch = () => { try { return localStorage.getItem(deletedWorkspaceKey) } catch { return null } }
+const opened = epoch()
+
+export function localRecallIds() {
+  const ids = new Set(memo.keys())
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i)
+      if (name?.startsWith(prefix)) ids.add(name.slice(prefix.length))
+    }
+  } catch { /* 本机存储不可用时仍清除内存 */ }
+  return ids
+}
+
+/** 收到删除回执或完整目录确认已不可见才清理，旧标签页不能把回执再写回。 */
+export function forgetRecall(matterId?: string) {
+  for (const id of matterId ? [matterId] : localRecallIds()) {
+    retired.add(id)
+    memo.delete(id)
+    persisted.delete(id)
+    try { localStorage.removeItem(key(id)) } catch { /* 本机存储不可用 */ }
+  }
+  derived = new WeakMap()
+  if (focus) recallFocus.set(null)
+}
+if (typeof window !== 'undefined') window.addEventListener('storage', event => {
+  if (event.key?.startsWith(prefix) && event.newValue === null) forgetRecall(event.key.slice(prefix.length))
+})
+
 function saved(matterId: string): Saved {
   let value = memo.get(matterId)
   if (!value) {
-    try { value = JSON.parse(localStorage.getItem(key(matterId)) ?? 'null') ?? undefined } catch { /* 读不到就从空开始 */ }
-    value = { receipts: {}, corrections: [], confirmed: [], ...value }
+    try {
+      value = JSON.parse(localStorage.getItem(key(matterId)) ?? 'null') ?? undefined
+      if (value) persisted.add(matterId)
+    } catch { /* 读不到就从空开始 */ }
+    value = { receipts: value?.receipts ?? {}, corrections: Array.isArray(value?.corrections) ? value.corrections : [],
+      confirmed: Array.isArray(value?.confirmed) ? value.confirmed : [] }
     memo.set(matterId, value)
   }
   return value
 }
 function save(matterId: string, change: (value: Saved) => void) {
+  if (retired.has(matterId) || epoch() !== opened) return
   const value = saved(matterId)
+  try {
+    if (persisted.has(matterId) && !localStorage.getItem(key(matterId))) return forgetRecall(matterId)
+  } catch { /* 本机存储不可用 */ }
   change(value)
   derived = new WeakMap()
-  try { localStorage.setItem(key(matterId), JSON.stringify(value)) } catch { /* 存不下就只在本页有效 */ }
+  try {
+    localStorage.setItem(key(matterId), JSON.stringify(value))
+    persisted.add(matterId)
+  } catch { /* 存不下就只在本页有效 */ }
 }
 export function recordCorrection(matterId: string, correction: Correction) {
   save(matterId, value => { value.corrections.push(correction) })
 }
-export function recordConfirm(matterId: string, slot: string) {
-  save(matterId, value => { if (!value.confirmed.includes(slot)) value.confirmed.push(slot) })
+/** 气泡「修改回答」和面板「更正」共用，按改前快照冻结原话及对应条目。 */
+export function recordRevision(matter: RecallMatter, messageId: string) {
+  const before = matter.messages.find(m => m.id === messageId && m.role === 'user')?.text
+  if (!before) return
+  const revision = matter.topicBasis?.revision ?? 1
+  const items = memoryOf(matter).filter(i => i.id.startsWith('slot:') && i.source.messageId === messageId)
+  const changes = items.map(i => ({ slot: slotOf(i), oldValue: i.latestPart ?? i.text }))
+  if (!changes.length) changes.push({ slot: '', oldValue: '' })
+  save(matter.id, value => {
+    for (const change of changes) value.corrections.push({ revision, messageId, before, ...change })
+  })
+}
+const confirmation = (matter: RecallMatter, item: MemoryItem) =>
+  [item.id, matter.topicBasis?.revision ?? 1, item.source.messageId, item.source.version, version(item.text)].join(':')
+export function recordConfirm(matter: RecallMatter, item: MemoryItem) {
+  save(matter.id, value => {
+    value.confirmed = value.confirmed.filter(stamp => !stamp.startsWith(item.id + ':'))
+    value.confirmed.push(confirmation(matter, item))
+  })
 }
 
 // ---------- 记忆条目 ----------
 let derived = new WeakMap<object, MemoryItem[]>()
-const users = (matter: RecallMatter) => matter.messages.filter(m => m.role === 'user' && !m.via)
+export function currentUsers(matter: RecallMatter) {
+  if (matter.topicBasis?.needsReframe) return []
+  const users = matter.messages.filter(m => m.role === 'user' && !m.via)
+  if ((matter.topicBasis?.revision ?? 1) === 1) return users
+  const opening = last(users, message => message.slot === 'topic')
+  return opening ? users.slice(users.indexOf(opening)) : []
+}
+
+/** 只允许改当前题尚未变化的普通回答，开题、旧题和已被其他页改过的草稿都不提交。 */
+export function canRevise(matter: RecallMatter, before: Pick<RecallMessage, 'id' | 'text'>) {
+  return currentUsers(matter).some((m, index) => index > 0 && m.id === before.id && m.text === before.text &&
+    (m.kind === 'answer' || m.kind === 'skip'))
+}
 
 /** 现行条目的原话：AI 整理的看 knownNotes.source，主张看开场原话，其余找最后一条同槽位或含此值的回答。 */
 export function sourceOf(matter: RecallMatter, slot: string, value: string) {
-  const answers = users(matter)
+  const answers = currentUsers(matter)
   const note = matter.knownNotes?.[slot]
-  return (note?.source ? matter.messages.find(m => m.id === note.source) : undefined)
-    ?? (slot === 'topic' ? answers[0] : undefined)
+  if (note) {
+    if (!note.source) return undefined
+    const source = note.carriedFromTopicRevision ? matter.messages : answers
+    return source.find(m => m.id === note.source && m.role === 'user')
+  }
+  return (slot === 'topic' ? answers[0] : undefined)
     ?? last(answers, m => m.kind === 'answer' && m.slot === slot)
     ?? last(answers, m => m.kind === 'answer' && !!value && m.text.includes(value))
 }
@@ -119,13 +198,17 @@ export function memoryOf(matter: RecallMatter): MemoryItem[] {
     const note = matter.knownNotes?.[slot]
     const source = sourceOf(matter, slot, value)
     const text = note?.status === 'none' ? '没有' : note?.status === 'unsure' ? '还不确定' : value
-    const pending = !!note && slot !== 'topic' && !confirmed.includes(slot)
-    items.push({ id: 'slot:' + slot, kind: kindOf(slot), text, status: pending ? 'pending' : 'confirmed',
-      source: source ? span(source, value) : none })
+    // 后端给多段背景的来源只覆盖末段，整项可以展示，引用和改答只针对最近的原话。
+    const entries = note && ['limit', 'deadline', 'experience'].includes(slot) ? parts(value) : []
+    const latestPart = entries.length > 1 ? entries.at(-1) : undefined
+    const item: MemoryItem = { id: 'slot:' + slot, kind: kindOf(slot), text, status: 'confirmed',
+      source: source ? span(source, latestPart ?? value) : none, ...(latestPart && { latestPart }) }
+    if (note && slot !== 'topic' && !confirmed.includes(confirmation(matter, item))) item.status = 'pending'
+    items.push(item)
     // 同一槽位的更正链：只列出已从现值里消失的那几段（后端合并的三项背景按「；」分段，别的回答的内容仍在现值里），
     // 旧值依次指向更新的值，最后指向现行条目。
     const kept = new Set(parts(value))
-    const chain = corrections.filter(c => c.slot === slot)
+    const chain = corrections.filter(c => c.slot === slot && (c.revision ?? 1) === (matter.topicBasis?.revision ?? 1))
       .map(c => ({ ...c, oldValue: parts(c.oldValue).filter(part => !kept.has(part)).join('；') })).filter(c => c.oldValue)
     chain.forEach((c, i) => {
       const at = c.before.indexOf(c.oldValue)
@@ -137,14 +220,14 @@ export function memoryOf(matter: RecallMatter): MemoryItem[] {
   }
   // 路线台账自带原话摘录：候选算待确认，认可的算已确认；标了倾向的再记一条倾向。
   for (const route of matter.routeLedger ?? []) {
-    if (route.status !== 'accepted' && route.status !== 'candidate') continue
+    if (route.basedOnOldTopic || route.status !== 'accepted' && route.status !== 'candidate') continue
     const message = matter.messages.find(m => m.id === route.sourceMessageId)
     const source = message ? span(message, route.quote || route.label) : none
     const status = route.status === 'accepted' ? 'confirmed' : 'pending'
     items.push({ id: 'route:' + route.id, kind: 'fact', text: route.label, status, source })
     if (route.lean) items.push({ id: 'lean:' + route.id, kind: 'lean', text: route.label, status, source })
   }
-  for (const m of users(matter)) {
+  for (const m of currentUsers(matter)) {
     if (m.kind === 'skip' && m.slot && !matter.known[m.slot] && !items.some(i => i.id === 'skip:' + m.slot)) {
       items.push({ id: 'skip:' + m.slot, kind: 'refusal', text: slotLabels[m.slot] ?? m.slot, status: 'refused', source: span(m, '') })
     }
@@ -166,14 +249,19 @@ export type CiteState = { state: 'current' | 'corrected' | 'missing'; now?: Memo
 /** 引用当前是否仍是现行依据。原话被更正（摘要对不上且本机有更正记录）或落在已更正条目上，都算「已被更正」。 */
 export function citeState(matter: RecallMatter, cite: Cite): CiteState {
   const message = matter.messages.find(m => m.id === cite.messageId)
-  if (!message) return { state: 'missing' }
+  if (!message || !Number.isInteger(cite.start) || !Number.isInteger(cite.end) || cite.start < 0 || cite.start >= cite.end) return { state: 'missing' }
   const memory = memoryOf(matter)
   const current = (slot: string) => memory.find(i => i.id === 'slot:' + slot)
   if (version(message.text) !== cite.version) {
-    const fix = last(saved(matter.id).corrections, c => c.messageId === cite.messageId)
-    if (!fix) return { state: 'missing' }
-    return { state: 'corrected', now: current(fix.slot), quote: fix.before.slice(cite.start, cite.end) }
+    const fixes = saved(matter.id).corrections.filter(c => c.messageId === cite.messageId && version(c.before) === cite.version)
+    const before = fixes.at(-1)?.before
+    if (!before || cite.end > before.length) return { state: 'missing' }
+    const quote = before.slice(cite.start, cite.end)
+    const fix = fixes.length === 1 ? fixes[0] : last(fixes, c => c.oldValue === quote)
+    const now = fix && (fix.revision ?? 1) === (matter.topicBasis?.revision ?? 1) ? current(fix.slot) : undefined
+    return { state: 'corrected', now, quote }
   }
+  if (cite.end > message.text.length) return { state: 'missing' }
   const quote = message.text.slice(cite.start, cite.end)
   const hits = memory.filter(i => i.source.messageId === cite.messageId && i.source.start < cite.end && cite.start < i.source.end)
   if (hits.length && hits.every(i => i.status === 'corrected')) return { state: 'corrected', now: current(slotOf(hits[0])), quote }
@@ -190,7 +278,7 @@ function receipts(matter: RecallMatter, message: RecallMessage): Segment[] {
   if (message.reflection) segments.push({ idx: 0, text: message.reflection, cites: [{ ...span(answer, ''), ref: 'c' + ++n }] })
   const items = memoryOf(matter).filter(i => i.source.messageId === answer.id && i.status !== 'corrected')
   // 每记下一项是一段，角标紧跟在这一项后面。
-  for (const i of items) segments.push({ idx: segments.length, text: `${labelOf(i)}「${short(i.text)}」`, cites: [{ ...i.source, ref: 'c' + ++n }] })
+  for (const i of items) segments.push({ idx: segments.length, text: `${labelOf(i)}${i.latestPart ? '（最近一项）' : ''}「${short(i.latestPart ?? i.text)}」`, cites: [{ ...i.source, ref: 'c' + ++n }] })
   return segments
 }
 
@@ -217,6 +305,7 @@ export function turnEvents(matter: RecallMatter, message: RecallMessage): TurnEv
 export function fold(events: TurnEvent[]) {
   let segments: Segment[] = [], question: string | undefined, end: TurnEvent | undefined
   for (const e of events) {
+    if (end?.type === 'reset' || end?.type === 'fallback') break
     if (e.type === 'segment') segments = [...segments.filter(s => s.idx !== e.segment.idx), e.segment].sort((a, b) => a.idx - b.idx)
     else if (e.type === 'question') question = e.text
     else if (e.type === 'reply') { segments = e.segments; question = e.question ?? question; end = e }

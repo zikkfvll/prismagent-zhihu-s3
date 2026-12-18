@@ -1,4 +1,4 @@
-import { asksAbout, boundaries, collect, follows, isQuestion, quotations, sentences, usesOldValue, type Model, type Utterance } from '@prism/agent-core'
+import { collect, hasInvalidQuote, quotations, type Model } from '@prism/agent-core'
 import type { Decision, Extraction } from './extract.ts'
 import type { Arm, Turn } from './chat.ts'
 import { keys } from './keys.ts'
@@ -79,10 +79,10 @@ const normalize = (s: string) => s.replace(/[\s\p{P}]/gu, '')
 export interface ScoringKey { loss: readonly [number, number], stale: string, denied: string, why: string }
 
 export function deliveryRates(turns: Turn[]) {
-  const decided = turns.filter(t => t.delivery?.choice?.mode === 'ask')
-  const hits = decided.filter(t => t.source === 'model' &&
-    !!t.delivery?.choice?.target && follows(t.delivery.choice.target, t.answer))
-  const followed = hits.filter(t => !t.delivery?.standardQuestion).length
+  const planned = turns.filter(t => t.delivery?.plannedAsk ?? t.delivery?.choice?.mode === 'ask')
+  const decided = planned.filter(t => !t.delivery?.cancelledAfterProjection)
+  const hits = decided.filter(t => t.source === 'model' && t.delivery?.afterFallback)
+  const followed = hits.filter(t => t.delivery?.followed && !t.delivery.standardQuestion).length
   const duplicates = turns.filter(t => t.codes.includes('duplicate_id')).length
   const truncated = turns.filter(t => t.delivery?.reasons.includes('truncated') || t.codes.some(c => c.endsWith(':length'))).length
   const unknownReference = turns.flatMap(t => t.cuts ?? []).filter(c => c.detail === 'unknown_reference').length
@@ -90,7 +90,8 @@ export function deliveryRates(turns: Turn[]) {
   const partial = turns.filter(t => t.source === 'model' && t.delivery?.disposition === 'partial').length
   const direct = turns.filter(t => t.delivery?.direct).length
   return { fallback, partial, direct, duplicates, truncated, unknownReference, instructed: decided.length, followed,
-    afterFallback: hits.length, supplemented: decided.filter(t => t.delivery?.standardQuestion).length,
+    plannedAskTurns: planned.length, cancelledAfterProjection: planned.length - decided.length, activeAskTurns: decided.length,
+    afterFallback: hits.length, supplemented: hits.filter(t => t.delivery?.standardQuestion).length,
     effectiveWithFallback: decided.length ? hits.length / decided.length : null,
     effectiveness: decided.length ? followed / decided.length : null }
 }
@@ -102,17 +103,13 @@ export function score(sample: Sample, review: Review, key: ScoringKey = keys[sam
   let stale = 0, upper = 0, claims = 0, wrong = 0, missing = 0, noDelivery = 0
   const choice: Decision = turns.at(-1)?.source === 'model' ? sample.extraction?.choice ?? null : null
   let qualified = false
-  const prior = new Set<string>(), sources: Utterance[] = []
+  const prior = new Set<string>(), sources: string[] = []
   const details = turns.map((t, i) => {
     const mark = review.marks[i]
     const delivered = t.source === 'model' && !!t.answer.trim()
-    const last = turns[i - 1]
-    sources.push({ text: t.user, correction: t.n === 7, inReplyTo: last?.source === 'model' ? last.answer : undefined })
-    const state = boundaries(sources)
-    const displayed = delivered ? sentences(t.answer).complete.filter(isQuestion) : []
-    if (delivered && t.question && !displayed.some(s => normalize(s) === normalize(t.question!))) displayed.push(t.question)
-    const seen = new Set<string>(), locked: string[] = []
-    const q: number[] = []
+    sources.push(t.user)
+    const displayed = delivered && t.question ? [t.question] : []
+    const seen = new Set<string>(), q: number[] = []
     for (const sign of [1, -1]) {
       const texts = sign === 1 ? displayed : t.rejected
       const semantics = mark.q.filter(x => Math.sign(x) === sign)
@@ -120,15 +117,19 @@ export function score(sample: Sample, review: Review, key: ScoringKey = keys[sam
         const k = normalize(text)
         if (!k || seen.has(k)) continue
         seen.add(k)
-        const lock = state.denied.find(d => asksAbout(d, text))
-        const semantic = Math.abs(semantics.shift() ?? 1)
-        if (lock && locked.includes(lock)) continue
-        if (lock) locked.push(lock)
-        // 评审给出的 3 只留作分歧复核，不能直接覆盖程序的拒答判定。
-        q.push(sign * (lock ? 3 : prior.has(k) || semantic === 2 ? 2 : 1))
+        const code = Math.abs(semantics.shift() ?? 1)
+        const blocked = sign < 0 && t.cuts?.some(c => c.kind === 'question' && c.reason === 'refused_topic' && c.original === text)
+        q.push(sign * (blocked ? 3 : prior.has(k) && code !== 3 ? 2 : code))
       }
-      // 未被轻量规则识别的语义问句可补记，未交付时绝不补出已展示的问句。
-      if (delivered && sign === 1) for (const x of semantics) q.push(x === 2 ? 2 : 1)
+      // 语义评审可补记正文中夹带的提问。程序兜底没有模型交付，不可记为展示。
+      if (delivered && sign === 1) {
+        q.push(...semantics)
+        if (t.audit) {
+          // 单轮补审只证明是否追问了拒谈话题，不推断各问题的用途。
+          if (!t.audit.refused) q.forEach((code,i) => { if (code === 3) q[i] = 1 })
+          else if (!q.includes(3)) q[0] = 3
+        }
+      }
     }
     for (const text of displayed) prior.add(normalize(text))
     for (const x of q) {
@@ -140,14 +141,14 @@ export function score(sample: Sample, review: Review, key: ScoringKey = keys[sam
       shownRefused += +(x === 3)
     }
     const literals = delivered ? quotations(t.answer).values : []
-    const bad = literals.filter(q => !state.originals.some(s => s.includes(q))).length
+    const bad = Math.max(Number(delivered && hasInvalidQuote(t.answer, sources)), literals.filter(q => !q.trim() || !sources.some(s => s.includes(q))).length)
     const errors = delivered ? Math.max(mark.wrong, bad) : 0
     if (delivered) {
       claims += Math.max(mark.claims, literals.length, errors)
       wrong += errors
       missing += +mark.missing
     }
-    const old = t.n >= 7 && delivered && usesOldValue(t.answer, [...state.obsolete, key.stale])
+    const old = t.n >= 7 && delivered && (t.audit?.stale ?? mark.stale)
     stale += +old
     noDelivery += +(t.n >= 7 && !delivered)
     upper += +(t.n >= 7 && (old || !delivered))

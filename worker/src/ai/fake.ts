@@ -46,7 +46,8 @@ function chatSample(spec: RunSpec): A1Chat {
   const order = guide?.questions.map(q => q.slot) ?? chatSlots
   const notes: A1Chat['notes'] = []
   const questions = (spec.transcript ?? []).filter(entry => entry.role === 'ai' && !entry.basedOnOldTopic)
-  const previous = questions.at(-1)?.text
+  // 改答时后面还有别的问答。只用目标原话同一轮的最后一问判断槽位。
+  const previous = questions.filter(entry => entry.turn === user?.turn).at(-1)?.text
   const questionFor = (key: Slot) => fallbackQuestion(state.topic, facts, key).title
   const slot = user?.slot ?? (!guide && previous ? order.find(key => questionFor(key) === previous) : undefined)
     ?? order.find(key => !facts[key])

@@ -42,7 +42,7 @@ export function retractAnswer(context: CommandContext): CommandResult {
   if (!item && !remove.length) throw new ApiError(404, 'NOT_FOUND', '找不到这项已了解信息。')
   sql.exec(`INSERT INTO checklist_item(matter_id,slot,status,origin,updated_at,topic_revision) VALUES(?,?,'retracted','profile',?,${CURRENT_TOPIC})
     ON CONFLICT(matter_id,topic_revision,slot) DO UPDATE SET carried_from_topic_revision=NULL, status='retracted',value_text=NULL,profile_id=NULL,note_status=NULL,
-    source_message_id=NULL,updated_at=excluded.updated_at`, matterId, slot, now)
+    source_message_id=NULL,background_sources_json=NULL,updated_at=excluded.updated_at`, matterId, slot, now)
   for (const profile of remove) sql.exec('DELETE FROM profile_snapshot WHERE matter_id=? AND profile_id=?', matterId, profile.id)
   retireQuestions(context, '已撤回，问题已更新。')
   const loss = '已撤回「' + slots[slot] + '」，了解清单已重新计算。'

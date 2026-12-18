@@ -173,20 +173,24 @@ export function mysqlRetrieval(db: Db, encoder: Encoder, clock = Date.now, optio
     },
   }
 
-  async function create(scope: Scope) {
+  async function create(scope: Scope, authorize?: (tx:Db) => Promise<void>) {
     const s = bind(scope)
-    await sql`insert into retrieval_scope (scope_id, owner_id, matter_id, topic, purpose, grant_version,
-      index_id, chunk_version, vector_version, revision)
-      values (${space(s)}, ${s.owner}, ${s.matter}, ${s.topic}, ${s.purpose}, ${s.grant}, ${randomUUID()},
-        ${CHUNK_VERSION}, ${field(encoder.version)}, 1)
-      on duplicate key update scope_id = scope_id`.execute(db)
-    const snap = await snapshot(db, s)
-    if (!snap) throw new Error('grant_mismatch')
-    assertEncoder(snap, encoder)
-    return snap
+    async function apply(tx:Db) {
+      await authorize?.(tx)
+      await sql`insert into retrieval_scope (scope_id, owner_id, matter_id, topic, purpose, grant_version,
+        index_id, chunk_version, vector_version, revision)
+        values (${space(s)}, ${s.owner}, ${s.matter}, ${s.topic}, ${s.purpose}, ${s.grant}, ${randomUUID()},
+          ${CHUNK_VERSION}, ${field(encoder.version)}, 1)
+        on duplicate key update scope_id = scope_id`.execute(tx)
+      const snap = await snapshot(tx, s)
+      if (!snap) throw new Error('grant_mismatch')
+      assertEncoder(snap, encoder)
+      return snap
+    }
+    return authorize ? db.transaction().execute(apply) : apply(db)
   }
 
-  async function put(scope: Scope, input: Material) {
+  async function put(scope: Scope, input: Material, authorize?: (tx:Db) => Promise<void>) {
     const src = { ...input }, s = bind(scope)
     if (src.kind !== 'material') throw new Error('non_persistent_source')
     validate(src)
@@ -195,6 +199,7 @@ export function mysqlRetrieval(db: Db, encoder: Encoder, clock = Date.now, optio
     assertEncoder(snap, encoder)
     const parts = await prepare(src, encoder, snap.index, snap.chunkVersion)
     await db.transaction().execute(async tx => {
+      await authorize?.(tx)
       const now = await snapshot(tx, s, true)
       if (!now || now.index !== snap.index) throw new Error('stale_index')
       const { rows: blocked } = await sql`select 1 from retrieval_denial
@@ -221,21 +226,26 @@ export function mysqlRetrieval(db: Db, encoder: Encoder, clock = Date.now, optio
     cache?.invalidate(snap.index, src.id)
   }
 
-  async function invalidate(scope: Scope, id: string, reason: 'revoke' | 'delete') {
+  async function invalidate(scope: Scope, id: string, reason: 'revoke' | 'delete',
+    change?: { authorize(tx:Db):Promise<void>, nextGrant:number, beforeCommit?(tx:Db):Promise<void> }) {
     const s = bind(scope)
     field(id)
     if (reason !== 'delete' && reason !== 'revoke') throw new Error('invalid_reason')
     const column = sql.id(reason === 'delete' ? 'deleted_at' : 'revoked_at')
     const index = await db.transaction().execute(async tx => {
+      await change?.authorize(tx)
       const active = await snapshot(tx, s, true)
+      if (!active && change) throw new Error('grant_mismatch')
       if (!active) return false
       const at = time(clock())
       const target = sql`scope_id = ${space(s)} and source_id = ${id}`
       const where = reason === 'delete' ? target : sql`${target} and grant_version = ${s.grant}`
       const { rows: head } = await sql`select 1 from retrieval_head where ${where} for update`.execute(tx)
+      if (!head.length && change) throw new Error('source_unavailable')
       if (head.length) {
         const { numAffectedRows } = await sql`update retrieval_head set ${column} = ${at}
           where ${where} and ${column} is null`.execute(tx)
+        if (!numAffectedRows && change) throw new Error('source_unavailable')
         if (!numAffectedRows) return false
       } else {
         const { rows: prior } = await sql`select 1 from retrieval_denial
@@ -249,7 +259,18 @@ export function mysqlRetrieval(db: Db, encoder: Encoder, clock = Date.now, optio
         await sql`delete from retrieval_chunk where ${target}`.execute(tx)
         await sql`delete from retrieval_source where ${target}`.execute(tx)
       }
+      if (change) {
+        // 单条撤销只迁移当前仍获准的材料。旧授权从此不能再读，旧墓碑也不得复活。
+        const next = uint(change.nextGrant,s.grant+1)
+        await sql`update retrieval_chunk c join retrieval_head h using(scope_id,source_id,source_version)
+          set c.grant_version=${next} where c.scope_id=${space(s)} and c.index_id=${active.index} and
+          c.grant_version=${s.grant} and h.grant_version=${s.grant} and ${live}`.execute(tx)
+        await sql`update retrieval_head h set grant_version=${next} where h.scope_id=${space(s)}
+          and h.grant_version=${s.grant} and ${live}`.execute(tx)
+        await sql`update retrieval_scope s set grant_version=${next} where ${identity(s)}`.execute(tx)
+      }
       await sql`update retrieval_scope set revision = revision + 1 where scope_id = ${space(s)}`.execute(tx)
+      await change?.beforeCommit?.(tx)
       return active.index
     })
     if (index) cache?.invalidate(index, id)

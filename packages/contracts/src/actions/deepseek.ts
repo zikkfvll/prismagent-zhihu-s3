@@ -1,9 +1,30 @@
 import { arr, compile, lit, obj, union, type Schema } from '@earendil-works/pi-schema'
 import { next, parameters, parseBatch, permission, steps, text, type Mode, type ToolCall } from './index.ts'
 
+export function chatEndTools(opts: { taskMode?: boolean, mode: 'ask' | 'stop' | 'independent', targetRef?: string, citeRefs: readonly string[] }) {
+  const citeItem = opts.citeRefs.length ? { type: 'string', enum: [...opts.citeRefs] } : { type: 'string', pattern: '\\S' }
+  const segments = { type: 'array', items: { type: 'object', properties: { cites: { type: 'array', items: citeItem }, text: { type: 'string', pattern: '\\S' } }, required: ['cites', 'text'], additionalProperties: false } }
+  const fn = (name: string, description: string, properties: Record<string, unknown>) => ({
+    type: 'function' as const, function: { name, strict: true as const, description, parameters: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false } },
+  })
+  const links = strict(next)
+  if (opts.taskMode === false) {
+    const row = links.items as Schema
+    const fields = row.properties as Record<string,Schema>
+    fields.command = {...fields.command, enum:['open_lab','open_board']}
+  }
+  const answerSpec = fn('answer', '分段答复。每段先给 cites 再写 text，≤4 段每段≤300字；无后续入口 next 传 []。', { segments, next: links })
+  const askSpec = fn('ask_user', '先分段陈述分析（segments，可空），再在 question 提出唯一自然问句。', {
+    ...(opts.mode === 'ask' && opts.targetRef ? { target: { type: 'string', enum: [opts.targetRef] } } : {}),
+    segments, question: { type: 'string', pattern: '\\S' },
+  })
+  return opts.mode === 'ask' ? [askSpec] : opts.mode === 'stop' ? [answerSpec] : [answerSpec, askSpec]
+}
+
 type Name = ToolCall['name']
 const wire = {
   ...parameters,
+  search_materials: obj({ query:text }),
   answer: obj({ cites: arr(text), text, next }),
   request_permission: obj({ request: permission }),
   plan: obj({ steps, change: union([obj({ kind: lit('initial') }), obj({ kind: lit('revision'), change_reason: text })]) }),
@@ -45,6 +66,7 @@ const descriptions: Record<Name, string> = {
   report: '任务结束。标明依据、核实程度和遗留疑问。',
   delegate: '提出调研意图，inputs 只使用本次给出的材料代号。',
   read_source: '读取一个当前许可的来源。ref 必须是本次代号。',
+  search_materials: '在本轮授权的本地材料中按关键词查找，query 为 1 至 256 个字。仅结果中的 s 代号可作材料引用。',
   locate_quote: '在指定代号的原文里精确定位一段唯一的连续引文。',
 }
 
