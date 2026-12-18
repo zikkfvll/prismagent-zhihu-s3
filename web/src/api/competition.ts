@@ -1,7 +1,8 @@
 export { setCompetitionReact } from '../ui/competitionReact'
 export { LabScenarioWorkspace, LabVariableMetadata } from '../ui/labScenario'
 export { ExplanationDetails, LabResultExplanation, ChangeComparison } from '../ui/explanations'
-export { ModelSettings } from '../v2/ModelSettings'
+import { ModelSettings } from '../v2/ModelSettings'
+export { ModelSettings }
 export { ConditionLedger, LedgerCompareTable, LedgerNotebookReasons, LedgerReasonEdit, RouteLedger, Thinking, TopicBasisBanner, TopicChangeChoices, duplicateScenarioNotice, withThinking } from '../ui/ledger'
 import type { ConditionSuggestions } from './conditionView'
 export { defaultLabConditionIds, presentLabConditions, routeConditionSuggestions, routeLabVariables } from './conditionView'
@@ -247,13 +248,18 @@ export function onlineDataPanel({React,H,api,notify}: any) {
     } catch (err) { notify(err instanceof Error ? err.message : '操作失败，请重试。') }
     finally { setBusy(false) }
   }
-  return H('section',{className:'v2-profile-data'},H('h2',null,'数据管理'),
+  const flags = getBetaFlags()
+  const settings = isP1Backend() && flags.isolated && !flags.readonly && api.modelSettings &&
+    H(ModelSettings, { react: React, demo: false, service: api.modelSettings, isolated: true,
+      resumeDraft: location.hash === '#/profile/api' ? () => { location.hash = '#/' } : undefined })
+  const panel = H('section',{className:'v2-profile-data'},H('h2',null,'数据管理'),
     H('p',null,'档案和决策按当前匿名访客保存。'),
     H('button',{className:'v2-secondary',disabled:busy,onClick:()=>act(false)},'导出数据'),
     H('button',{className:'v2-secondary',disabled:busy,onClick:()=>setConfirm(true)},'删除在线数据'),
-    confirm && H('div',{role:'alert'},H('p',null,'删除当前访客的所有决策、档案和个人 API 密钥？此操作无法撤销。'),
+    confirm && H('div',{role:'alert'},H('p',null,isP1Backend() ? '删除当前访客的所有事项？此操作无法撤销。个人 API 请单独移除。' : '删除当前访客的所有决策、档案和个人 API 密钥？此操作无法撤销。'),
       H('button',{disabled:busy,onClick:()=>setConfirm(false)},'取消'),
       H('button',{disabled:busy,onClick:()=>act(true)},'确认删除')))
+  return settings ? H(React.Fragment, null, settings, panel) : panel
 }
 export { RecallAnswer, RecallMissing, RecallText, RecallValue } from '../ui/recall'
 export { canRevise, recordRevision } from './recall'

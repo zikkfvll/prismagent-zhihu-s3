@@ -3,6 +3,7 @@
 import type {
   Command, MatterConnection, OnlineMatterEvent, OnlinePrismClient, Reply,
 } from './client.ts'
+import type { ModelService } from './modelSettings.ts'
 import { ApiError, defaultBackoff, guard } from './remote.ts'
 import { getBetaFlags, updateBetaFlags } from './p1Flags.ts'
 import { notifyBetaAccessCheck } from '../ui/betaAccess.ts'
@@ -233,6 +234,9 @@ export class P1SseParser {
 
 export function mapP1Error(status: number, body: { error?: string } | null, retryAfterSeconds?: number): ApiError {
   const code = body?.error ?? 'unavailable'
+  if (status === 422 && code === 'personal_api_required') {
+    return new ApiError(422, { code: 'RULE_VIOLATION', message: '免费新事项已用完，请设置 DeepSeek API Key。已有事项仍可打开。', details: { reason: code } })
+  }
   if (status === 401) {
     return new ApiError(401, { code: 'UNAUTHENTICATED', message: '会话已失效，请重新打开页面。' })
   }
@@ -622,12 +626,39 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
           sessionReady = false
           notifyBetaAccessCheck()
         }
+        // A quota rejection also confirms support, so a failed settings GET can show Retry.
+        if (res.status === 422 && body?.error === 'personal_api_required' && getBetaFlags().isolated) {
+          updateBetaFlags({ personalApi: true })
+        }
         const retrySec = Number(res.headers.get('Retry-After')) || undefined
         throw mapP1Error(res.status, body, retrySec)
       }
       return { status: res.status, data: body }
     } finally {
       clearTimeout(timer)
+    }
+  }
+
+  // Only isolated live servers expose this endpoint. A 404 leaves fake and older builds unchanged.
+  const modelSettings: ModelService = async change => {
+    await ensureSession()
+    const { isolated, readonly, personalApi } = getBetaFlags()
+    if (!isolated || readonly || (change && !personalApi)) throw Error('个人 API 暂不可用。')
+    try {
+      const { data } = await rawFetch('/model-access', change ? {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: change.config?.key ?? null }),
+      } : { method: 'GET' })
+      if (!Number.isInteger(data?.remaining) || data.remaining < 0 || data.remaining > 2 ||
+          typeof data.configured !== 'boolean' || (data.configured &&
+          (typeof data.lastFour !== 'string' || data.lastFour.length !== 4))) throw Error()
+      updateBetaFlags({ personalApi: true })
+      return { remaining: data.remaining, revision: 0, config: data.configured ? {
+        protocol: 'chat', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', lastFour: data.lastFour,
+      } : null }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) updateBetaFlags({ personalApi: false })
+      throw Error('无法更新个人 API，请检查配置后重试。')
     }
   }
 
@@ -820,6 +851,20 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
 
     // 短窗口等待快速失败（429/403/400/503 只读或假模型即时返回）；真实模型长流立刻返回交由 SSE 接管。
     await Promise.race([wrapped, sleep(chatFastFailMs)])
+    // Do not clear the home draft until the server accepts this new matter.
+    // A visible snapshot lets SSE take over before a slow model finishes.
+    if (opening && getBetaFlags().isolated && !settled) {
+      const accepted = async () => {
+        while (!settled) {
+          try {
+            const { data } = await rawFetch(`/matters/${encodeURIComponent(matterId)}`)
+            if (data?.messages?.length) return
+          } catch { /* Admission may still be pending. The POST owns the error. */ }
+          if (!settled) await sleep(500)
+        }
+      }
+      await Promise.race([wrapped, accepted()])
+    }
     if (settled && syncError) throw syncError
   }
 
@@ -1365,6 +1410,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
 
   return {
     decisionStep,
+    modelSettings,
     read: () => buildWorkspace(),
     openWorkspace: async (_onRetry, signal) => buildWorkspace(signal),
     execute,

@@ -14,12 +14,14 @@ export function ModelSettings({
   used = 0,
   service,
   resumeDraft,
+  isolated = false,
 }: {
   react?: Pick<typeof defaultReact, 'useState' | 'useRef' | 'useEffect'>
   demo: boolean
   used?: number
   service?: ModelService
   resumeDraft?: () => void
+  isolated?: boolean
 }) {
   const [status, setStatus] = react.useState<ModelStatus | null>(null)
   const [editing, setEditing] = react.useState(false)
@@ -64,7 +66,7 @@ export function ModelSettings({
       const key = keyInput.current?.value.trim() ?? ''
       let config: ModelChange['config'] = null
       if (!remove) {
-        if (!/^[\x21-\x7e]{8,2048}$/.test(key)) throw Error('请填写有效的 API Key。')
+        if (!(isolated ? /^[\x21-\x7e]{12,512}$/ : /^[\x21-\x7e]{8,2048}$/).test(key)) throw Error('请填写有效的 API Key。')
         config = { protocol: 'chat', baseUrl: DEEPSEEK_API_URL, model: 'deepseek-flash', key }
       }
       const change = { requestId: crypto.randomUUID(), revision: status.revision, config }
@@ -76,6 +78,7 @@ export function ModelSettings({
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存失败，请重试。')
     } finally {
+      if (isolated && keyInput.current) keyInput.current.value = ''
       lock.current = false
       setBusy(false)
     }
@@ -88,18 +91,20 @@ export function ModelSettings({
           {status?.testerUntil ? '团队测试权限已启用' : <>首次使用，前 <strong>2</strong> 个决策事项免费</>}
         </p>
       </header>
-      <p className="v2-profile-muted">{status?.testerUntil ? "此浏览器新建的测试事项可以继续使用团队 API。" : "同一事项内的追问和继续探索都算一次。从第三个新事项开始使用个人 API。"}</p>
+      <p className="v2-profile-muted">{status?.testerUntil ? "此浏览器新建的测试事项可以继续使用团队 API。" : "每个新事项占用一次免费额度，同一事项内追问不扣次数。第三个新事项起需要个人 API。"}</p>
       {status && !status.testerUntil && (
         <p className="model-balance">
           剩余免费事项 <strong>{status.remaining} / 2</strong>
         </p>
       )}
       <p className="v2-profile-muted">目前仅支持 DeepSeek 官方 API。</p>
+      {isolated && <p className="v2-profile-muted">密钥加密保存在服务器，仅用于向 DeepSeek 发起请求。移除后，使用个人密钥的事项将暂停调用。请勿将密钥发到聊天中。</p>}
       {demo && <p className="v2-profile-muted">当前为离线演示，可用示例密钥体验设置流程。</p>}
+      {isolated && resumeDraft && <button type="button" className="v2-secondary" onClick={resumeDraft} disabled={busy}>返回刚才的问题</button>}
       {status?.config && !editing && (
         <div className="model-saved">
           <h3>已配置个人 API</h3>
-          {resumeDraft && (
+          {!isolated && resumeDraft && (
             <button type="button" className="primary v2-main-button" onClick={resumeDraft} disabled={busy}>
               返回刚才的事项
             </button>
@@ -130,7 +135,7 @@ export function ModelSettings({
                 required
                 type="password"
                 autoComplete="new-password"
-                maxLength={2048}
+                maxLength={isolated ? 512 : 2048}
                 spellCheck={false}
                 placeholder={demo ? '输入示例密钥' : '输入 DeepSeek API Key'}
               />
@@ -138,7 +143,7 @@ export function ModelSettings({
           </fieldset>
           {!demo && (
             <p className="v2-profile-muted">
-              使用个人 API 的事项会将本次请求所需内容发送至 DeepSeek 官方接口。密钥加密保存在服务端。
+              使用个人 API 的事项会将本次请求所需内容发送至 DeepSeek 官方接口。{isolated ? '密钥由服务端保存，浏览器不留存。' : '密钥加密保存在服务端。'}
             </p>
           )}
           <div className="v2-profile-form-actions">
