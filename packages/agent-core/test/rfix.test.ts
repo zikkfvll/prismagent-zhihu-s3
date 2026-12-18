@@ -101,5 +101,11 @@ test('内测整批审核：尾段不合格时零预览，整批合格时只审�
   const ok = await play(base,[draft()],opts)
   assert.equal(ok.final.status,'done')
   assert.equal(ok.guards.length,1)
+  assert.equal(ok.sent.guard[0].jsonObject,true)
+  assert.equal(ok.sent.body[0].jsonObject,undefined)
+  assert.equal(ok.sent.side[0].jsonObject,undefined)
+  const schema = JSON.parse(ok.sent.guard[0].messages[0].content).output_schema
+  assert.match(schema,/s: 长度 2 /)
+  assert.match(schema,/q: null\nfq: null\nro: \[\]/)
   assert.equal(ok.displayed,'按最新日期准备。留一天机动。')
 })

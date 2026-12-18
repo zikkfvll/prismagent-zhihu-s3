@@ -9,6 +9,7 @@ function payload(req: ModelRequest, lookup: Lookup, thinking: boolean) {
     model: flash, messages: [{ role: 'system', content: req.system }, ...req.messages.map(m => wire(m, lookup))],
     stream: true, stream_options: { include_usage: true }, max_tokens: req.maxTokens,
     thinking: { type: thinking ? 'enabled' : 'disabled' }, ...(thinking && { reasoning_effort: req.effort }),
+    ...(req.jsonObject && !req.tools.length && { response_format: { type: 'json_object' } }),
     ...(req.tools.length ? { tools: req.tools, tool_choice: req.toolChoice ?? 'auto' } : { tool_choice: 'none' }),
   })
 }

@@ -127,8 +127,8 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
     try {
       const d = await dispatchAttempt({run, step, attempt:1, ports, input, model:client, inputLimit, minimum,
         signal:drain ? drain.signal : timer.signal, beforeDispatch:() => check(turn),
-        req:{ system:step === 101 ? SIDE_SYSTEM : step === 103 ? REWRITE_SYSTEM : GUARD_SYSTEM +
-          (input.batchDelivery ? '\noutput_requirements 仅限定结构，不是输出示例。s 数组列的是必审段编号，输出对应的完整对象。ro 数组列的是必审重开编号，输出对应的完整对象。q、fq 各自为 null 时原样填 null，为 object 时输出对应完整对象。不要输出 output_requirements 本身。' : ''),
+        req:{ system:step === 101 ? SIDE_SYSTEM : step === 103 ? REWRITE_SYSTEM : GUARD_SYSTEM,
+          ...(input.batchDelivery && lane === 'guard' && {jsonObject:true}),
           messages:[{role:'user',content:JSON.stringify(content)}], tools:[],toolChoice:'none',maxTokens,effort:'low',timeoutMs:Math.max(1,left()) }})
       if (!d.started) { if (staleStep(d.code)) fatal = d.code; return }
       calls++
@@ -236,11 +236,15 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
       async function review(step:number, segs:Segment[], firstOnly = false, light = false) {
         if (left() < 1500 && limits.totalMs >= 1500) return
         const payload = auditInput(segs,firstOnly ? '' : q,firstOnly ? '' : fq,light)
-        // 只提供本次实际项数，判断位仍由模型独立给出。
-        const request = input.batchDelivery ? { ...payload, output_requirements: {
-          s: segs.map((_, i) => i), q: payload.q ? 'object' : null, fq: payload.fq ? 'object' : null,
-          ro: payload.reopens.map(r => r.id),
-        } } : payload
+        // 给出本次各字段类型，不预填任何判定或理由。审核结果仍按完整合同校验。
+        const flags = 'st:0|1,sr:理由,rf:0|1,rr:理由'
+        const request = input.batchDelivery ? { ...payload, output_schema: [
+          '只返回一个 JSON 对象，包含以下四个字段。所有理由从系统给定的英文枚举中选择，标志必须是数字。',
+          `s: 长度 ${segs.length} 的数组，按顺序每项 {i:段序号从0开始,f:0|1,${flags},hq:0|1,hr:理由}`,
+          payload.q ? `q: {ot:0|1,na:0|1,qr:理由,${flags}}` : 'q: null',
+          payload.fq ? `fq: {${flags}}` : 'fq: null',
+          payload.reopens.length ? `ro: 长度 ${payload.reopens.length} 的数组，按顺序每项 {id:原编号,ok:0|1,r:理由}` : 'ro: []',
+        ].join('\n') } : payload
         const verdict = await aux(step,turn,request, text => {
           const g = parseGuardOutput(text,segs.length,!!payload.q,!!payload.fq,payload.reopens.map(r => r.id))
           for (const r of g.ro) {

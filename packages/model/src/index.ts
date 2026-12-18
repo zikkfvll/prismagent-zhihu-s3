@@ -21,6 +21,7 @@ export interface ModelRequest {
   messages: readonly ModelMessage[]
   tools: readonly ToolSpec[]
   toolChoice?: ToolChoice
+  jsonObject?: boolean
   maxTokens: number
   effort: 'low' | 'high'
   timeoutMs: number
