@@ -5,7 +5,9 @@ import type { Command } from '../api/client'
 import { defaultLabConditionIds, routeConditionSuggestions, type ConditionSuggestions } from '../api/conditionView'
 import { elapsedSeconds, latestLine, listenForThinking, rethinkDue, thinkingStore } from './thinkingStore'
 
-type Runtime = { React: {useState:typeof useState;useEffect:typeof useEffect}; H:typeof createElement }
+type Runtime = { React: {useState:typeof useState;useEffect:typeof useEffect;useRef?:<T>(value:T)=>{current:T}}; H:typeof createElement }
+/** 路线名上限：后端允许 100 字，界面留 40 字，超出前提示，不再静默截断（UX-07）。 */
+export const ROUTE_LABEL_MAX = 40
 type Run = (command:Command,revision?:number)=>Promise<unknown>
 type State = ConditionSuggestions & {
   id:string; seq:number; topicRevision?:number; topicBasis?:TopicBasis; routeLedger?:LedgerRoute[]; labEntry?:LabEntry
@@ -58,10 +60,17 @@ export function RouteLedger({React,H,matter,run,entry=false,finish}: Runtime & {
   const [busy,setBusy] = React.useState(false)
   const routes = (matter.routeLedger ?? []).filter(r=>r.status!=='withdrawn' && (!entry || !r.basedOnOldTopic))
   const accepted = routes.filter(r=>r.status==='accepted')
+  const knownIds = React.useRef ? React.useRef<string[]>(accepted.map(r=>r.id)) : { current: accepted.map(r=>r.id) }
   React.useEffect(()=>{
+    // 新加入的路线在不超过 3 条时自动勾选，第三条不会在「开始比较」时被漏掉（UX-07）。
+    const fresh = accepted.map(r=>r.id).filter(id=>!knownIds.current.includes(id))
+    knownIds.current = accepted.map(r=>r.id)
     setChosen(previous=>{
       const eligible = previous.filter(id=>accepted.some(r=>r.id===id))
-      return eligible.length>=2 ? eligible : defaultRoutes()
+      const base = eligible.length>=2 ? eligible : defaultRoutes()
+      const next = [...base]
+      for (const id of fresh) if (next.length<3 && !next.includes(id)) next.push(id)
+      return next
     })
   },[matter.routeLedger])
   async function submitRoute() {
@@ -86,6 +95,8 @@ export function RouteLedger({React,H,matter,run,entry=false,finish}: Runtime & {
       entry ? '选择进入岔路的路线' : '可选路线'),
     entry && accepted.length<2 && H('p',{role:'status',style:{margin:'0 0 12px',fontSize:'14px',color:'var(--muted, #5c665f)',lineHeight:1.5}},
       accepted.length===1 ? '还差一条路，请补充一条。' : '请先补充两条路线。'),
+    entry && accepted.length===0 && H('p',{style:{margin:'0 0 12px',fontSize:'13.5px',color:'var(--muted, #5c665f)',lineHeight:1.6}},
+      '对话里还没有整理出路线。可以回到认知勘探，说说你在考虑哪几个选择，AI 会把路线带过来；也可以直接点「添加路线」。'),
     entry && accepted.length>3 && H('p',{style:{margin:'0 0 12px',fontSize:'14px',color:'var(--muted, #5c665f)',lineHeight:1.5}},
       '勾选 2–3 条路线参与比较。'),
     !entry && routes.some(route=>route.basedOnOldTopic) && H('button',{...button,style:{...rowBtnStyle,marginBottom:'10px'},onClick:()=>run({
@@ -120,8 +131,9 @@ export function RouteLedger({React,H,matter,run,entry=false,finish}: Runtime & {
     },onSubmit:(e:SubmitEvent)=>{e.preventDefault();void submitRoute()}},
     H('label',{style:{display:'grid',gap:'6px',flex:'1 1 12rem',minWidth:0,fontSize:'13.5px',color:'var(--ink-2, #36413b)'}},
       '路线短名',
-      H('input',{value:label,maxLength:16,required:true,style:{width:'100%',boxSizing:'border-box',minHeight:'42px',padding:'8px 12px',borderRadius:'10px'},
-        onChange:(e:{target:HTMLInputElement})=>setLabel(e.target.value)})),
+      H('input',{value:label,maxLength:ROUTE_LABEL_MAX,required:true,style:{width:'100%',boxSizing:'border-box',minHeight:'42px',padding:'8px 12px',borderRadius:'10px'},
+        onChange:(e:{target:HTMLInputElement})=>setLabel(e.target.value)}),
+      label.length>=ROUTE_LABEL_MAX-8 && H('small',{style:{color:'var(--muted, #5c665f)',fontSize:'12px'}},`${label.length}/${ROUTE_LABEL_MAX} 字`)),
     H('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap',alignItems:'center'}},
       H('button',{type:'submit',className:'primary',style:actionBtnStyle,disabled:busy},editing?'保存改名':'加入路线'),
       H('button',{...button,style:actionBtnStyle,onClick:()=>edit(undefined)},'取消'))),
