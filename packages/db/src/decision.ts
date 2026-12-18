@@ -219,7 +219,7 @@ async function repository(tx:Parameters<typeof transactionRuns>[0], session:Sess
       // 首次结束后回执不可改写。这里只能填状态，不能捎上临时原文或授权。
       await q.updateTable('decision_receipt').set({payload:sql<string>`json_set(payload,'$.status',${status})`})
         .where(e=>e.and({...key,request_id:requestId}))
-        .where(sql<boolean>`json_unquote(json_extract(payload,'$.status'))='running'`).execute()
+        .where(sql<boolean>`json_unquote(json_extract(payload,'$.status')) collate utf8mb4_0900_bin='running'`).execute()
     },
     async save(data:DecisionRecord, advance=false) {
       if (data.comparison?.rightId==='current') data.currentComparison={version:version+Number(advance),grant:grantVersion}

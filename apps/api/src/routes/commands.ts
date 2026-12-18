@@ -278,7 +278,11 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     if (pending) {
       if (pending.hash !== hash) fail(409,'conflict')
       // 临时网站内容只随第一次响应交付。同号并发重试也只能回读持久回执。
-      if (command.kind==='decision_run' || command.kind==='chat' && command.searchApproval!==undefined)
+      // 回执已被另一台 API 当场定稿（如取消）时直接回读，不等仍被卡住的原执行者。
+      if (command.kind==='decision_run')
+        return prior(input).then(async old=>(old as {status?:string}|undefined)?.status!==undefined &&
+          (old as {status?:string}).status!=='running' ? old : pending.promise.then(async()=>await prior(input) ?? fail(409,'conflict')))
+      if (command.kind==='chat' && command.searchApproval!==undefined)
         return pending.promise.then(async()=>await prior(input) ?? fail(409,'conflict'))
       return pending.promise
     }
