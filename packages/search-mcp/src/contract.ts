@@ -7,7 +7,8 @@ const amount = z.int().nonnegative()
 const positive = z.int().positive()
 const provider = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/)
 const query = z.string().min(1).max(200).refine(s => s === s.trim() && !/[\p{Cc}\p{Cf}]/u.test(s))
-const site = z.string().max(253).refine(s => s === 'personal' ||
+// '*' 表示不限站的公开网页，只给 web 来源用；限站（如 zhihu.com）只是软偏好，需要时另发一次限站检索。
+const site = z.string().max(253).refine(s => s === 'personal' || s === '*' ||
   !isIP(s) && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(s) &&
   !/(?:^|\.)(?:localhost|local|internal|lan|home|arpa)$/.test(s))
 
@@ -92,6 +93,7 @@ export interface Hit {
   canonicalKey: string
   version: number
   title: string
+  siteName: string | null
   kind: 'snippet' | 'summary' | 'metadata'
   snippet: string
   publishedAt: number | null
