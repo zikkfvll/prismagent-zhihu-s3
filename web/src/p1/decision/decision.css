@@ -66,6 +66,8 @@
   color: var(--ink);
   line-height: 1.55;
 }
+/* WebKit 会把下拉框内被截断的长选项算进外层的可滚动宽度。 */
+.p2 select { overflow: hidden; text-overflow: ellipsis }
 .p2 textarea { resize: vertical }
 .p2 input:is([type=checkbox],[type=radio]) { flex: none; width: 19px; height: 19px; margin: 0; accent-color: var(--primary) }
 .p2 label.p2-check { display: flex; align-items: center; min-height: 42px; gap: 8px; flex: 0 1 auto; cursor: pointer }
