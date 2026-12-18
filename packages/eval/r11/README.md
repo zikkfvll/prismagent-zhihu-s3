@@ -18,7 +18,7 @@
 | `keys/formal/scoring-keys.json` | 交付 1 | 24 张正式候选卡独立评分键、题内可知后果依据、旧值四类排除与人工必核字段 |
 | `keys/pilot/scoring-keys.json` | 交付 1 | 2 张独立试跑卡独立评分键与依据 |
 | `docs/01_scenarios_and_scoring_design.md` | 交付 1 | 反事实提问依赖统计（14+1 / 10+1）、逐对长度事后诊断、因果时间线与单终点非中心 t 功效参考 |
-| `docs/02_three_arm_comparison_protocol.md` | 交付 2 | 同步 zly 已批 D2 调用上限与方案 B（按风险分级）规则、P/B1 序列化差异白名单、事前同上限 vs 事后实付判定、两项方案 B 次要指标与全角色缺票优先推进 |
+| `docs/02_three_arm_comparison_protocol.md` | 交付 2 | 同步 zly 已批 D2 调用上限与方案 B（按风险分级）规则、新增 NQ「不许提问」对照臂与 `< 8` 张依赖卡停机门禁、差异白名单、同预算判定与两项次要指标 |
 | `blind/cross_vendor_judge_spec.md` | 交付 3 | 安全防伪引规范化（保留 `3²`/`>`/`- 5`/`10**3**5`/`3*5元`/`A__B`/段落边界）、R10/R11 双轨对照、全出现位置否定盲核与 Pass A/B 12 行防双计 |
 | `blind/sampling_and_randomization.md` | 交付 3 | 64 位小写 hex 盐与 ASCII 字节排序的 Commit-Reveal 随机化、零重合双 12 对 + 6 对包、`K≥24 & R≥1` 可执行守卫与 0700/0600 隔离 |
 | `blind/human_rater_manual.md` | 交付 3 | 真人盲评操作说明与统一 15 字段锚定标准（零身份/答案泄露） |
@@ -27,7 +27,7 @@
 | `blind/human_rating_sheet_template.csv` | 交付 3 | 真人评分表空白模板（CSV，统一 15 字段，全留空） |
 | `blind/human_rating_sheet_template.json` | 交付 3 | 真人评分表空白模板（JSON，含 `expected_pairs: 12`，全 `null`） |
 | `blind/key_separate/mapping_key_template.json` | 交付 3 | 独立密封映射键模板（0700 目录 / 0600 文件要求，严白名单全 `null`） |
-| `protocol/preregistration_draft.md` | 交付 4 | 预登记草案（三分离检验家族、有限样本百分位重抽局限、同步 D2 与方案 B 分角色预算公式、两项次要指标、zly 三段审批与全角色熔断） |
+| `protocol/preregistration_draft.md` | 交付 4 | 预登记草案（三分离检验家族、NQ 实测依赖分层与 `< 8` 张停机门禁、同步 D2 与方案 B 分角色预算公式、两项次要指标、zly 三段审批与全角色熔断） |
 | `scripts/verify_r11_offline.mjs` | 交付 5 | 零依赖离线静态+行为校验脚本（基线 `stories.ts`/`keys.ts`/`pilot.ts` 全字段双口径查重、Node VM 实跑 HTML 导出正负例、时序隔离、置换与守卫单测、全套内存坏例反证） |
 
 ## 离线自查运行方法（零费用、不联网、不跑对话）
