@@ -84,6 +84,8 @@ export async function dispatchAttempt(opts: {
   beforeDispatch?: (guard: WriteGuard) => Promise<void>,
   onText?: (text: string) => Promise<void>, first?: FirstContent,
   onToolDelta?: (e: Extract<ModelEvent, { type: 'tool_call_delta' }>) => Promise<void>,
+  // 复核通过、即将交给模型端口的时刻。在任何首片回调之前同步调用。
+  dispatched?: () => void,
 }) {
   const { run, step, attempt, ports, input } = opts
   const now = () => ports.clock.now(), key = { runId: run.runId, step, attempt }
@@ -110,6 +112,7 @@ export async function dispatchAttempt(opts: {
     opts.signal.throwIfAborted()
     const sent = ports.onDispatch?.({ ...key })
     dispatched = true
+    opts.dispatched?.()
     const pending = collect(opts.model, opts.req, opts.signal, opts.onText, opts.first, opts.onToolDelta)
     // 确认实际出口时刻。此时已开始消费，即使窗口记录失败也须等到结算凭据。
     let checkpointFailed = false

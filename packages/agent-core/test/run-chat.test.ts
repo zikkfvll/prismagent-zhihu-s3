@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { createModel } from '@prism/model'
+import { createModel, type Model } from '@prism/model'
+import { fakeModel } from '@prism/model/fake'
 import { call, message, row } from './turn-fixture.ts'
 import { answer, ask, bill, block, chunks, delta, done, from, json, plain, play, seg, side, stale, tools, verdict } from './chat-fixture.ts'
 
@@ -183,6 +184,28 @@ test('首片可为思考、工具参数、文本，空思考不能停钟，迟�
     else assert.equal(f.stats?.firstKind,kind)
     assert.equal(f.sent.body[0].effort,'low')
     assert.doesNotMatch(JSON.stringify([f.out,f.events,f.trace]),/不公开的推理/)
+  }
+})
+test('首段从主路实际派发起算，预留和排队只占整轮期限，到达边界仍按原门槛超时',async()=>{
+  // [排队毫秒, 派发后首片毫秒, 结果]。首段门槛 8000 毫秒不变，严格小于才算按时。
+  const cases = [[3_000,6_000,'model'],[7_000,7_999,'model'],[0,8_000,'program'],[3_000,8_000,'program']] as const
+  for (const [queueMs,firstAfter,source] of cases) {
+    let tick=(n:number)=>{void n}
+    const inner = fakeModel([answer('可以。')])
+    const model:Model = {async *generate(req,signal,first) { tick(firstAfter); yield* inner.generate(req,signal,first) },discardReasoning(){}}
+    const f=await play(rows,[],{model,setup(h){
+      tick=h.advance
+      const begin=h.ports.runs.beginAttempt
+      h.ports.runs={...h.ports.runs,async beginAttempt(a) { if (a.step===1) h.advance(queueMs); return begin(a) }}
+    }})
+    const label=queueMs+'+'+firstAfter
+    assert.equal(f.out.source,source,label)
+    assert.equal(f.sent.body.length,1,label)
+    if (source==='model') {
+      assert.equal(f.stats?.firstMs,queueMs+firstAfter,label)
+      assert.equal(f.body,'可以。',label)
+    } else assert.match(f.body,/本轮超时/,label)
+    assert.equal(f.final.budget.money.reserved,0,label)
   }
 })
 test('仅思考耗尽输出可补一次，缺票、过滤、普通截断和二次失败都不反复调用',async()=>{
