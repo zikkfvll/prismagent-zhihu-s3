@@ -30,6 +30,12 @@ test('isolated database and secure config are inseparable and the old site canno
   }
   const config = betaConfig(env)!
   assert.equal(betaConfig({}), undefined)
+  const ip = { ...env, P2_ORIGIN:'https://192.0.2.10:9443' }
+  assert.throws(() => betaConfig(ip))
+  assert.equal(betaConfig({ ...ip, P2_TEMPORARY_IP:'true' })?.origin, ip.P2_ORIGIN)
+  for (const P2_ORIGIN of ['https://192.0.2.10','https://192.0.2.10:443','http://192.0.2.10:9443','https://192.0.2.10:9443/path',env.P2_ORIGIN]) {
+    assert.throws(() => betaConfig({ ...env, P2_TEMPORARY_IP:'true', P2_ORIGIN }))
+  }
   for (const override of [{ P2_ISOLATED: 'false' }, { P1_DB_NAME: 'prism_p1' }, { P1_DB_NAME: 'prism_p1_beta_evaluation' },
     { P2_ORIGIN: env.P2_LEGACY_ORIGIN }, { P2_ORIGIN: 'http://beta.example.test' }, { P2_ORIGIN: 'https://beta.example.test/path' },
     { P2_ORIGIN:'https://127.0.0.1' }, { P2_ORIGIN:'https://-invalid.example.test' },

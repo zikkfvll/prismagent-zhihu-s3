@@ -21,9 +21,15 @@ export type BetaConfig = {
   origin: string, legacy: string, proxy: string, database: string, controlFile: string, journalDir: string
 }
 
-function https(origin?: string) {
+function https(origin?: string, temporaryIp = false) {
   if (!origin) throw new Error('missing_origin')
   const value = new URL(origin)
+  if (temporaryIp) {
+    if (value.origin !== origin || value.protocol !== 'https:' || isIP(value.hostname) !== 4 || Number(value.port || 0) < 1024) {
+      throw new Error('invalid_beta_ip_origin')
+    }
+    return value
+  }
   if (value.origin !== origin || value.protocol !== 'https:' || isIP(value.hostname) || value.hostname.length>253 ||
       value.hostname.split('.').some(label=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) {
     throw new Error('invalid_origin')
@@ -40,7 +46,7 @@ export function betaConfig(env: NodeJS.ProcessEnv): BetaConfig | undefined {
     return
   }
   const database = isolationName(name)
-  const current = https(env.P2_ORIGIN), legacy = https(env.P2_LEGACY_ORIGIN)
+  const current = https(env.P2_ORIGIN, env.P2_TEMPORARY_IP === 'true'), legacy = https(env.P2_LEGACY_ORIGIN)
   if (legacy.hostname === current.hostname || current.hostname.split('.').length < 3) throw new Error('need_subdomain')
   const proxy = canonicalIp(env.P2_TRUSTED_PROXY)
   const controlFile = env.P2_CONTROL_FILE, journalDir = env.P2_JOURNAL_DIR
