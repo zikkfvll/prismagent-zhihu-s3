@@ -109,8 +109,16 @@ export function routes(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,boundary?:
       const session = verified ?? (await sessionFor(db,req.headers.cookie,false,false)).session
       if (options.safety?.allow && !await options.safety.allow(req,session)) fail(403,'permission')
       if (flags) return json(res,200,features(env))
-      if (directory) return json(res,200,await listMatters(db,session,options,env))
       const owner = await userId(db,session)
+      if (directory) {
+        const validate = await boundary?.observeDirectory(owner)
+        const result = await listMatters(db,session,options,env)
+        if (boundary) for (const {matterId,topic} of result.matters) {
+          await options.safety?.check?.(db,{userId:owner,matterId,topicRevision:topic})
+        }
+        validate?.(result.matters)
+        return json(res,200,result)
+      }
       const command = post && await body(req,action === 'turns')
       const current = await db.selectFrom('matter').select('topic').where('owner_id','=',owner).where('matter_id','=',matterId).executeTakeFirst()
       const scope = {userId:owner,matterId,topicRevision:current?.topic ?? 1}

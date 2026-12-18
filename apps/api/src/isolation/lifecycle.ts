@@ -37,14 +37,27 @@ export async function lifecycle(db: Db, database: string, dir: string, options: 
   // Independent intents under one visitor may fail at different commits.
   // Do not release the cross-matter guard until all links are invalidated.
   const blocked = new Map<string, string>()
+  // 目录快照跨越删除提交时，即使另一请求已确认清理完毕，也不能发布旧版本。
+  const deletions = new Map<string,number>()
+  const revision = (owner:string) => deletions.get(owner) ?? 0
+  const changed = (owner:string) => deletions.set(owner,revision(owner)+1)
   const ownerBlocked = (owner: string) => [...blocked.values()].includes(owner)
   const gate = {
     sealed: (owner: string, matter: string) => ownerBlocked(owner) || !!journal.get(targetKey(owner,matter)),
-    writable: options.writable, remember:parts.remember,
+    writable: options.writable,
+    async remember(...args: Parameters<typeof parts.remember>) {
+      try { await parts.remember(...args) } finally { changed(args[1]) }
+    },
   }
   const context = attachIsolation(db,gate)
   const transaction = <T>(fn: (tx: Db) => Promise<T>) =>
     db.transaction().setIsolationLevel('read committed').execute(fn)
+
+  async function directoryRevision(owner:string) {
+    await parts.confirm(db,owner)
+    if (ownerBlocked(owner) || parts.pending(owner)) throw new DataError('not_found')
+    return revision(owner)
+  }
 
   async function readable(tx: Db, owner: string, matter: string) {
     checkGate(gate,owner,matter,false)
@@ -101,6 +114,7 @@ export async function lifecycle(db: Db, database: string, dir: string, options: 
         }
         const entry = { target, requestHash, createdAt: now() }
         blocked.set(target,owner)
+        changed(owner)
         journal.append(entry)
         options.afterIntent?.()
         await sql`insert into isolation_tombstone(target,request_hash,created_at)
@@ -243,5 +257,5 @@ export async function lifecycle(db: Db, database: string, dir: string, options: 
   }
 
   await sweep()
-  return { context, gate, pending:parts.pending, erase, readable, writable, recordReview, sweep }
+  return { context, gate, directoryRevision, revision, pending:parts.pending, erase, readable, writable, recordReview, sweep }
 }

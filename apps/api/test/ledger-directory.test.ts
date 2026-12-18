@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
-import { sql } from 'kysely'
+import { sql, TransactionBuilder } from 'kysely'
+import { hash } from '../src/isolation/access.ts'
 import { fakeModel } from '@prism/model/fake'
 import { startApi } from '../src/start.ts'
 import { base, command, enter, http, pathFor } from '../testing/beta-http.ts'
@@ -53,13 +54,51 @@ test('GET /api/p1/matters 访客隔离、删除后消失、含保存版本数与
   assert.equal(listA.body.versions.length, 1)
   assert.equal(listA.body.versions[0].matterId, m2)
 
+  // 真实事务完成后暂停一次，复现快照已包含标题和版本、响应尚未发出的窗口。
+  async function duringResponse(change: () => Promise<void>) {
+    const execute = TransactionBuilder.prototype.execute
+    let applied = false
+    const hook = t.mock.method(TransactionBuilder.prototype, 'execute', async function (
+      this: TransactionBuilder<unknown>, callback: Parameters<typeof execute>[0],
+    ) {
+      const result = await execute.call(this, callback)
+      if (!applied && result && typeof result === 'object' && 'matters' in result) {
+        applied = true
+        await change()
+      }
+      return result
+    })
+    try {
+      const response = await http(api.origin, base + '/matters', guestA)
+      assert.ok(applied)
+      return response
+    } finally { hook.mock.restore() }
+  }
+  const revoked = await duringResponse(async () => setup.control({ invites:[hash(setup.tokens[1])], operators:[] }))
+  assert.equal(revoked.status, 403)
+  assert.deepEqual(revoked.body, { error:'access_revoked' })
+  setup.control()
+  const erasedVersion = await duringResponse(async () => {
+    const result = await http(api.origin, pathFor(m2) + '/commands', {
+      ...guestA, body:command('decision_delete_version', 3, {versionId:listA.body.versions[0].id}),
+    })
+    assert.equal(result.status, 200)
+  })
+  assert.equal(erasedVersion.status, 404)
+  assert.deepEqual(erasedVersion.body, {error:'not_found'})
+  assert.deepEqual((await http(api.origin, base + '/matters', guestA)).body.versions, [])
+
   // 删除 m1 后不再出现在目录中
   const priv = await http(api.origin, pathFor(m1) + '/privacy', guestA)
-  const del = await http(api.origin, pathFor(m1) + '/delete', {
-    ...guestA,
-    body: { requestId: randomUUID(), expectedVersion: priv.body.version, expectedScopeRevision: priv.body.scopeRevision, confirm: true },
+  const erased = await duringResponse(async () => {
+    const del = await http(api.origin, pathFor(m1) + '/delete', {
+      ...guestA,
+      body: { requestId: randomUUID(), expectedVersion: priv.body.version, expectedScopeRevision: priv.body.scopeRevision, confirm: true },
+    })
+    assert.equal(del.status, 204)
   })
-  assert.equal(del.status, 204)
+  assert.equal(erased.status, 404)
+  assert.deepEqual(erased.body, {error:'not_found'})
   const afterDel = await http(api.origin, base + '/matters', guestA)
   assert.equal(afterDel.status, 200)
   assert.deepEqual(afterDel.body.matters.map((m: { matterId: string }) => m.matterId), [m2])
