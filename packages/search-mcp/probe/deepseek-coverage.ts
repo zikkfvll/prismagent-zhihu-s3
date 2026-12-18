@@ -17,7 +17,9 @@ const apiKey = /^DEEPSEEK_API_KEY=(.+)$/m.exec(readFileSync(join(homedir(),'.con
 if (!apiKey) throw new Error('缺 DEEPSEEK_API_KEY')
 
 interface Row { id:string, site:string, http:number | null, nonEmpty:boolean, hits:number, onSite:number,
-  onSiteRatio:number | null, billedMicros:number, error?:string, latencyMs:number, top:{domain:string,title:string}[] }
+  onSiteRatio:number | null, billedMicros:number, error?:string, latencyMs:number, top:{domain:string,templateTitle:boolean}[] }
+// 第三方标题不入库，只记是否为页面模板文字。
+const template = /^(读屏标签已关闭|相关视频|全部评论)/
 const rows: Row[] = []
 let sent = 0, billed = 0, last: Omit<Row,'id'|'site'|'error'|'latencyMs'> | undefined
 const seen = () => last
@@ -40,7 +42,7 @@ const tap = (async (url: string, init: RequestInit) => {
     const on = results.filter(r => { const h = host(r.url ?? ''); return h === site || h.endsWith('.' + site) }).length
     last = { ...last,nonEmpty:results.length > 0,hits:results.length,onSite:on,
       onSiteRatio:results.length ? on / results.length : null,billedMicros:results.length ? PER_HIT : 0,
-      top:results.map(r => ({ domain:host(r.url ?? ''),title:String(r.title ?? '').slice(0,30) })) }
+      top:results.map(r => ({ domain:host(r.url ?? ''),templateTitle:template.test(String(r.title ?? '')) })) }
     billed += last.billedMicros
   }
   return res

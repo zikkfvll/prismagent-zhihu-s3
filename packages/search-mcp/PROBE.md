@@ -1,6 +1,6 @@
 # DeepSeek Search 三站覆盖小测
 
-2026-12-18 北京时间 22:58 跑了一次，共 36 次请求，没有重跑，也没有调整题目。题目和判定标准在跑之前单独提交并冻结：[probe/deepseek-coverage.questions.json](probe/deepseek-coverage.questions.json)。逐条结果见 [probe/deepseek-coverage.result.json](probe/deepseek-coverage.result.json)，只保留题号、站点、HTTP 状态、条数、本站条数、计费，以及每条结果的域名和标题前 30 字。脚本是 [probe/deepseek-coverage.ts](probe/deepseek-coverage.ts)，经过本包的授权、预算、限流和熔断，适配器是 `deepseekProvider`。
+2026-12-18 北京时间 22:58 跑了一次，共 36 次请求，没有重跑，也没有调整题目。题目和判定标准在跑之前单独提交并冻结：[probe/deepseek-coverage.questions.json](probe/deepseek-coverage.questions.json)。逐条结果见 [probe/deepseek-coverage.result.json](probe/deepseek-coverage.result.json)，只保留题号、站点、HTTP 状态、条数、本站条数、计费，以及每条结果的域名和标题是否为页面模板文字（第三方标题不入库）。脚本是 [probe/deepseek-coverage.ts](probe/deepseek-coverage.ts)，经过本包的授权、预算、限流和熔断，适配器是 `deepseekProvider`。
 
 ## 做法
 
@@ -24,7 +24,7 @@
 
 ## 看表要注意的地方
 
-数字之外，按标题和域名逐条看了一遍，下面三点是用规则统计的，不是人工打分。
+数字之外，跑测时按标题和域名逐条看了一遍（标题未入库），下面三点是用规则统计的，不是人工打分。
 
 - **小红书的「100% 本站」不是笔记。** 21 条全部在 `job.xiaohongshu.com`、`hr.xiaohongshu.com`，是小红书自己的招聘页，只在 Q04、Q07、Q09 这三个和招聘相关的题目里出现，没有一条是用户笔记页。这和 RESEARCH.md 里「robots.txt 全站禁止，通用搜索几乎不会收录」的判断一致。按产品用途看，小红书的有效覆盖实际是 0。
 - **抖音的条数多，但标题大多不可用。** 120 条里有 86 条标题是「相关视频」「读屏标签已关闭」「全部评论」这类页面模板文字，只有 34 条看得出内容。链接都在 `www.douyin.com`、`m.douyin.com` 下，还有 1 条是站内搜索页 `so.douyin.com`。
