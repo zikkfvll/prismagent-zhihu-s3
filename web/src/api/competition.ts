@@ -8,9 +8,11 @@ export { defaultLabConditionIds, presentLabConditions, routeConditionSuggestions
 export { V2LabPlans,V2LabVariables,V2LabFillValues,V2LabMakePin } from '@prism/shared/domain/lab'
 // Adapter for the frozen competition artwork. Directory entries never stand in for an SSE snapshot.
 import { createRemoteClient } from './remote'
+import { createP1AdapterClient } from './p1Adapter.ts'
+import { getBetaFlags, isP1Backend, subscribeBetaFlags } from './p1Flags.ts'
 import { isFullMatter, type AnyPrismClient, type ClientView, type Command } from './client'
 import type { Matter, Workspace, ScenarioGuide, LabCandidate, Pin } from '@prism/shared/domain/types'
-import { weeks } from '@prism/shared/domain/rules'
+import { canGenerateBoard as canGenerateBoardRule, weeks } from '@prism/shared/domain/rules'
 import { uid } from '@prism/shared/domain/id'
 
 export { uid }
@@ -18,7 +20,12 @@ export { recordedLeaning, savedJudgmentTitle } from '@prism/shared/domain/rules'
 export { blindReviewKey, blindVerificationLimit, labVerificationNotes, readBlindVerification, writeBlindVerification } from '@prism/shared/domain/lab'
 export { isPending, layerOf, pendingSlotOf } from '../features/board-layers'
 export { observeWorkspace } from './workspace'
-export { boardLimitText, canGenerateBoard, filterQuestionOptions, hasCurrentBoard, missingCoreSlots, progress } from '@prism/shared/domain/rules'
+export { boardLimitText, filterQuestionOptions, hasCurrentBoard, missingCoreSlots, progress } from '@prism/shared/domain/rules'
+/** 内测后端还没有真实剖面专家：开关关着时不出现「生成认知剖面」入口，其余判定照旧。 */
+export function canGenerateBoard(matter: Parameters<typeof canGenerateBoardRule>[0]) {
+  if (isP1Backend() && !getBetaFlags().board) return false
+  return canGenerateBoardRule(matter)
+}
 export { EVIDENCE_FOLD, evidenceLimitation, evidenceRelation } from './evidence'
 export { EvidenceComparison, savedEvidenceComparison } from '../ui/evidenceComparison'
 export { BoardWaitLayer, lockedLayers, LOCK_HINT } from '../ui/boardWait'
@@ -127,8 +134,12 @@ export async function waitForMatterSeq(getCurrent: () => Matter | undefined, id:
   }
 }
 
+export { BetaAccessGate } from '../ui/betaAccess'
+export { getBetaFlags, isP1Backend, subscribeBetaFlags }
+
 export function createCompetitionClient() {
-  const remote = createRemoteClient()
+  // 内测构建（__PRISM_BACKEND__='p1'）走 /api/p1 适配层；默认构建仍是旧接口，开关一拨即回。
+  const remote = isP1Backend() ? createP1AdapterClient() : createRemoteClient()
   const pending = new Map<string, Promise<unknown>>()
   return {...remote, execute(command: Command, matterId: string | null, revision?: number) {
     // A slow autosave must never arrive after the configuration it preceded.

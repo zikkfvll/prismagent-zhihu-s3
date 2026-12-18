@@ -122,7 +122,7 @@ function recallEdits(ui) {
   return ui
 }
 
-export function connect(ui, adapter, mobile = false, p1) {
+export function connect(ui, adapter, mobile = false, p1, backend = 'legacy') {
   ui = wireEvidenceComparison(ui)
   if (!mobile) {
     const emptyJourney = 'if(!matches.length)return H("p",{className:"phase5-empty",role:"status"},query.trim()?"没有匹配的已保存判断。":"还没有保存的判断。");'
@@ -753,13 +753,16 @@ export function connect(ui, adapter, mobile = false, p1) {
   // 新接口只在独立入口加载。旧页不发新会话请求，内测页不初始化旧访客。
   if (p1) ui = replaceOnce(ui, '(0,w.jsx)(Ti,{api:competition})',
     `p1Entry ? (await import("./${p1.script}")).mount(y) : (0,w.jsx)(Ti,{api:competition})`)
+  // 内测构建：主界面先过邀请门禁（/api/p1/access），未领凭证时不初始化工作区。
+  if (backend === 'p1') ui = replaceOnce(ui, '(0,w.jsx)(Ti,{api:competition})',
+    'y.createElement(BetaAccessGate,{React:y,H:y.createElement},(0,w.jsx)(Ti,{api:competition}))')
   const boot = p1 ? `
 const p1Route=()=>location.hash==="#/p1"||location.hash.startsWith("#/p1/");
 const p1Entry=p1Route();
 window.addEventListener("hashchange",()=>{if(p1Entry!==p1Route())location.reload()});
 if(p1Entry)document.head.append(Object.assign(document.createElement("link"),{rel:"stylesheet",href:"./v21/${p1.css}"}));
 const competition=p1Entry?null:createCompetitionClient();` : 'const competition=createCompetitionClient();'
-  return `import {blindReviewKey,blindVerificationLimit,labVerificationNotes,readBlindVerification,writeBlindVerification,recordedLeaning,savedJudgmentTitle,defaultLabConditionIds,routeConditionSuggestions,routeLabVariables,LabScenarioWorkspace,LabVariableMetadata,ModelSettings,setCompetitionReact,ExplanationDetails,LabResultExplanation,ChangeComparison,createCompetitionClient,observeWorkspace,commandRevision,labGuide,uid,onlineDataPanel,useExperimentRecords,waitForReview,waitForMatterSeq,exampleWeeks,filterQuestionOptions,boardLimitText,canGenerateBoard,hasCurrentBoard,missingCoreSlots,progress,isPending,layerOf,pendingSlotOf,evidenceRelation,evidenceLimitation,EVIDENCE_FOLD,EvidenceComparison,savedEvidenceComparison,BoardWaitLayer,lockedLayers,LOCK_HINT,presentLabConditions,RouteLedger,ConditionLedger,LedgerCompareTable,LedgerNotebookReasons,LedgerReasonEdit,TopicBasisBanner,TopicChangeChoices,duplicateScenarioNotice,ReviseAnswer,withThinking,V2LabVariables,V2LabFillValues,V2LabPlans,RecallAnswer,RecallMissing,RecallText,RecallValue,canRevise,recordRevision} from "./${adapter}";\nsetCompetitionReact(()=>y);${boot}
+  return `import {blindReviewKey,blindVerificationLimit,labVerificationNotes,readBlindVerification,writeBlindVerification,recordedLeaning,savedJudgmentTitle,defaultLabConditionIds,routeConditionSuggestions,routeLabVariables,LabScenarioWorkspace,LabVariableMetadata,ModelSettings,setCompetitionReact,ExplanationDetails,LabResultExplanation,ChangeComparison,createCompetitionClient,observeWorkspace,commandRevision,labGuide,uid,onlineDataPanel,useExperimentRecords,waitForReview,waitForMatterSeq,exampleWeeks,filterQuestionOptions,boardLimitText,canGenerateBoard,hasCurrentBoard,missingCoreSlots,progress,isPending,layerOf,pendingSlotOf,evidenceRelation,evidenceLimitation,EVIDENCE_FOLD,EvidenceComparison,savedEvidenceComparison,BoardWaitLayer,lockedLayers,LOCK_HINT,presentLabConditions,RouteLedger,ConditionLedger,LedgerCompareTable,LedgerNotebookReasons,LedgerReasonEdit,TopicBasisBanner,TopicChangeChoices,duplicateScenarioNotice,ReviseAnswer,withThinking,V2LabVariables,V2LabFillValues,V2LabPlans,RecallAnswer,RecallMissing,RecallText,RecallValue,canRevise,recordRevision${backend === 'p1' ? ',BetaAccessGate' : ''}} from "./${adapter}";\nsetCompetitionReact(()=>y);${boot}
 function filteredReviewData(matter) {
   const data=matter.geoV2?.annotations?.[reviewKey]?.review ?? {};
   if(!data.premises?.length) return data;
@@ -815,13 +818,16 @@ function CompetitionFacts({matter,run}){
       .replaceAll('粘贴一段原文或一个来源链接','粘贴一段原文或一个知乎来源链接').replaceAll('模拟对话 · 当前事项','当前事项对话').replaceAll('无法读取本地演示','无法读取访客工作区')
 }
 
-export async function buildCompetitionPages(root, output) {
+/** backend='p1' 产出内测构建：数据走 /api/p1 适配层，缺口功能按开关隐藏；默认仍是旧接口构建。 */
+export async function buildCompetitionPages(root, output, { backend = 'legacy' } = {}) {
+  if (backend !== 'legacy' && backend !== 'p1') throw Error('Unknown backend: ' + backend)
   const original = await readFile(join(root,'web/artwork/PrismAgent-电脑版-V2.1.html'))
   if (digest(original) !== approved) throw Error('Unrecognized competition design')
   const dir = join(output,'v21')
   await mkdir(dir,{recursive:true})
   const compile = async entry => {
-    const bundle = await build({configFile:false,define:{'process.env.NODE_ENV':JSON.stringify('production')},plugins:[{
+    const bundle = await build({configFile:false,define:{'process.env.NODE_ENV':JSON.stringify('production'),
+      __PRISM_BACKEND__:JSON.stringify(backend)},plugins:[{
       name:'artwork-react-hooks',
       enforce:'pre',
       transform(code,id) {
@@ -872,8 +878,9 @@ export async function buildCompetitionPages(root, output) {
   const desktopReviewCss = put(await readFile(join(root, 'web/src/ui/desktopReview.css')), 'css')
   const labScenarioCss = put(await readFile(join(root, 'web/src/ui/labScenario.css')), 'css')
   const recallCss = put(await readFile(join(root, 'web/src/ui/recall.css')), 'css')
+  const betaCss = backend === 'p1' ? put(await readFile(join(root, 'web/src/ui/betaAccess.css')), 'css') : undefined
   const template = (name, design) => {
-    const source = connect(design.ui, adapter, name === 'mobile', p1)
+    const source = connect(design.ui, adapter, name === 'mobile', p1, backend)
     const checked = spawnSync(process.execPath, ['--input-type=module','--check'],
       { input:source, encoding:'utf8', windowsHide:true })
     if (checked.error) throw checked.error
@@ -887,7 +894,7 @@ export async function buildCompetitionPages(root, output) {
       '<link rel="stylesheet" href="./v21/'+conditionLedgerCss+'">'+
       '<link rel="stylesheet" href="./v21/'+thinkingCss+'">'+
       '<link rel="stylesheet" href="./v21/'+labScenarioCss+'">'+
-      '<link rel="stylesheet" href="./v21/'+recallCss+'"></template>'+
+      '<link rel="stylesheet" href="./v21/'+recallCss+'">'+(betaCss?'<link rel="stylesheet" href="./v21/'+betaCss+'">':'')+'</template>'+
       '<template id="'+name+'-body">'+body+'</template>'
   }
   const home = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8">
