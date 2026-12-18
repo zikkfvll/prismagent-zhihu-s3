@@ -1,0 +1,38 @@
+{
+  "name": "deepseek-search-site-coverage",
+  "frozenAt": "2026-12-18",
+  "note": "设计 §5.4 只定了题型结构（精确标题、同义改写、时效性、易混实体各 3 问），没有给出具体题目。以下 12 问按产品两个场景（求职选择、研究方向选择）自拟，三站共用。本次没有人工金标，全部标为无法建立真值，只测覆盖，不测命中质量。冻结后不得改动。",
+  "provider": "deepseek",
+  "endpoint": "POST https://api.deepseek.com/v1/tools/search",
+  "sites": ["zhihu.com", "xiaohongshu.com", "douyin.com"],
+  "queryTemplate": "{text} site:{site}",
+  "count": 10,
+  "needContent": false,
+  "runs": 1,
+  "caps": {
+    "maxRequests": 36,
+    "maxMicros": 180000,
+    "billedMicrosPerNonEmpty200": 5000,
+    "stopOn": ["HTTP 401", "HTTP 402", "HTTP 403", "任一上限触发"]
+  },
+  "criteria": {
+    "perRequest": ["nonEmpty：HTTP 200 且 results 非空", "hits：返回条数", "onSiteRatio：链接主机名等于该站或其子域的条数 / 返回条数，空结果记为不适用"],
+    "perSite": ["非空率 = 非空次数 / 12（失败与空结果都在分母内）", "平均命中数 = 返回总条数 / 12", "本站域名比例 = 本站链接总数 / 返回总条数"],
+    "manualScoring": false,
+    "truth": "无法建立真值（12/12）"
+  },
+  "questions": [
+    {"id": "Q01", "intent": "精确标题", "scene": "求职选择", "text": "应届生秋招拿到多个offer怎么选"},
+    {"id": "Q02", "intent": "精确标题", "scene": "研究方向选择", "text": "研究生选导师和研究方向应该看什么"},
+    {"id": "Q03", "intent": "精确标题", "scene": "求职选择", "text": "互联网大厂和国企该怎么选"},
+    {"id": "Q04", "intent": "同义改写", "scene": "求职选择", "text": "校招手里几个录用通知不知道去哪家"},
+    {"id": "Q05", "intent": "同义改写", "scene": "研究方向选择", "text": "读研方向是跟热门还是选自己感兴趣的"},
+    {"id": "Q06", "intent": "同义改写", "scene": "求职选择", "text": "非科班转行做算法工程师值不值得"},
+    {"id": "Q07", "intent": "时效性", "scene": "求职选择", "text": "2026年秋招大模型岗位招聘情况"},
+    {"id": "Q08", "intent": "时效性", "scene": "研究方向选择", "text": "2026年计算机读研方向怎么选"},
+    {"id": "Q09", "intent": "时效性", "scene": "求职选择", "text": "2026年AI Agent工程师就业前景"},
+    {"id": "Q10", "intent": "易混实体", "scene": "求职选择", "text": "算法工程师和开发工程师有什么区别"},
+    {"id": "Q11", "intent": "易混实体", "scene": "研究方向选择", "text": "学硕和专硕怎么选"},
+    {"id": "Q12", "intent": "易混实体", "scene": "求职选择", "text": "数据分析师和数据科学家有什么区别"}
+  ]
+}
