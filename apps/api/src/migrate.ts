@@ -1,7 +1,7 @@
 import { connect, migrate } from '@prism/db'
-import { assertFakeOnly, dbHelp } from './config.ts'
+import { dbHelp, providerConfig } from './config.ts'
 
-assertFakeOnly()
+providerConfig()
 const db = connect()
 try {
   await migrate(db)

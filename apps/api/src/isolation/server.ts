@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { sql } from 'kysely'
 import { uniqueKeys, type Scope } from '@prism/agent-core'
 import { checkGate, DataError, type Db, type Session } from '@prism/db'
+import { maxActiveChats } from '../config.ts'
 import { decisionOptions } from '../decision/index.ts'
 import { features, type ApiOptions, type ModelContext } from '../routes/types.ts'
 import { access, issue, member, readControl, requireProxy, type BetaConfig, type Membership } from './access.ts'
@@ -70,7 +71,10 @@ export async function isolate(db: Db, env: NodeJS.ProcessEnv, config: BetaConfig
     ctx.signal.throwIfAborted()
     checkGate(life.gate,ctx.scope.userId,ctx.scope.matterId,true)
   }
-  const admission = new Admission({check:ready,persistence:ratePersistence(journalDir,actors.size!==0),sample:options.metrics?.slot})
+  const admission = new Admission({
+    check:ready,maxActiveChats:maxActiveChats(env),
+    persistence:ratePersistence(journalDir,actors.size!==0),sample:options.metrics?.slot,
+  })
   const canRead = (owner: string,matter: string) => permitted(owner,false) && !life.pending(owner) && !life.gate.sealed(owner,matter)
   const canPublish = (scope: Scope) =>
     permitted(scope.userId,true) && !life.pending(scope.userId) && !life.gate.sealed(scope.userId,scope.matterId)
@@ -176,7 +180,9 @@ export async function isolate(db: Db, env: NodeJS.ProcessEnv, config: BetaConfig
       },
     },
   }
-  return { options:beta,open,observe,canPublish,context:life.context,close() {
+  return { options:beta,open,observe,canPublish,context:life.context,
+    status: () => ({ activeChats: admission.activeChats, ...admission.occupancy }),
+    close() {
     stopped = true
     admission.close()
     observers.clear()

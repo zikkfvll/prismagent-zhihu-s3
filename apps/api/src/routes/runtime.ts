@@ -6,6 +6,7 @@ import {
 import { digest } from '@prism/agent-core/run-store'
 import { DataError, mysqlRunStore } from '@prism/db'
 import { chatWiring } from '../adapters/chat-wiring.ts'
+import { liveBilling, liveModel, liveModelId, liveQuote, liveTokenCount } from '../adapters/live-model.ts'
 import { localModel } from '../adapters/local-model.ts'
 import { listMaterials, readMaterial, withMaterials, type Materials, type Original } from '../adapters/materials.ts'
 import { purpose } from '../adapters/memory.ts'
@@ -15,9 +16,11 @@ import { features, type ApiOptions, type Context, type Event, type Features, typ
 import { randomUUID } from 'node:crypto'
 
 export const quote = {version:'local-1',period:'fake',miss:100,hit:2,output:400}
-export const inputFor = (currentId:string):TaskInput => ({
-  purpose,currentId,billing:{provider:'fake',billingAccountRef:'local'},modelId:'local-fake',
-  countTokens:s => Math.ceil(Buffer.byteLength(s)/3),
+export const inputFor = (currentId:string, live = false):TaskInput => ({
+  purpose,currentId,
+  billing:live ? liveBilling : {provider:'fake',billingAccountRef:'local'},
+  modelId:live ? liveModelId : 'local-fake',
+  countTokens:live ? liveTokenCount : s => Math.ceil(Buffer.byteLength(s)/3),
 })
 const clock = {now:Date.now,sleep:(ms:number,signal:AbortSignal) => delay(ms,undefined,{signal})}
 
@@ -61,7 +64,8 @@ async function taskReader(ctx:Context,dialogue:ContextRow[],flags:Features) {
 
 export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve) {
   const circuit = modelCircuit(clock)
-  const base = {clock,circuit,trace:{emit(){}},pricing:{quote:()=>quote},blockedVersions:options.blockedVersions}
+  const isLive = () => (env.MODEL_MODE ?? 'fake') === 'live'
+  const base = {clock,circuit,trace:{emit(){}},pricing:{quote:()=>isLive() ? liveQuote() : quote},blockedVersions:options.blockedVersions}
 
   async function inspect(ctx:Context,runId:string):Promise<ReturnType<typeof taskView>> {
     if (!ctx.db.isTransaction) return ctx.db.transaction().setIsolationLevel('read committed')
@@ -76,7 +80,7 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
       authority:()=>({scope,grantVersion:version,matterVersion:matter.version,role:'main',canStartTask:false,canAffordSearch:false,
         purposes:[],denied:[],reopened:[],continueRequested:false,remainingActions:0,allowedTools:[],tools:[]}),
     }
-    const result = await restoreTask(scope,runId,ports,inputFor(matter.messages.at(-1)?.id ?? ''))
+    const result = await restoreTask(scope,runId,ports,inputFor(matter.messages.at(-1)?.id ?? '',isLive()))
     if (!features(env).retrieval && result.progress?.some(p=>p.actions.includes('read_source')))
       return taskView(run,{status:'stale',steps:0,plan:[]})
     if (result.status !== 'stale') return taskView(run,result)
@@ -110,7 +114,8 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
     const current = matter.messages.at(-1)
     if (!current || matter.version !== run.matterVersion || matter.topic !== scope.topicRevision) throw new DataError('conflict')
     const {dialogue} = await history(ctx,matter,flags)
-    const input = inputFor(current.id)
+    const liveMode = isLive()
+    const input = inputFor(current.id,liveMode)
     const publish = (event:Event) => {
       if (!signal.aborted || event.type === 'reset') ctx.publish({...event,runId,requestId})
     }
@@ -133,8 +138,9 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
         const now = features(env)
         return !!(task && !now.taskMode || memory && !now.memory || (materials?.count || task?.local) && !now.retrieval)
       }
-      const make = (lane:'body'|'guard'|'side'|'rewrite'|'task') =>
-        localModel({scope,profile,runId,lane,signal},options,current!.text,run.step,flags.retrieval,disabled,
+      const make = (lane:'body'|'guard'|'side'|'rewrite'|'task') => liveMode
+        ? liveModel({scope,profile,runId,lane,signal},options,disabled)
+        : localModel({scope,profile,runId,lane,signal},options,current!.text,run.step,flags.retrieval,disabled,
           'excerpt' in data ? data.excerpt : undefined)
       const model = make(task ? 'task' : 'body')
       const ports:TaskPorts = {
@@ -204,7 +210,7 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
         if (e.type !== 'reply') publish(e)
       }
       const result = await runChat(run,ports,{...input,signal,materialCount:materials?.count,taskMode:flags.taskMode,
-        claimChecker:options.claimChecker,publish:event,countTokens:s => Buffer.byteLength(s)})
+        claimChecker:options.claimChecker,publish:event,countTokens:liveMode ? liveTokenCount : s => Buffer.byteLength(s)})
       if (denied) throw denied
       if (!('reply' in result)) return {requestId,runId,source:result.source}
       const answer = publicAnswer(requestId,runId,result)

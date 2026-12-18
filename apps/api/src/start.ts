@@ -2,14 +2,15 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { healthy } from '@prism/contracts/health'
 import { checkSchema, connect, DataError } from '@prism/db'
-import { assertFakeOnly, dbHelp } from './config.ts'
+import { dbHelp, maxActiveChats, providerConfig } from './config.ts'
 import { betaConfig } from './isolation/access.ts'
 import { isolate, type Boundary } from './isolation/server.ts'
 import { routes } from './routes/http.ts'
 import type { ApiOptions } from './routes/types.ts'
 
 export async function startApi(env = process.env, port = 8790, options:ApiOptions = {}) {
-  assertFakeOnly(env)
+  const { modelMode } = providerConfig(env)
+  maxActiveChats(env)
   const config = betaConfig(env)
   const db = connect(env,options.metrics?.acquire)
   let boundary: Boundary | undefined
@@ -48,6 +49,14 @@ export async function startApi(env = process.env, port = 8790, options:ApiOption
       }
       return
     }
+    if (req.method === 'GET' && req.url === '/api/internal/drain') {
+      if (req.headers['x-forwarded-for'] || req.headers['x-forwarded-proto']) {
+        res.writeHead(404).end()
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(api.status()))
+      return
+    }
     if (req.method !== 'GET' || req.url !== '/api/health') {
       res.writeHead(404).end()
       return
@@ -55,7 +64,7 @@ export async function startApi(env = process.env, port = 8790, options:ApiOption
     const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
     try {
       await checkSchema(db)
-      res.writeHead(200, headers).end(JSON.stringify(healthy))
+      res.writeHead(200, headers).end(JSON.stringify({ ...healthy, providers: modelMode }))
     } catch {
       res.writeHead(503, headers).end(JSON.stringify({ status: 'unavailable' }))
     }
@@ -67,7 +76,7 @@ export async function startApi(env = process.env, port = 8790, options:ApiOption
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('API 端口不可用')
     return {
-      origin: `http://127.0.0.1:${address.port}`, db, sweep:api.sweep,
+      origin: `http://127.0.0.1:${address.port}`, db, sweep:api.sweep, status:api.status,
       async close() {
         await api.close()
         await new Promise<void>((resolve) => server.close(() => resolve()))

@@ -46,8 +46,11 @@ function rolesFor(purpose:Job['purpose'],withSearch:boolean):Role[] {
   if (purpose==='profile') return withSearch?['research','profile','review']:['profile','review']
   return [purpose]
 }
+export function manualEnabled(env:NodeJS.ProcessEnv) {
+  return env.FEATURE_DECISIONS==='true'
+}
 export function enabled(env:NodeJS.ProcessEnv) {
-  return env.FEATURE_DECISIONS==='true' && (env.MODEL_MODE ?? 'fake')==='fake' && (env.ZHIHU_MODE ?? 'fake')==='fake'
+  return manualEnabled(env) && (env.MODEL_MODE ?? 'fake')==='fake' && (env.ZHIHU_MODE ?? 'fake')==='fake'
 }
 function requireFeature(env:NodeJS.ProcessEnv,read:boolean) {
   if (!enabled(env) || env.FEATURE_TASK_MODE!=='true' || read && env.FEATURE_RETRIEVAL_CHAT!=='true')

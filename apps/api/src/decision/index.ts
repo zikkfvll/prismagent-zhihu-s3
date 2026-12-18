@@ -6,7 +6,7 @@ import { claimChecker } from '@prism/verify'
 import { readMaterial } from '../adapters/materials.ts'
 import { manual } from './manual.ts'
 import { materialsCurrent } from './research.ts'
-import { enabled, jobView, ownsTask, preflight, start, tasks, type Work } from './tasks.ts'
+import { enabled, jobView, manualEnabled, ownsTask, preflight, start, tasks, type Work } from './tasks.ts'
 import type { CommandContext, Context, Options } from './types.ts'
 
 function parse(ctx:CommandContext) {
@@ -48,7 +48,7 @@ async function snapshot(env:NodeJS.ProcessEnv,ctx:Context,r:DecisionRepository):
     run.grantVersion!==r.grantVersion || (staleBoard || board?.readOnly) && s.board?.runId===run.runId))
     task.status='stale'
   return {
-    enabled:enabled(env),config,gate:readiness,values,corrections,draft,comparison,research,task,
+    enabled:manualEnabled(env),config,gate:readiness,values,corrections,draft,comparison,research,task,
     scenarios:scenarios.map(x=>canExplain(x)?x:{...x,readOnly:true,explanation:undefined}),
     board,result:config && !readiness.stale?calculate(config,values):[],
     versions:await r.versions(),...await r.directory(),
@@ -69,7 +69,8 @@ export function decisionOptions(env:NodeJS.ProcessEnv,options:Options={}) {
       if (old) return old
       const cancel=c.kind==='decision_cancel'
       if (!cancel) {
-        if (!enabled(env)) throw Object.assign(new Error('disabled'),{statusCode:503})
+        const needsModel = c.kind==='decision_run' || c.kind==='decision_resume'
+        if (!(needsModel ? enabled(env) : manualEnabled(env))) throw Object.assign(new Error('disabled'),{statusCode:503})
         await r.writable()
         requireState(r.version===c.expectedVersion)
       }

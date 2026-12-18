@@ -6,6 +6,7 @@ import { DataError, mysqlRunStore, type Db, type Session } from '@prism/db'
 import { denied } from '@prism/memory'
 import { eraseExternal, invalidateMemory, memoryBinding, memoryCommand, recallMemory, type MemoryCommand, type Selection } from '../adapters/memory.ts'
 import { listMaterials, revokedMaterials, materialCommand, type MaterialCommand } from '../adapters/materials.ts'
+import { maxActiveChats } from '../config.ts'
 import { boundaries, history } from './history.ts'
 import { basicLimits } from './limits.ts'
 import { runtime, inputFor, quote, taskView } from './runtime.ts'
@@ -52,7 +53,7 @@ function validate(c:Command, flags:ReturnType<typeof features>) {
 }
 
 export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ctx:Context,e:Event)=>void) {
-  const basic = basicLimits(), {safety} = options
+  const basic = basicLimits(maxActiveChats(env)), {safety} = options
   const reserve = safety?.reserve ?? basic.reserve
   const engine = runtime(env,options,reserve)
   const active = new Map<string,{ctx:Context,controller:AbortController}>()
@@ -362,7 +363,9 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     if (background) void recovering.catch(()=>console.error('任务恢复中断，下次扫描重试'))
     else await recovering
   }
-  return {snapshot,inspect:engine.inspect,submit,sweep,abort,newSession:safety?.allow ? undefined : basic.newSession,async close() {
+  return {snapshot,inspect:engine.inspect,submit,sweep,abort,newSession:safety?.allow ? undefined : basic.newSession,
+    status: () => ({ inflight: inflight.size, activeRuns: active.size, ...basic.status() }),
+    async close() {
     closing = true
     options.abort?.()
     for (const {controller} of inflight.values()) controller.abort('cancelled')

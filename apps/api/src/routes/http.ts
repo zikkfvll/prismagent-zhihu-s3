@@ -135,7 +135,7 @@ export function routes(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,boundary?:
     void sweep().catch(()=>console.error('任务回收失败，下次扫描重试'))
   },options.sweepMs ?? 60_000).unref()
   return {handle:boundary ? (req:IncomingMessage,res:ServerResponse)=>boundary.context(()=>handle(req,res)) : handle,
-    sweep,session:createSession,async close() {
+    sweep,session:createSession,status:()=>({ ...service.status(), ...(boundary?.status() ?? {}) }),async close() {
       stopped = true
       clearInterval(interval)
       for (const set of clients.values()) for (const res of set) res.end()
