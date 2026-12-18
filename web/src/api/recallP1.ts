@@ -61,17 +61,23 @@ function aggregate(id: string, slot: string, rows: { text: string; status: Memor
   }
 }
 
-/** 已改版原话里找旧值出现的位置，作为已更正条目的出处。 */
-function oldSource(recall: P1Recall, value: string, near?: string): Cite {
-  const history = recall.ledger?.messageHistory ?? {}
-  const ids = near ? [near, ...Object.keys(history).filter(id => id !== near)] : Object.keys(history)
-  for (const id of ids) {
-    for (const row of [...(history[id] ?? [])].reverse()) {
-      const at = row.text.indexOf(value)
-      if (at >= 0) return { ref: '', messageId: id, version: row.version, start: at, end: at + value.length }
-    }
+/** 只接受更正所指原话中唯一的历史片段；同值不能证明是同一件事。 */
+function oldSource(recall: P1Recall, value: string, source?: P1Cite): Cite {
+  if (!source || !value.trim()) return none
+  const { messageId, version, start, end, quote } = source
+  const current = recall.messages.find(m => m.id === messageId && m.version === version)
+  if (!current || !quote || start < 0 || end > current.text.length || current.text.slice(start, end) !== quote) return none
+  const history = recall.ledger?.messageHistory[messageId]
+  if (!Array.isArray(history)) return none
+  let match: Cite | undefined
+  for (const row of history) {
+    if (row.version >= version) continue
+    const at = row.text.indexOf(value)
+    if (at < 0) continue
+    if (match || row.text.lastIndexOf(value) !== at) return none
+    match = { ref: '', messageId, version: row.version, start: at, end: at + value.length }
   }
-  return none
+  return match ?? none
 }
 
 export function p1MemoryOf(matter: RecallMatter & { p1Recall: P1Recall }): MemoryItem[] {
@@ -105,7 +111,7 @@ export function p1MemoryOf(matter: RecallMatter & { p1Recall: P1Recall }): Memor
     for (const value of c.oldValues) {
       if (!value || value === c.newValue) continue
       list.push({ id: `old:${slot}:${list.length}`, kind: kindOf(slot), text: value, status: 'corrected',
-        source: oldSource(recall, value, c.source.messageId) })
+        source: oldSource(recall, value, c.source) })
     }
     chains.set(slot, list)
   }

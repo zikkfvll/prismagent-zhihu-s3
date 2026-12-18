@@ -127,6 +127,23 @@ test('我记住了什么：新后端事项只读真实账本，更正链和引�
   assert.equal(store.size, 0)
 })
 
+test('更正旧值只定位指定原话中的唯一片段，不借用房租同额、重复文字或多版匹配', () => {
+  for (const [texts, expected] of [[['存款两万'], 'missing'], [['存款一万，借款一万'], 'missing'],
+    [['存款一万', '存款一万整'], 'missing'], [['存款一万'], 'corrected']]) {
+    const s = snapshot()
+    s.messages[1].version = 3
+    s.messages.push({id:'rent', version:2, text:'押金两万'})
+    const correction = s.ledger.corrections[0]
+    correction.oldValues = ['一万']
+    correction.source.version = 3
+    s.ledger.messageHistory = { rent:[{version:1, text:'押金一万'}], u2:texts.map((text,i)=>({version:i+1,text})) }
+    const matter = snapshotToMatter(s, 1)
+    const old = recall.memoryOf(matter).find(i => i.id === 'old:limit:0')
+    assert.equal(old.source.messageId, expected === 'missing' ? '' : 'u2')
+    assert.equal(recall.citeState(matter, old.source).state, expected)
+  }
+})
+
 test('回答分段：复述的角标来自 citations，「已记下」只列本轮原话入账的条目', () => {
   const matter = snapshotToMatter(snapshot(), 1)
   const ai = matter.messages.find(m => m.role === 'ai')
