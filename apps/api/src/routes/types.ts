@@ -33,7 +33,9 @@ export interface ApiOptions {
   ownsTask?(run:RunRecord):boolean
   recoverTask?(ctx:TaskContext,run:RunRecord):Promise<void>
   claimChecker?:ClaimChecker
-  originals?(ctx:Context & {signal:AbortSignal,permission:unknown}):Promise<Original[]>
+  originals?(ctx:Context & {signal:AbortSignal,permission:unknown,requestId:string,permissionRunId:string,
+    publish(event:Event):void,check?():Promise<void>}):Promise<Original[] | {originals:Original[],search?:import('../adapters/search.ts').SearchView}>
+  webSearch?:import('../adapters/search.ts').WebSearchOptions
   modelFor?(ctx:ModelContext):Model|undefined
   beforeModel?(ctx:ModelContext):Promise<void>
   blockedVersions?:readonly string[]
@@ -43,6 +45,7 @@ export const features = (env:NodeJS.ProcessEnv) => ({
   memory:env.FEATURE_MEMORY_CHAT === 'true',
   retrieval:env.FEATURE_RETRIEVAL_CHAT === 'true',
   taskMode:env.FEATURE_TASK_MODE === 'true',
+  webSearch:env.FEATURE_WEB_SEARCH === 'true' && env.FEATURE_RETRIEVAL_CHAT === 'true',
 })
 export type Features = ReturnType<typeof features>
 export function fail(statusCode:number, error:string, retryAfter?:number):never {

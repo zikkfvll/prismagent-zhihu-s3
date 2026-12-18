@@ -12,7 +12,7 @@ test('真实 API 与 MySQL 同源、访客隔离、幂等重放、默认开关�
   assert.equal((await post({...first,text:'改过'})).status,409)
   assert.equal((await get('',await session())).status,404)
   const view = await snapshot()
-  assert.deepEqual(view.features,{memory:false,retrieval:false,taskMode:false})
+  assert.deepEqual(view.features,{memory:false,retrieval:false,taskMode:false,webSearch:false})
   assert.equal(view.answers.length,1)
   assert.equal(view.answers[0].requestId,'start')
   assert.equal(view.answers[0].citations[0].quote,first.text)
@@ -74,7 +74,7 @@ test('已鉴权特性与首传材料，空事项不伪造本人消息，首轮�
   const {base,cookie,send,snapshot,post} = await fixture(t)
   const path = base+'/features'
   assert.equal((await fetch(path)).status,401)
-  assert.deepEqual(await (await fetch(path,{headers:{cookie}})).json(),{memory:true,retrieval:true,taskMode:true})
+  assert.deepEqual(await (await fetch(path,{headers:{cookie}})).json(),{memory:true,retrieval:true,taskMode:true,webSearch:false})
   const content = '图书馆清晨开放。'+'甲'.repeat(502)
   const upload = {kind:'material_add',text:content,expectedVersion:0,requestId:'paper'}
   const [added,twice] = await Promise.all([send(upload),send(upload)])

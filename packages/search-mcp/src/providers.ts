@@ -12,6 +12,7 @@ export interface Fixture {
   summary?: boolean
   text?: string
   publishedAt?: number
+  siteName?: string
   expiresAt?: number
   version?: number
   // 离线提供已经核准的模拟 robots 判定和目标解析。未明确允许，绝不读正文。
@@ -98,7 +99,8 @@ export function withinSite(raw: string, site: string) {
   let url: URL
   try { url = new URL(raw) } catch { return null }
   if (url.protocol !== 'https:' || url.username || url.password || url.port ||
-    (url.hostname !== site && !url.hostname.endsWith('.' + site)) || isIP(url.hostname)) return null
+    (site !== '*' && url.hostname !== site && !url.hostname.endsWith('.' + site)) || isIP(url.hostname) ||
+    site === '*' && !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(url.hostname)) return null
   url.hash = ''
   for (const key of [...url.searchParams.keys()]) {
     if (/^(?:utm_.+|gclid|fbclid)$/i.test(key)) url.searchParams.delete(key)
@@ -136,6 +138,7 @@ export function normalize(row: Fixture, source: Source, requestId: string, ref: 
   return {
     ref,provider:source.provider,platform:source.platform,sourceId:row.sourceId,originalUrl:personal ? null : row.url,
     canonicalKey:hash([source.platform,canonical]),version:row.version ?? 1,title:row.title.slice(0,240),
+    siteName:row.siteName?.trim().slice(0,80) || null,
     kind:row.snippet ? (row.summary ? 'summary' : 'snippet') : 'metadata',
     snippet:row.snippet?.slice(0,1024) ?? '',publishedAt:row.publishedAt ?? null,fetchedAt:now,
     license:source.termsVersion,expiresAt:Math.min(expires,row.expiresAt ?? expires),requestId,

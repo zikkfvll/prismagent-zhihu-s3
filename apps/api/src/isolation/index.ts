@@ -1,5 +1,5 @@
 import { sql } from 'kysely'
-import { connect, migrateDecision, type Db } from '@prism/db'
+import { connect, migrateDecision, migrateSearch, type Db } from '@prism/db'
 import { migrateMemory } from '@prism/memory/mysql'
 import { migrateRetrieval } from '@prism/retrieval'
 import { isolationName, up } from '../../../../packages/db/migrations/isolation_001.ts'
@@ -14,6 +14,7 @@ export async function migrateIsolation(db: Db) {
   await migrateMemory(db)
   await migrateRetrieval(db)
   await migrateDecision(db)
+  await migrateSearch(db)
   const name = await up(db)
   await upgrade(db)
   await closeout(db)

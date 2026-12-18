@@ -57,7 +57,8 @@ export function authority(now: () => number, current: (scope: Readonly<Scope>) =
     if (ttl <= 0 || ttl > 900_000) deny('GRANT_EXPIRED')
     if (usedVersions.has(id) || current(Object.freeze(scope)) !== true) deny('NO_GRANT')
     const unique = new Set(sources.map(s => hash([s.provider,s.site])))
-    if (unique.size !== sources.length || sources.some(s => (s.platform === 'personal') !== (s.site === 'personal'))) deny('NO_GRANT')
+    if (unique.size !== sources.length || sources.some(s => (s.platform === 'personal') !== (s.site === 'personal') ||
+      s.site === '*' && s.platform !== 'web')) deny('NO_GRANT')
     const token = randomId(32), key = hash(token)
     const session: Session = {
       scope,queries:new Set(grant.queries.map(hash)),sources,expiresAt:max,calls:grant.maxCalls,
