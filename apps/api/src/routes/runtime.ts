@@ -6,20 +6,23 @@ import {
 import { digest } from '@prism/agent-core/run-store'
 import { DataError, mysqlRunStore } from '@prism/db'
 import { chatWiring } from '../adapters/chat-wiring.ts'
+import { deliveryClaimChecker, rawClaimChecker } from '../adapters/claim-check.ts'
 import { modelCredential } from '../model-access.ts'
 import { liveBilling, liveModel, liveModelId, liveQuote, liveTokenCount } from '../adapters/live-model.ts'
 import { localModel } from '../adapters/local-model.ts'
 import { listMaterials, readMaterial, withMaterials, type Materials, type Original } from '../adapters/materials.ts'
-import { purpose } from '../adapters/memory.ts'
+import { memoryBinding, memoryOrigins, purpose } from '../adapters/memory.ts'
 import { history, publicAnswer } from './history.ts'
 import { grantVersion, read } from './store.ts'
 import { features, type ApiOptions, type Context, type Event, type Features, type Reserve } from './types.ts'
 import { randomUUID } from 'node:crypto'
 
 export const quote = {version:'local-1',period:'fake',miss:100,hit:2,output:400}
-export const inputFor = (currentId:string, live = false):TaskInput => ({
+export const inputFor = (currentId:string, live = false, personalUserId?:string):TaskInput => ({
   purpose,currentId,
-  billing:live ? liveBilling : {provider:'fake',billingAccountRef:'local'},
+  billing:live
+    ? (personalUserId ? {provider:'deepseek',billingAccountRef:'personal-' + digest(personalUserId).slice(0,32)} : liveBilling)
+    : {provider:'fake',billingAccountRef:'local'},
   modelId:live ? liveModelId : 'local-fake',
   countTokens:live ? liveTokenCount : s => Math.ceil(Buffer.byteLength(s)/3),
 })
@@ -81,7 +84,11 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
       authority:()=>({scope,grantVersion:version,matterVersion:matter.version,role:'main',canStartTask:false,canAffordSearch:false,
         purposes:[],denied:[],reopened:[],continueRequested:false,remainingActions:0,allowedTools:[],tools:[]}),
     }
-    const result = await restoreTask(scope,runId,ports,inputFor(matter.messages.at(-1)?.id ?? '',isLive()))
+    const result = await restoreTask(scope,runId,ports,inputFor(
+      matter.messages.at(-1)?.id ?? '',
+      isLive(),
+      run.budget.profile.funding === 'personal' ? scope.userId : undefined,
+    ))
     if (!features(env).retrieval && result.progress?.some(p=>p.actions.includes('read_source')))
       return taskView(run,{status:'stale',steps:0,plan:[]})
     if (result.status !== 'stale') return taskView(run,result)
@@ -116,8 +123,7 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
     if (!current || matter.version !== run.matterVersion || matter.topic !== scope.topicRevision) throw new DataError('conflict')
     const {dialogue} = await history(ctx,matter,flags)
     const liveMode = isLive()
-    const input = inputFor(current.id,liveMode)
-    if (liveMode && profile.funding === 'personal') input.billing = { provider:'deepseek', billingAccountRef:'personal-' + digest(scope.userId).slice(0,32) }
+    const input = inputFor(current.id,liveMode,profile.funding === 'personal' ? scope.userId : undefined)
     const publish = (event:Event) => {
       if (!signal.aborted || event.type === 'reset') ctx.publish({...event,runId,requestId})
     }
@@ -212,11 +218,18 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
       const event = (e:ChatEvent) => {
         if (e.type !== 'reply') publish(e)
       }
+      const claimCheckEnabled = env.FEATURE_CLAIM_CHECK === 'true'
+      const checker = options.claimChecker
+        ? (options.claimChecker === rawClaimChecker ? deliveryClaimChecker() : options.claimChecker)
+        : claimCheckEnabled ? deliveryClaimChecker() : undefined
       const result = await runChat(run,ports,{...input,signal,batchDelivery:liveMode,materialCount:materials?.count,taskMode:flags.taskMode,
-        claimChecker:options.claimChecker,publish:event,countTokens:liveMode ? liveTokenCount : s => Buffer.byteLength(s)})
+        claimChecker:checker,publish:event,countTokens:liveMode ? liveTokenCount : s => Buffer.byteLength(s)})
       if (denied) throw denied
       if (!('reply' in result)) return {requestId,runId,source:result.source}
-      const answer = publicAnswer(requestId,runId,result)
+      const origins = memory && result.citations?.some(c => c.kind === 'memory')
+        ? await memoryOrigins(memoryBinding(db,session,scope,settings.selected ? matter.messages.at(-2)?.id ?? current!.id : current!.id), result.citations, settings.selected)
+        : undefined
+      const answer = publicAnswer(requestId,runId,result,{origins,claimCheck:claimCheckEnabled})
       publish({type:'reply',...answer})
       return answer
     }

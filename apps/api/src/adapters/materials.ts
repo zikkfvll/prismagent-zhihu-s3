@@ -5,9 +5,10 @@ import { digest } from '@prism/agent-core/run-store'
 import { checkGate, isolation, DataError, type Db } from '@prism/db'
 import { fakeEncoder, mysqlRetrieval, withTemporaryIndex, type Hit, type Transient } from '@prism/retrieval'
 import { purpose } from './memory.ts'
+import { decodeMaterialInput } from './material-file.ts'
 
 export type Original = Pick<Transient,'kind'|'id'|'version'|'text'>
-export type MaterialCommand = {kind:'material_add',requestId:string,text:string} |
+export type MaterialCommand = {kind:'material_add',requestId:string,text?:string,filename?:string,contentBase64?:string} |
   {kind:'material_revoke'|'material_delete',id:string}
 const hash = (text:string) => createHash('sha256').update(text).digest('hex')
 const day=86_400_000
@@ -58,7 +59,7 @@ export function exportMaterials(db:Db,userId:string,matterId:string) {
 export async function materialCommand(db:Db,scope:Scope,c:MaterialCommand,authorize:(tx:Db)=>Promise<void>) {
   const s = await bind(db,scope), retrieval = mysqlRetrieval(db,fakeEncoder())
   if (c.kind === 'material_add') {
-    if (typeof c.text !== 'string' || !c.text.trim() || c.text.length > 100_000) throw new DataError('invalid')
+    const decoded = decodeMaterialInput(c)
     const gate = isolation(db)
     await retrieval.create(s,gate ? async tx=>{
       await tx.selectFrom('principal').select('owner_id').where('owner_id','=',scope.userId).forUpdate().executeTakeFirstOrThrow()
@@ -66,8 +67,10 @@ export async function materialCommand(db:Db,scope:Scope,c:MaterialCommand,author
     } : undefined)
     const recordedAt = Date.now()
     const validTo = gate ? recordedAt + lifetime : null
-    await retrieval.put(s,{kind:'material',id:c.requestId,version:1,text:c.text,validFrom:0,validTo,recordedAt},authorize)
-    return {id:c.requestId,version:1}
+    await retrieval.put(s,{kind:'material',id:c.requestId,version:1,text:decoded.text,validFrom:0,validTo,recordedAt},authorize)
+    return decoded.filename
+      ? {id:c.requestId,version:1,filename:decoded.filename,encoding:decoded.encoding,bytes:decoded.bytes,chars:decoded.text.length}
+      : {id:c.requestId,version:1}
   }
   if (c.kind !== 'material_delete' && c.kind !== 'material_revoke') throw new DataError('invalid')
   const gate = isolation(db)

@@ -185,7 +185,7 @@ const NON_QUANTITY_MASK_RE = new RegExp(
 )
 
 const NUM_TOKEN = '(?:\\d+(?:,\\d{3})*(?:\\.\\d+)?[万千百]?|[零〇一二两三四五六七八九十百千万亿]+(?:点[零〇一二三四五六七八九]+)?|半)'
-const QUANTITY_RE = new RegExp(`百分之(${NUM_TOKEN})|(${NUM_TOKEN})(?:个)?(${UNIT_ALT})`, 'g')
+const QUANTITY_RE = new RegExp(`百分之[ \\t]*(${NUM_TOKEN})|(${NUM_TOKEN})[ \\t]*(?:个)?(${UNIT_ALT})`, 'g')
 
 const PREFIX_COMPS: readonly [RegExp, Comparator][] = [
   [/(?:不得少于|不得低于|不能少于|不能低于|不少于|不低于|不小于)[\u4e00-\u9fff]{0,3}$/, 'gte'],

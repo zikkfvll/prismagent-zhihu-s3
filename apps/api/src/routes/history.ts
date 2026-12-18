@@ -3,22 +3,35 @@ import { createHash } from 'node:crypto'
 import { mysqlRunStore } from '@prism/db'
 import { digest, liveRevision, opObjectKey } from '@prism/agent-core/run-store'
 import type { ChatCommit, ChatReply, ContextRow, ResolvedSource } from '@prism/agent-core'
-import { currentEvidence, memoryBinding } from '../adapters/memory.ts'
+import { checkAnswerClaims, type ClaimCheckSummary } from '../adapters/claim-check.ts'
+import { currentEvidence, memoryBinding, memoryOrigins, type MemoryOrigin } from '../adapters/memory.ts'
 import { readMaterial } from '../adapters/materials.ts'
 import { grantVersion, read } from './store.ts'
 import type { Context, Features } from './types.ts'
 
 type Matter = Awaited<ReturnType<typeof read>>
-export function publicAnswer(requestId:string,runId:string,r:ChatReply) {
-  const citations = (r.citations ?? []).map(e => ({
-    ref:e.objectKey ?? e.id, kind:e.kind === 'temporary' ? 'source' : e.kind ?? 'message',
-    messageId:e.originId ?? e.id,version:e.sourceVersion ?? e.version,start:e.start,end:e.end,quote:e.quote,
-    allowed:true,local:e.kind === 'temporary' ? false : e.local ?? true,
-  }))
-  return {requestId,runId,source:r.source,reply:r.reply,question:r.question,citations}
+export function publicAnswer(
+  requestId:string,
+  runId:string,
+  r:ChatReply,
+  extra?:{ origins?:ReadonlyMap<string,MemoryOrigin>, claimCheck?:boolean },
+) {
+  const citations = (r.citations ?? []).map(e => {
+    const origin = e.kind === 'memory' ? extra?.origins?.get(e.id) : undefined
+    return {
+      ref:e.objectKey ?? e.id, kind:e.kind === 'temporary' ? 'source' : e.kind ?? 'message',
+      messageId:e.originId ?? e.id,version:e.sourceVersion ?? e.version,start:e.start,end:e.end,quote:e.quote,
+      allowed:true,local:e.kind === 'temporary' ? false : e.local ?? true,
+      ...(origin && { sourceMatterId: origin.matterId, sourceTopic: origin.topic }),
+    }
+  })
+  const claimCheck: ClaimCheckSummary | undefined = extra?.claimCheck && r.reply.name === 'answer'
+    ? checkAnswerClaims(r.reply.args.text, r.citations ?? [])
+    : undefined
+  return {requestId,runId,source:r.source,reply:r.reply,question:r.question,citations,...(claimCheck && { claimCheck })}
 }
 
-export async function history(ctx:Context, matter:Matter, flags:Features) {
+export async function history(ctx:Context, matter:Matter, flags:Features, claimCheck = false) {
   const {db,scope:s,session} = ctx
   const {rows} = await sql<{runId:string,requestId:string,result:string,grantVersion:number}>`
     select r.run_id runId,q.request_id requestId,p.result,r.grant_version grantVersion
@@ -76,7 +89,10 @@ export async function history(ctx:Context, matter:Matter, flags:Features) {
     if (!flags.taskMode && reply.name === 'answer' && reply.args.next) {
       reply.args.next = reply.args.next.filter(n => n.command !== 'start_task')
     }
-    answers.set(requestId,{...publicAnswer(requestId,runId,{source:'model',reply,citations,question:c.question}),askedKey:c.askedKey})
+    const origins = flags.memory && citations.some(x => x.kind === 'memory')
+      ? await memoryOrigins(memory, citations)
+      : undefined
+    answers.set(requestId,{...publicAnswer(requestId,runId,{source:'model',reply,citations,question:c.question},{origins,claimCheck}),askedKey:c.askedKey})
   }
   const dialogue:ContextRow[] = []
   for (const message of matter.messages) {

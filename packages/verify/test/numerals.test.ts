@@ -41,3 +41,12 @@ for (const [text, minutes] of fixtures.clocks) {
     assert.deepEqual(extractQuantities(text), [])
   })
 }
+
+test('中文数量支持数字与单位间空白（如 48 万元 / 35 分钟）', () => {
+  const q1 = extractQuantities('总年包 48 万元，通勤单程 35 分钟')
+  assert.equal(q1.length, 2)
+  assert.equal(q1[0].value, 48)
+  assert.equal(q1[0].unitRaw, '万元')
+  assert.equal(q1[1].value, 35)
+  assert.equal(q1[1].unitRaw, '分钟')
+})

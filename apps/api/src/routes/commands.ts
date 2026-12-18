@@ -5,7 +5,9 @@ import { identifier } from '@prism/agent-core/run-store'
 import { DataError, mysqlRunStore, type Db, type Session } from '@prism/db'
 import { denied } from '@prism/memory'
 import { eraseExternal, invalidateMemory, memoryBinding, memoryCommand, recallMemory, type MemoryCommand, type Selection } from '../adapters/memory.ts'
-import { listMaterials, revokedMaterials, materialCommand, type MaterialCommand } from '../adapters/materials.ts'
+import { listMaterials, readMaterial, revokedMaterials, materialCommand, type MaterialCommand } from '../adapters/materials.ts'
+import { decodeMaterialInput } from '../adapters/material-file.ts'
+import { liveQuote } from '../adapters/live-model.ts'
 import { maxActiveChats } from '../config.ts'
 import { claimNewMatter, isPersonalMatter, modelCredential, metered } from '../model-access.ts'
 import { boundaries, history } from './history.ts'
@@ -20,27 +22,28 @@ const tasks = ['task_start','task_resume','task_migrate']
 const materials = ['material_add','material_revoke','material_delete']
 const memories = ['memory_grant','memory_save','memory_correct','memory_delete']
 const transaction = (db:Db) => db.transaction().setIsolationLevel('read committed')
-function taskConfig(c:Command) {
+function taskConfig(c:Command, live = false) {
   const profile = {mode:'task',tier:c.tier,funding:c.funding} as Extract<RunProfile,{mode:'task'}>
   const limit = c.approvedCostLimit as number
+  const currentQuote = live ? liveQuote() : quote
   if (!Number.isSafeInteger(limit) || limit > limitsFor(profile).costMicroCny ||
-    limit < costMicroCny(quote,{inputHitTokens:0,inputMissTokens:8000,outputTokens:4000}) ||
+    limit < costMicroCny(currentQuote,{inputHitTokens:0,inputMissTokens:8000,outputTokens:4000}) ||
     !Array.isArray(c.plan) || !c.plan.length || c.plan.length > 50) fail(400,'invalid')
   return {profile,limit,plan:c.plan.map(step => text(step,300))}
 }
-function validate(c:Command, flags:ReturnType<typeof features>) {
+function validate(c:Command, flags:ReturnType<typeof features>, live = false) {
   const {kind} = c
   if (cancels.includes(kind) || kind.startsWith('decision_')) return
   if (tasks.includes(kind)) {
     if (!flags.taskMode) fail(503,'disabled')
     if (!c.expectedVersion) fail(400,'invalid')
-    if (kind !== 'task_resume') taskConfig(c)
+    if (kind !== 'task_resume') taskConfig(c,live)
   } else if (memories.includes(kind)) {
     if (!flags.memory && kind !== 'memory_delete') fail(503,'disabled')
     if (!c.expectedVersion) fail(400,'invalid')
   } else if (materials.includes(kind)) {
     if (!flags.retrieval && kind === 'material_add') fail(503,'disabled')
-    if (kind === 'material_add') text(c.text,100_000)
+    if (kind === 'material_add') decodeMaterialInput({ text: c.text, filename: c.filename, contentBase64: c.contentBase64 })
     else identifier(c.id as string)
   } else if (kind === 'chat') {
     text(c.text)
@@ -79,7 +82,7 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
       const local = {...ctx,db:tx}
       const matter = await read(local)
       if (scope.topicRevision !== matter.topic) throw new DataError('conflict')
-      const {answers,dialogue} = await history(local,matter,flags)
+      const {answers,dialogue} = await history(local,matter,flags,env.FEATURE_CLAIM_CHECK === 'true')
       const {ledger,progress} = await projectLedger(local,matter,dialogue)
       const memory = memoryBinding(tx,session,scope,matter.messages.at(-1)?.id ?? 'none')
       const {rights,consentVersion} = flags.memory ? await memory.context() : {rights:denied,consentVersion:0}
@@ -230,12 +233,14 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
           matterVersion = (await writeMessage(tx,ctx)).version
           if (!await grantVersion(tx,scope)) await advanceGrant(local)
         }
-        const task = chat ? undefined : taskConfig(c)
+        const liveMode = (env.MODEL_MODE ?? 'fake') === 'live'
+        const task = chat ? undefined : taskConfig(c,liveMode)
         const profile:RunProfile = task ? (requiresPersonal ? {...task.profile,funding:'personal'} : task.profile)
           : {mode:'chat',funding:requiresPersonal ? 'personal' : 'team'}
+        const currentQuote = liveMode ? liveQuote() : quote
         const created = await runs.create({scope,matterVersion,origin:{kind:'user',requestId:internal('create',c.requestId)},
           profile,plan:task?.plan ?? [],
-          taskPin:task && taskVersionPin(inputFor(''),task.profile,quote.version,task.limit)})
+          taskPin:task && taskVersionPin(inputFor('',liveMode,profile.funding === 'personal' ? scope.userId : undefined),task.profile,currentQuote.version,task.limit)})
         ready = await runs.claim({scope,runId:created.runId,expectedVersion:created.version},randomUUID(),chat ? 21_000 : 15_000)
       }
       await acknowledge(tx,ctx,ready.runId)
@@ -266,7 +271,7 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
         await userId(tx,ctx.session,true)
         const local = {...ctx,db:tx}, matter = await read(local)
         if (matter.topic !== ctx.scope.topicRevision) throw new DataError('conflict')
-        const {answers} = await history(local,matter,features(env))
+        const {answers} = await history(local,matter,features(env),env.FEATURE_CLAIM_CHECK === 'true')
         const answer = answers.find(a=>a.runId === runId)
         if (answer) return answer
         // 本轮已结束却没有可交付的回复（中断、超时或进程重启）。原话已保存，需用新请求号重新发送。
@@ -280,10 +285,11 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     const old=await prior(ctx)
     if (old!==undefined) return old
     const {command:c}=ctx
-    validate(c,features(env))
+    const liveMode = (env.MODEL_MODE ?? 'fake') === 'live'
+    validate(c,features(env),liveMode)
     const release = await (safety?.beforeCommand ?? basic.beforeCommand)(ctx)
     try {
-      validate(c,features(env))
+      validate(c,features(env),liveMode)
       if (c.kind.startsWith('decision_')) return options.command ? await options.command(ctx) : fail(404,'not_found')
       if (cancels.includes(c.kind)) return await cancel(ctx)
       if (c.kind === 'chat' || tasks.includes(c.kind)) return await launch(ctx,controller)
@@ -377,7 +383,20 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     if (background) void recovering.catch(()=>console.error('任务恢复中断，下次扫描重试'))
     else await recovering
   }
-  return {snapshot,inspect:engine.inspect,submit,sweep,abort,newSession:safety?.allow ? undefined : basic.newSession,
+  async function material(ctx:Context, materialId:string, requestedVersion?:number) {
+    if (!features(env).retrieval) fail(404,'not_found')
+    identifier(materialId)
+    return transaction(ctx.db).execute(async tx => {
+      await userId(tx,ctx.session,true)
+      const list = await listMaterials(tx,ctx.scope)
+      const entry = list.find(m => m.id === materialId && (requestedVersion === undefined || m.version === requestedVersion))
+      if (!entry) fail(404,'not_found')
+      const content = await readMaterial(tx,ctx.scope,entry.id,entry.version)
+      if (content === null) fail(404,'not_found')
+      return {id:entry.id,version:entry.version,text:content}
+    })
+  }
+  return {snapshot,inspect:engine.inspect,material,submit,sweep,abort,newSession:safety?.allow ? undefined : basic.newSession,
     status: () => ({ inflight: inflight.size, activeRuns: active.size, ...basic.status() }),
     async close() {
     closing = true

@@ -115,12 +115,13 @@ export function routes(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,boundary?:
         res.writeHead(204).end()
         return
       }
-      const match = /^\/api\/p1\/matters\/([\w-]{1,64})(?:\/(commands|turns|events|task\/([\w-]{1,64})))?$/.exec(req.url ?? '')
-      const flags = req.url === '/api/p1/features'
-      const modelAccessPath = req.url === '/api/p1/model-access'
-      const directory = req.url === '/api/p1/matters'
+      const [pathname,queryString] = (req.url ?? '').split('?',2)
+      const match = /^\/api\/p1\/matters\/([\w-]{1,64})(?:\/(commands|turns|events|task\/([\w-]{1,64})|materials\/([\w-]{1,64})))?$/.exec(pathname)
+      const flags = pathname === '/api/p1/features'
+      const modelAccessPath = pathname === '/api/p1/model-access'
+      const directory = pathname === '/api/p1/matters'
       if (!match && !flags && !directory && !modelAccessPath) fail(404,'not_found')
-      const [,matterId,action,task] = match ?? []
+      const [,matterId,action,task,materialId] = match ?? []
       const post = action === 'commands' || action === 'turns'
       if (req.method !== (post || modelAccessPath && req.method === 'POST' ? 'POST' : 'GET')) fail(404,'not_found')
       const session = verified ?? (await sessionFor(db,req.headers.cookie,false,false)).session
@@ -153,8 +154,11 @@ export function routes(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,boundary?:
       if (command && command.topic !== undefined && command.topic !== scope.topicRevision) fail(409,'conflict')
       const valid = boundary?.observe(scope,res,action === 'events',service.abort)
       if (action === 'events') return subscribe(ctx,req,res,valid)
+      const versionParam = materialId && queryString ? new URLSearchParams(queryString).get('version') : null
+      const materialVersion = versionParam !== null ? (/^[1-9]\d{0,8}$/.test(versionParam) ? Number(versionParam) : fail(400,'invalid')) : undefined
       const result = command ? await service.submit(ctx,req,command) : task ?
-        await service.inspect(ctx,task) : await service.snapshot(ctx)
+        await service.inspect(ctx,task) : materialId ?
+        await service.material(ctx,materialId,materialVersion) : await service.snapshot(ctx)
       if (boundary) await options.safety?.check?.(db,scope)
       if (valid && !valid()) fail(404,'not_found')
       json(res,200,result)

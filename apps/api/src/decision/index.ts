@@ -3,6 +3,7 @@ import type { Decision, DecisionCommand, DecisionReceipt, Source } from '@prism/
 import { withDecision, type DecisionRecord, type DecisionRepository } from '@prism/db'
 import { blank, boardView, calculate, canExplain, gate, parseDecision, requireState, typedBoard } from '@prism/decision'
 import { claimChecker } from '@prism/verify'
+import { checkBoardClaims } from '../adapters/claim-check.ts'
 import { readMaterial } from '../adapters/materials.ts'
 import { claimNewMatter, metered } from '../model-access.ts'
 import { manual } from './manual.ts'
@@ -42,7 +43,13 @@ async function snapshot(env:NodeJS.ProcessEnv,ctx:Context,r:DecisionRepository):
   const staleBoard=readiness.stale || s.boardGrant!==undefined && (s.boardGrant!==r.grantVersion ||
     !research?.some(x=>x.runId===s.board?.runId) ||
     research.some(x=>x.runId===s.board?.runId && x.provider==='personal' && x.status==='expired'))
-  const board=!staleBoard && s.board?boardView(s.board):undefined
+  const rawBoard=!staleBoard && s.board?boardView(s.board):undefined
+  const board=rawBoard && env.FEATURE_CLAIM_CHECK==='true' ? checkBoardClaims(rawBoard,{
+    claimMessage:r.latest,
+    assumption:config?.assumption,
+    reasons:config?.reasons ?? [],
+    research,
+  }) : rawBoard
   const run=job && await r.runs.get(ctx.scope,job.runId)
   const task=run && job ? jobView(run,job):undefined
   if (run && task && ['running','paused'].includes(task.status) && (run.matterVersion!==r.version ||

@@ -7,6 +7,7 @@ import { liveModel, liveQuote } from '../src/adapters/live-model.ts'
 import type { Model } from '@prism/model'
 import { maxActiveChats, providerConfig } from '../src/config.ts'
 import { Admission } from '../src/isolation/admission.ts'
+import { offlineModel } from '../src/decision/model.ts'
 import { serve } from '../src/serve.ts'
 import { startApi } from '../src/start.ts'
 import { base, command, enter, http, pathFor } from '../testing/beta-http.ts'
@@ -132,6 +133,7 @@ test('MODEL_MODE=live 放行手动决策命令、阻断模型专家、注入模�
   const lanes: string[] = []
   const usage = () => ({ type: 'usage' as const, providerRequestId: randomUUID(), usage: { inputMissTokens: 50, inputHitTokens: 0, outputTokens: 15 } })
   const api = await startApi(env, 0, {
+    decision: { expertModel: role => offlineModel(role, {}) },
     async beforeModel(ctx) {
       lanes.push(ctx.lane)
       if (ctx.lane === 'body' && !heldOnce) {
@@ -160,7 +162,7 @@ test('MODEL_MODE=live 放行手动决策命令、阻断模型专家、注入模�
   const guestA = await enter(api.origin, setup.tokens[0], '2001:db8::101')
   const guestB = await enter(api.origin, setup.tokens[1], '2001:db8::102')
 
-  // 手动决策命令在 MODEL_MODE=live 下可用；AI 专家 decision_run 仍返回 503
+  // 手动决策命令与 AI 专家 decision_run 在 MODEL_MODE=live 且 FEATURE_TASK_MODE=true 下均可贯通
   const decId = randomUUID()
   const decPath = pathFor(decId)
   const { text, config } = scenes[0]
@@ -173,7 +175,10 @@ test('MODEL_MODE=live 放行手动决策命令、阻断模型专家、注入模�
     ...guestA,
     body: command('decision_run', 1, { purpose: 'profile', tier: 'quick', funding: 'team', approvedCostLimit: 200_000 }),
   })
-  assert.equal(runRes.status, 503)
+  assert.equal(runRes.status, 200, runRes.body?.error)
+  assert.equal(runRes.body.status, 'done')
+  const afterProfile = await http(api.origin, decPath, guestA)
+  assert.equal(afterProfile.body.extensions.decision.board.layers.length, 5)
 
   // 1 并发：guestA 对话在途时，guestB 的对话收到 429，/api/internal/drain 报告 activeChats=1
   const chatA = http(api.origin, pathFor(randomUUID()) + '/commands', {

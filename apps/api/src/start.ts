@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { healthy } from '@prism/contracts/health'
 import { checkSchema, connect, DataError } from '@prism/db'
 import { dbHelp, maxActiveChats, providerConfig } from './config.ts'
+import { decisionOptions } from './decision/index.ts'
 import { betaConfig } from './isolation/access.ts'
 import { isolate, type Boundary } from './isolation/server.ts'
 import { routes } from './routes/http.ts'
@@ -26,7 +27,10 @@ export async function startApi(env = process.env, port = 8790, options:ApiOption
     await db.destroy()
     throw error
   }
-  const api = routes(db,env,boundary?.options ?? options,boundary)
+  const effective = boundary?.options ?? (env.FEATURE_DECISIONS === 'true' && !options.command
+    ? { ...decisionOptions(env, options.decision), ...options }
+    : options)
+  const api = routes(db,env,effective,boundary)
   const server = createServer(async (req, res) => {
     if (req.url?.startsWith('/api/p1/')) return api.handle(req,res)
     if (!boundary && req.method === 'POST' && req.url === '/api/session') {
