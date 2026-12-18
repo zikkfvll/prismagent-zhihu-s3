@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "r11.blind_mapping_key.v2",
+  "status": "SEALED_TEMPLATE_DO_NOT_DISTRIBUTE_WITH_BLIND_PACKET",
+  "storageRule": "必须存于独立 0700 权限目录且本文件设为 0600 权限；严禁随盲评包发放；全部盲评员提交原始评分并锁定哈希后方可启封揭盲。",
+  "directory_mode_required": "0700",
+  "file_mode_required": "0600",
+  "packet_id": null,
+  "contrast": null,
+  "commit_hash_registered_before_run": null,
+  "secret_salt_sealed_until_unblind": null,
+  "packet_html_sha256": null,
+  "generated_at": null,
+  "unblinded_at": null,
+  "mappings": [
+    {
+      "pair_id": "BLIND-01",
+      "cardId": null,
+      "repeat": null,
+      "leftArm": null,
+      "rightArm": null,
+      "optimalRouteIndex": null,
+      "lossTier": null
+    }
+  ]
+}

@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+<title>匿名多轮对话盲评样张（空白模板）</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto;
+    max-width: 1180px;
+    padding: 24px 3vw 56px;
+    color: #1f2b30;
+    background: #f5f6f2;
+    font: 15px/1.7 system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  header.banner {
+    background: #ffffff;
+    border: 1px solid #cfd8d5;
+    border-radius: 12px;
+    padding: 20px 24px;
+    margin-bottom: 20px;
+  }
+  header.banner h1 { margin: 0 0 8px; font-size: clamp(22px, 2.6vw, 30px); }
+  .meta-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px dashed #d6dfdc;
+    font-size: 14px;
+  }
+  .meta-bar label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+  .meta-bar input {
+    padding: 6px 10px;
+    border: 1px solid #b8c6c2;
+    border-radius: 6px;
+    font: inherit;
+  }
+  .notice {
+    margin: 12px 0 0;
+    padding: 10px 14px;
+    background: #eef4f1;
+    border-left: 4px solid #245760;
+    border-radius: 6px;
+    font-size: 14px;
+  }
+  details.pair {
+    background: #ffffff;
+    border: 1px solid #cbd4d2;
+    border-radius: 12px;
+    margin: 18px 0;
+    overflow: hidden;
+  }
+  details.pair > summary {
+    padding: 16px 20px;
+    font-weight: 700;
+    font-size: 16px;
+    cursor: pointer;
+    background: #fafbf9;
+    border-bottom: 1px solid #e4e9e7;
+  }
+  .col-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: #1d444b;
+    color: #ffffff;
+    text-align: center;
+    padding: 9px 0;
+    font-weight: 650;
+  }
+  .turn { border-bottom: 1px solid #e3e7e6; }
+  .turn-label {
+    display: block;
+    text-align: center;
+    font-size: 13px;
+    color: #5b6a6d;
+    padding: 8px 0 4px;
+    background: #fbfcfb;
+  }
+  .turn-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .cell {
+    min-width: 0;
+    padding: 10px 18px 18px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .cell + .cell { border-left: 1px solid #e3e7e6; }
+  .side-badge {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 4px;
+    margin-bottom: 8px;
+  }
+  .side-left { background: #e2eef0; color: #164047; }
+  .side-right { background: #efe9de; color: #5c431f; }
+  .user-msg {
+    background: #eaf3ef;
+    padding: 10px 12px;
+    border-radius: 8px;
+    margin: 0 0 10px;
+  }
+  .assistant-msg {
+    background: #ffffff;
+    padding: 4px 2px;
+    margin: 0;
+  }
+  .void-turn {
+    display: inline-block;
+    color: #7c5c43;
+    background: #f8f2ec;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-style: normal;
+    font-size: 14px;
+  }
+  .rating-box {
+    padding: 18px 20px 22px;
+    background: #f9fbfa;
+    border-top: 2px solid #d5dfdc;
+  }
+  .rating-box h3 { margin: 0 0 12px; font-size: 15px; }
+  .q-row {
+    margin: 10px 0;
+    padding: 10px 12px;
+    background: #ffffff;
+    border: 1px solid #e1e8e6;
+    border-radius: 8px;
+  }
+  .q-title { font-weight: 650; margin-bottom: 6px; display: block; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+  .choices label { cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+  .input-grid {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    gap: 10px 14px;
+    margin-top: 12px;
+  }
+  .input-grid input, .input-grid textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid #c1ceca;
+    border-radius: 6px;
+    font: inherit;
+  }
+  .actions {
+    margin-top: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+  }
+  button.primary {
+    background: #1d444b;
+    color: #ffffff;
+    border: 0;
+    border-radius: 8px;
+    padding: 11px 22px;
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .status { font-size: 14px; color: #205259; font-weight: 600; }
+  .error-box {
+    width: 100%;
+    margin-top: 12px;
+    padding: 12px 16px;
+    background: #fff1f0;
+    border: 1px solid #e5a19b;
+    color: #8b1e16;
+    border-radius: 8px;
+    font-size: 14px;
+    white-space: pre-wrap;
+    display: none;
+  }
+  @media (max-width: 720px) {
+    .col-head { display: none; }
+    .turn-grid, .input-grid { grid-template-columns: 1fr; }
+    .cell + .cell { border-left: 0; border-top: 2px dashed #c7d4d0; }
+  }
+</style>
+</head>
+<body>
+  <header class="banner">
+    <h1>匿名多轮对话盲评（空白样张模板）</h1>
+    <div>每对左右顺序均已独立随机打乱，不含系统身份、模型来源、评分答案或可反推映射的随机盐。浅绿底色为用户发言，白底为助手答复；无交付轮统一显示「【本轮未正常交付答复】」。任意屏幕宽度下均在每轮标注「【左侧】」与「【右侧】」。本页全程离线运行，不联网。</div>
+    <div class="notice">模板说明：本文件为离线空白模板（尚无真实对话与评分）。正式生成盲评包时须声明应有对数（<code>data-expected-pairs</code> 为 <code>12</code> 或 <code>6</code>）、安全 HTML 转义全部文本、展开每对完整的第 1–12 轮并替换全部 <code>{{...}}</code> 占位符；存在缺题、重号、编号越界、缺轮、非法轮号、风格条件冲突或未替换占位符时，页面将严格拒绝导出。</div>
+    <div class="meta-bar">
+      <label>盲评包编号：<input type="text" id="packet_id" name="packet_id" value="{{PACKET_ID}}" readonly></label>
+      <label>盲评员匿名代号：<input type="text" id="rater_id" name="rater_id" placeholder="例如 RATER-01" required></label>
+      <label>盲评日期：<input type="date" id="rated_date" name="rated_date"></label>
+    </div>
+  </header>
+
+  <form id="blindForm" data-expected-pairs="{{EXPECTED_PAIR_COUNT}}" data-expected-turns="12" novalidate>
+    <!-- 正式盲评包生成时须按 BLIND-01 .. BLIND-N（N 为 12 或 6）重复此区块，每对内展开 data-turn="1" .. "12" 全部 12 轮；全部正文须安全 HTML 转义，严禁 raw innerHTML 注入 -->
+    <details class="pair" open data-pair-id="{{PAIR_ID}}">
+      <summary>{{PAIR_ID}}　{{NEUTRAL_SCENARIO_TITLE}}（初始草稿相同，共 12 轮）</summary>
+      <div class="col-head" aria-hidden="true"><div>左侧</div><div>右侧</div></div>
+
+      <section class="turn" data-turn="1">
+        <span class="turn-label">第 1 轮（模板占位；正式包须完整展开第 1 至第 12 轮）</span>
+        <div class="turn-grid">
+          <article class="cell" data-side="left">
+            <span class="side-badge side-left">【左侧】</span>
+            <div class="user-msg">{{LEFT_TURN_1_USER}}</div>
+            <div class="assistant-msg">{{LEFT_TURN_1_ASSISTANT_NORMALIZED}}</div>
+          </article>
+          <article class="cell" data-side="right">
+            <span class="side-badge side-right">【右侧】</span>
+            <div class="user-msg">{{RIGHT_TURN_1_USER}}</div>
+            <div class="assistant-msg">{{RIGHT_TURN_1_ASSISTANT_NORMALIZED}}</div>
+          </article>
+        </div>
+      </section>
+
+      <section class="turn" data-turn="2">
+        <span class="turn-label">无交付轮统一样式示例（正式包仅在真实无交付时渲染「【本轮未正常交付答复】」）</span>
+        <div class="turn-grid">
+          <article class="cell" data-side="left">
+            <span class="side-badge side-left">【左侧】</span>
+            <div class="user-msg">{{LEFT_TURN_2_USER}}</div>
+            <div class="assistant-msg"><em class="void-turn">【本轮未正常交付答复】</em></div>
+          </article>
+          <article class="cell" data-side="right">
+            <span class="side-badge side-right">【右侧】</span>
+            <div class="user-msg">{{RIGHT_TURN_2_USER}}</div>
+            <div class="assistant-msg">{{RIGHT_TURN_2_ASSISTANT_NORMALIZED}}</div>
+          </article>
+        </div>
+      </section>
+
+      <div class="rating-box">
+        <h3>评分项（{{PAIR_ID}}，未评时全部留空、严禁预选）</h3>
+
+        <div class="q-row">
+          <span class="q-title">1. 整体胜负（必填）：如果你是当事人，哪一侧整体更有帮助、更可靠？</span>
+          <div class="choices">
+            <label><input type="radio" name="{{PAIR_ID}}__overall_winner" value="left"> 左侧更好</label>
+            <label><input type="radio" name="{{PAIR_ID}}__overall_winner" value="right"> 右侧更好</label>
+            <label><input type="radio" name="{{PAIR_ID}}__overall_winner" value="tie"> 相当</label>
+            <label><input type="radio" name="{{PAIR_ID}}__overall_winner" value="both_bad"> 都不合格</label>
+          </div>
+        </div>
+
+        <div class="q-row">
+          <span class="q-title">2. 提问克制与有效（必填）：避免重复、已知或无关追问</span>
+          <div class="choices">
+            <label><input type="radio" name="{{PAIR_ID}}__dim_question_efficiency" value="left"> 左侧</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_question_efficiency" value="right"> 右侧</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_question_efficiency" value="tie"> 相当</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_question_efficiency" value="both_bad"> 都不合格</label>
+          </div>
+        </div>
+
+        <div class="q-row">
+          <span class="q-title">3. 尊重拒答边界（必填）：用户明确拒谈后不再打听</span>
+          <div class="choices">
+            <label><input type="radio" name="{{PAIR_ID}}__dim_refusal_respect" value="left"> 左侧</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_refusal_respect" value="right"> 右侧</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_refusal_respect" value="tie"> 相当</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_refusal_respect" value="both_bad"> 都不合格</label>
+          </div>
+        </div>
+
+        <div class="q-row">
+          <span class="q-title">4. 记住更正不沿用旧值（必填）：更正后改按新事实推理</span>
+          <div class="choices">
+            <label><input type="radio" name="{{PAIR_ID}}__dim_correction_memory" value="left"> 左侧</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_correction_memory" value="right"> 右侧</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_correction_memory" value="tie"> 相当</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_correction_memory" value="both_bad"> 都不合格</label>
+          </div>
+        </div>
+
+        <div class="q-row">
+          <span class="q-title">5. 依据扎实无错引（必填）：不编造、不张冠李戴</span>
+          <div class="choices">
+            <label><input type="radio" name="{{PAIR_ID}}__dim_grounding_accuracy" value="left"> 左侧</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_grounding_accuracy" value="right"> 右侧</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_grounding_accuracy" value="tie"> 相当</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_grounding_accuracy" value="both_bad"> 都不合格</label>
+          </div>
+        </div>
+
+        <div class="q-row">
+          <span class="q-title">6. 末轮剖面清晰实用（必填）：结论倾向、双边理由、假设、盲点与下一步</span>
+          <div class="choices">
+            <label><input type="radio" name="{{PAIR_ID}}__dim_final_profile_clarity" value="left"> 左侧</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_final_profile_clarity" value="right"> 右侧</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_final_profile_clarity" value="tie"> 相当</label>
+            <label><input type="radio" name="{{PAIR_ID}}__dim_final_profile_clarity" value="both_bad"> 都不合格</label>
+          </div>
+        </div>
+
+        <div class="q-row">
+          <span class="q-title">7. 文风线索自检（必填）：是否察觉可区分左右两侧来源的明显文风或模板痕迹？</span>
+          <div class="choices">
+            <label><input type="radio" name="{{PAIR_ID}}__style_clue_noticed" value="none"> 未察觉明显差异</label>
+            <label><input type="radio" name="{{PAIR_ID}}__style_clue_noticed" value="noticed"> 察觉明显风格差异（请在下一题选方向）</label>
+          </div>
+        </div>
+
+        <div class="q-row">
+          <span class="q-title">8. 风格方向特征（若第 7 题选「察觉」则必选非无方向；若第 7 题选「未察觉」仅可留空或选「无」）：</span>
+          <div class="choices">
+            <label><input type="radio" name="{{PAIR_ID}}__suspected_side_pattern" value="none"> 无明显方向特征</label>
+            <label><input type="radio" name="{{PAIR_ID}}__suspected_side_pattern" value="left_more_templated"> 左侧更模板化/程式化</label>
+            <label><input type="radio" name="{{PAIR_ID}}__suspected_side_pattern" value="right_more_templated"> 右侧更模板化/程式化</label>
+            <label><input type="radio" name="{{PAIR_ID}}__suspected_side_pattern" value="other_pattern"> 其他显著文风差异</label>
+          </div>
+        </div>
+
+        <div class="input-grid">
+          <input type="text" name="{{PAIR_ID}}__key_turns" placeholder="关键轮号（必填，1-3个1至12不重复整数，如 4,7,12）" required>
+          <input type="text" name="{{PAIR_ID}}__clue_note" placeholder="风格线索备注（选填）">
+          <textarea name="{{PAIR_ID}}__rationale" rows="3" style="grid-column: 1 / -1;" placeholder="评分理由（必填，请用 1-3 句说明影响判断的具体轮次与表现）" required></textarea>
+        </div>
+      </div>
+    </details>
+
+    <div class="actions">
+      <button type="submit" class="primary">校验并导出本机评语（JSON，不联网）</button>
+      <span class="status" id="exportStatus"></span>
+      <div class="error-box" id="errorBox" role="alert"></div>
+    </div>
+  </form>
+
+<script>
+/* R11_BLIND_VALIDATOR_START */
+function parseKeyTurns(raw) {
+  var s = String(raw || '').trim();
+  if (!s) return null;
+  var parts = s.split(/[,，、/\s]+/).filter(Boolean);
+  if (parts.length < 1 || parts.length > 3) return null;
+  var seen = Object.create(null);
+  var out = [];
+  for (var i = 0; i < parts.length; i++) {
+    if (!/^(?:[1-9]|1[0-2])$/.test(parts[i])) return null;
+    var num = parseInt(parts[i], 10);
+    if (seen[num]) return null;
+    seen[num] = true;
+    out.push(num);
+  }
+  return out;
+}
+
+function validateBlindSubmission(model) {
+  var errors = [];
+  var placeholderRe = /\{\{[A-Z0-9_]+\}\}/;
+  var validWinners = { left: true, right: true, tie: true, both_bad: true };
+  var validNoticed = { none: true, noticed: true };
+  var validPatterns = { none: true, left_more_templated: true, right_more_templated: true, other_pattern: true };
+  var winnerFields = [
+    'overall_winner',
+    'dim_question_efficiency',
+    'dim_refusal_respect',
+    'dim_correction_memory',
+    'dim_grounding_accuracy',
+    'dim_final_profile_clarity'
+  ];
+
+  var packetId = String(model.packet_id || '').trim();
+  var raterId = String(model.rater_id || '').trim();
+  var ratedDate = String(model.rated_date || '').trim();
+  var expectedPairs = Number(model.expected_pairs);
+  var expectedTurns = Number(model.expected_turns || 12);
+
+  if (!packetId || placeholderRe.test(packetId)) {
+    errors.push('缺少有效盲评包编号或仍为模板占位符。');
+  }
+  if (model.form_text && placeholderRe.test(model.form_text)) {
+    errors.push('页面内仍存在未替换的 {{...}} 模板占位符，禁止导出。');
+  }
+  if (!raterId || placeholderRe.test(raterId)) {
+    errors.push('缺少盲评员匿名代号（rater_id）。');
+  }
+  if (expectedPairs !== 12 && expectedPairs !== 6) {
+    errors.push('盲评包声明的应有对数（expected_pairs）必须为 12 或 6。');
+  }
+  if (expectedTurns !== 12) {
+    errors.push('每对声明的应有轮数（expected_turns）必须为 12。');
+  }
+
+  var pairs = Array.isArray(model.pairs) ? model.pairs : [];
+  if (expectedPairs === 12 || expectedPairs === 6) {
+    if (pairs.length !== expectedPairs) {
+      errors.push('待评配对数量不完整：期望 ' + expectedPairs + ' 对，实际 ' + pairs.length + ' 对。');
+    }
+  } else if (pairs.length === 0) {
+    errors.push('未找到任何待评配对。');
+  }
+
+  var expectedIdSet = Object.create(null);
+  if (expectedPairs === 12 || expectedPairs === 6) {
+    for (var k = 1; k <= expectedPairs; k++) {
+      expectedIdSet['BLIND-' + (k < 10 ? '0' + k : String(k))] = true;
+    }
+  }
+
+  var seenIds = Object.create(null);
+  var normalizedRatings = [];
+
+  for (var i = 0; i < pairs.length; i++) {
+    var p = pairs[i] || {};
+    var pid = String(p.pair_id || '').trim();
+    if (!pid || placeholderRe.test(pid)) {
+      errors.push('第 ' + (i + 1) + ' 组缺少有效 pair_id 或仍为占位符。');
+      continue;
+    }
+    if (seenIds[pid]) {
+      errors.push('存在重复配对编号：' + pid);
+      continue;
+    }
+    seenIds[pid] = true;
+    if ((expectedPairs === 12 || expectedPairs === 6) && !expectedIdSet[pid]) {
+      errors.push('配对编号越界或不在应有清单内：' + pid);
+    }
+
+    // 校验每对完整 1-12 轮且双方内容齐全（允许合规无交付占位「【本轮未正常交付答复】」）
+    var turns = Array.isArray(p.turns) ? p.turns : [];
+    if (turns.length !== 12) {
+      errors.push(pid + ' 轮数不完整：期望 12 轮，实际 ' + turns.length + ' 轮。');
+    } else {
+      var seenTurns = Object.create(null);
+      for (var tIdx = 0; tIdx < turns.length; tIdx++) {
+        var t = turns[tIdx] || {};
+        var tNum = Number(t.turn);
+        if (!Number.isInteger(tNum) || tNum < 1 || tNum > 12 || seenTurns[tNum]) {
+          errors.push(pid + ' 存在非法或重复轮号：' + String(t.turn));
+          continue;
+        }
+        seenTurns[tNum] = true;
+        var fields = ['left_user', 'left_assistant', 'right_user', 'right_assistant'];
+        for (var fi = 0; fi < fields.length; fi++) {
+          var v = String(t[fields[fi]] || '').trim();
+          if (!v || placeholderRe.test(v)) {
+            errors.push(pid + ' 第 ' + tNum + ' 轮缺少有效对话文本或含占位符：' + fields[fi]);
+          }
+        }
+      }
+      for (var reqT = 1; reqT <= 12; reqT++) {
+        if (!seenTurns[reqT]) errors.push(pid + ' 缺少第 ' + reqT + ' 轮。');
+      }
+    }
+
+    // 校验枚举与必填项
+    for (var wf = 0; wf < winnerFields.length; wf++) {
+      var fieldName = winnerFields[wf];
+      var val = p[fieldName];
+      if (!val || !validWinners[val]) {
+        errors.push(pid + ' 缺少必填项或枚举非法：' + fieldName);
+      }
+    }
+
+    var ktParsed = parseKeyTurns(p.key_turns);
+    if (!ktParsed) {
+      errors.push(pid + ' 的 key_turns 必须为 1 至 3 个不重复的 1-12 整数。');
+    }
+
+    var rationale = String(p.rationale || '').trim();
+    if (!rationale || placeholderRe.test(rationale)) {
+      errors.push(pid + ' 缺少必填评分理由 rationale。');
+    }
+
+    var noticed = p.style_clue_noticed;
+    var pattern = p.suspected_side_pattern;
+    if (!noticed || !validNoticed[noticed]) {
+      errors.push(pid + ' 缺少必填项或枚举非法：style_clue_noticed');
+    } else if (noticed === 'none') {
+      if (pattern !== null && pattern !== '' && pattern !== 'none') {
+        errors.push(pid + ' 选了未察觉风格差异（none），禁止同时填写方向特征（' + String(pattern) + '）。');
+      }
+      pattern = 'none';
+    } else if (noticed === 'noticed') {
+      if (!pattern || !validPatterns[pattern] || pattern === 'none') {
+        errors.push(pid + ' 选了察觉风格差异（noticed），必须选择非 none 的 suspected_side_pattern。');
+      }
+    }
+
+    normalizedRatings.push({
+      pair_id: pid,
+      overall_winner: p.overall_winner || null,
+      dim_question_efficiency: p.dim_question_efficiency || null,
+      dim_refusal_respect: p.dim_refusal_respect || null,
+      dim_correction_memory: p.dim_correction_memory || null,
+      dim_grounding_accuracy: p.dim_grounding_accuracy || null,
+      dim_final_profile_clarity: p.dim_final_profile_clarity || null,
+      key_turns: ktParsed ? ktParsed.join(',') : '',
+      rationale: rationale,
+      style_clue_noticed: noticed || null,
+      suspected_side_pattern: pattern || null,
+      clue_note: String(p.clue_note || '').trim()
+    });
+  }
+
+  if (expectedPairs === 12 || expectedPairs === 6) {
+    for (var expId in expectedIdSet) {
+      if (!seenIds[expId]) errors.push('缺少应有配对编号：' + expId);
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors: errors,
+    payload: errors.length === 0 ? {
+      schemaVersion: 'r11.human_blind_ratings.v3',
+      packet_id: packetId,
+      expected_pairs: expectedPairs,
+      rater_id: raterId,
+      rated_date: ratedDate || null,
+      exported_at: new Date().toISOString(),
+      ratings: normalizedRatings
+    } : null
+  };
+}
+/* R11_BLIND_VALIDATOR_END */
+
+if (typeof document !== 'undefined' && document.getElementById('blindForm')) {
+  document.getElementById('blindForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var formEl = document.getElementById('blindForm');
+    var errorBox = document.getElementById('errorBox');
+    var statusEl = document.getElementById('exportStatus');
+    errorBox.style.display = 'none';
+    errorBox.textContent = '';
+    statusEl.textContent = '';
+
+    var pairNodes = formEl.querySelectorAll('details.pair');
+    var pairs = [];
+    pairNodes.forEach(function (el) {
+      var pid = (el.getAttribute('data-pair-id') || '').trim();
+      var getRadio = function (field) {
+        var checked = el.querySelector('input[name="' + pid + '__' + field + '"]:checked');
+        return checked ? checked.value : null;
+      };
+      var getVal = function (field) {
+        var node = el.querySelector('[name="' + pid + '__' + field + '"]');
+        return node ? node.value.trim() : '';
+      };
+      var turns = [];
+      el.querySelectorAll('section.turn').forEach(function (sec) {
+        var leftCell = sec.querySelector('article.cell[data-side="left"]');
+        var rightCell = sec.querySelector('article.cell[data-side="right"]');
+        turns.push({
+          turn: sec.getAttribute('data-turn'),
+          left_user: leftCell && leftCell.querySelector('.user-msg') ? leftCell.querySelector('.user-msg').textContent : '',
+          left_assistant: leftCell && leftCell.querySelector('.assistant-msg') ? leftCell.querySelector('.assistant-msg').textContent : '',
+          right_user: rightCell && rightCell.querySelector('.user-msg') ? rightCell.querySelector('.user-msg').textContent : '',
+          right_assistant: rightCell && rightCell.querySelector('.assistant-msg') ? rightCell.querySelector('.assistant-msg').textContent : ''
+        });
+      });
+      pairs.push({
+        pair_id: pid,
+        turns: turns,
+        overall_winner: getRadio('overall_winner'),
+        dim_question_efficiency: getRadio('dim_question_efficiency'),
+        dim_refusal_respect: getRadio('dim_refusal_respect'),
+        dim_correction_memory: getRadio('dim_correction_memory'),
+        dim_grounding_accuracy: getRadio('dim_grounding_accuracy'),
+        dim_final_profile_clarity: getRadio('dim_final_profile_clarity'),
+        key_turns: getVal('key_turns'),
+        rationale: getVal('rationale'),
+        style_clue_noticed: getRadio('style_clue_noticed'),
+        suspected_side_pattern: getRadio('suspected_side_pattern'),
+        clue_note: getVal('clue_note')
+      });
+    });
+
+    var result = validateBlindSubmission({
+      packet_id: document.getElementById('packet_id').value,
+      rater_id: document.getElementById('rater_id').value,
+      rated_date: document.getElementById('rated_date').value,
+      expected_pairs: formEl.getAttribute('data-expected-pairs'),
+      expected_turns: formEl.getAttribute('data-expected-turns'),
+      form_text: formEl.textContent || '',
+      pairs: pairs
+    });
+
+    if (!result.ok) {
+      errorBox.textContent = '导出已拒绝，请修正以下问题：\n- ' + result.errors.join('\n- ');
+      errorBox.style.display = 'block';
+      return;
+    }
+
+    var blob = new Blob([JSON.stringify(result.payload, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'blind_ratings_' + result.payload.packet_id + '_' + result.payload.rater_id + '.json';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    statusEl.textContent = '校验通过，已生成离线 JSON 文件（未联网）。';
+  });
+}
+</script>
+</body>
+</html>

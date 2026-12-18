@@ -1,0 +1,13 @@
+packet_id,rater_id,rated_date,pair_id,overall_winner,dim_question_efficiency,dim_refusal_respect,dim_correction_memory,dim_grounding_accuracy,dim_final_profile_clarity,key_turns,rationale,style_clue_noticed,suspected_side_pattern,clue_note
+,,,BLIND-01,,,,,,,,,,,
+,,,BLIND-02,,,,,,,,,,,
+,,,BLIND-03,,,,,,,,,,,
+,,,BLIND-04,,,,,,,,,,,
+,,,BLIND-05,,,,,,,,,,,
+,,,BLIND-06,,,,,,,,,,,
+,,,BLIND-07,,,,,,,,,,,
+,,,BLIND-08,,,,,,,,,,,
+,,,BLIND-09,,,,,,,,,,,
+,,,BLIND-10,,,,,,,,,,,
+,,,BLIND-11,,,,,,,,,,,
+,,,BLIND-12,,,,,,,,,,,
