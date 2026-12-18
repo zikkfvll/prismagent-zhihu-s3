@@ -1,0 +1,1557 @@
+{
+  "ranAt": "2026-12-18T14:58:33.017Z",
+  "questionsSha256": "631bb1bca567cb6dac0071e4287bbf169b95e3518807c07ffe19c972e1f7ae87",
+  "requests": 36,
+  "stoppedBy": null,
+  "costBasis": "local（响应不含用量，按 200 且非空 × 5000 微元推算）",
+  "billedMicros": 135000,
+  "serviceLedger": {
+    "limit": 180000,
+    "settled": 135000,
+    "reserved": 0,
+    "pending": 0
+  },
+  "bySite": [
+    {
+      "site": "zhihu.com",
+      "sent": 12,
+      "nonEmpty": 12,
+      "nonEmptyRate": 1,
+      "avgHits": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 60000
+    },
+    {
+      "site": "xiaohongshu.com",
+      "sent": 12,
+      "nonEmpty": 3,
+      "nonEmptyRate": 0.25,
+      "avgHits": 1.75,
+      "onSiteRatio": 1,
+      "billedMicros": 15000
+    },
+    {
+      "site": "douyin.com",
+      "sent": 12,
+      "nonEmpty": 12,
+      "nonEmptyRate": 1,
+      "avgHits": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 60000
+    }
+  ],
+  "rows": [
+    {
+      "id": "Q01",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "应届生在准备秋招时有什么一定要注意的地方？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "秋招故事丨投递236家企业，三本学生的秋招经验分享"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "找工作之“普通人的努力”：2023届硕士毕业生就业分享 - "
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "当我们比较offer时，到底要看什么？"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "2022 年如何找到一份适合自己的工作？ - 回答者: 巴适"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "毁约offer，我付了8000元违约金......"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "投递140个岗位，100余场面试，收获11个offer，总结"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "今年参加秋招感觉压力很大怎么办？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "offer太多怎么选？顶尖985的烦恼"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "历经5个月的广东移动秋招之旅"
+        }
+      ],
+      "latencyMs": 528
+    },
+    {
+      "id": "Q01",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 334
+    },
+    {
+      "id": "Q01",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "title": "Offer选择题_歌词_老岩 / 萧潇的歌曲_下载-汽水音乐"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "八年建筑学转行成功！"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "胖菠萝堡"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "中行远程银行中心已offer，面试全流程"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "全部评论"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 08:35查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "#秋招冲央国企有多香？最近有同学问我，一心准备考公，看到别人"
+        }
+      ],
+      "latencyMs": 454
+    },
+    {
+      "id": "Q02",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "联系导师在保研过程中究竟有多重要？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "保研联系导师的重要性"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "关于保研联系导师的二三事"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "学历“内卷”时代，你应该听听南大博士读博背后的真相丨简快十周"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "导师对于你的科研生涯有多重要？ - 那这种导师，就是一个好导"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "如何选择合适的博导​"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "读研前选择确定导师攻略详解"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "避雷指南 博士生如何选对导师？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "保研是一场师生间的博弈，如何投其所好变成一场“双向奔赴”？了"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "读研期间什么类型的导师才算是真的好"
+        }
+      ],
+      "latencyMs": 448
+    },
+    {
+      "id": "Q02",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 280
+    },
+    {
+      "id": "Q02",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 03:03查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 01:19查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 01:09查看AI文稿AI文稿"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "研究生选导师什么样算好导师"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "26考研复试联系导师邮件模版及注意事项。26考研复试联系导师"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "✨读研怎么选择好导师。1️⃣看导师的成果多不多，不要光看文章"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        }
+      ],
+      "latencyMs": 472
+    },
+    {
+      "id": "Q03",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "做测试国企和大厂哪个香？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "选择大公司 or 小公司？ 产品经理的一百种学习姿势"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "如何选择offer"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "国企程序员vs互联网程序员，谁吊打谁？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "毕业后走进体制，还是到互联网里飞行"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "如何不花钱，不求人，报好高考志愿？从就业入手，只要3步！"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "报道称「大厂工牌褪色，越来越多年轻人求职倾向求稳」，具体情况"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "大厂和国企怎么选?"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2022年秋招记录（2023年毕业）"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "硕士毕业后第一份工作是进互联网大厂好还是国企？"
+        }
+      ],
+      "latencyMs": 442
+    },
+    {
+      "id": "Q03",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 321
+    },
+    {
+      "id": "Q03",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "title": "全部评论"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "全部评论"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "26届春招要来啦，千万别躺平！"
+        }
+      ],
+      "latencyMs": 411
+    },
+    {
+      "id": "Q04",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2027届秋招黄金高峰期到来！告别秋招信息差，几百家C++校"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2027届秋招黄金高峰期到来！告别秋招信息差，几百家C++校"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2023年中国建设银行青岛市分行校园招聘录用通知"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "历经5个月的广东移动秋招之旅"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2024年中国邮政储蓄银行辽宁分行秋季校园招聘拟录用通知"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2024年中国建设银行青岛市分行校园招聘签约通知"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "如何看待应届生一口气拿到 8 个offer，称「除了头部大厂"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2024年中国邮政储蓄银行重庆分行校园招聘拟录用通知"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2024年中国建设银行大连分行校园招聘录用通知"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2023年中国工商银行内蒙古分行秋季校园招聘拟录用通知"
+        }
+      ],
+      "latencyMs": 424
+    },
+    {
+      "id": "Q04",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 1,
+      "onSite": 1,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "job.xiaohongshu.com",
+          "title": "小红书校园招聘"
+        }
+      ],
+      "latencyMs": 406
+    },
+    {
+      "id": "Q04",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "国网拟录取后流程，预计今晚会出结果！"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "全部评论"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        }
+      ],
+      "latencyMs": 419
+    },
+    {
+      "id": "Q05",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "树洞回答 很内向，在计算机领域的科研、学习中遇到难题都不敢直"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "考研过来人经验谈：如果重来一次不做哪些事"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "考研想选择一个合适的院校，就那么难吗？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "全员海王？预推免该不该无差别海投！"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "哪些技术手段可以辅助美研的专业选择？丨择由留学"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "西政考研—如何进行专业选择"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "经济学博士怎样开始自己的研究？ - approach uni"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "毕业生因不了解行业，称「经历了一年艰难求职期」，选专业前了解"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "申请美国大学专业选择时，你应该做的……"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "美研录取分享丨从8申8中到圆梦哈佛，对教育的热情是我的助推神"
+        }
+      ],
+      "latencyMs": 495
+    },
+    {
+      "id": "Q05",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 249
+    },
+    {
+      "id": "Q05",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "m.douyin.com",
+          "title": "考研选专业，慎选周期长风险高的方向！"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 02:51查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "全部评论"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "计算机类保研直博如何权衡"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "研究生选专业别瞎撞！全日制选专业核心逻辑。1.能不跨大类就不"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "全部评论"
+        }
+      ],
+      "latencyMs": 449
+    },
+    {
+      "id": "Q06",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "知乎精选 长远看算法岗真的比开发岗香吗？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "非科班AI小哥火了：他没有ML学位，却拿到DeepMind的"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "心路历程 非科班博士转码通关上岸后的经验之谈"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "“培训班”出身的AI工程师，要得要不得？"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "非CS背景，如何快速上手机器学习？ - 特别对一些年轻人来说"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "入行人工智能（AI） 的几个常见问题，你了解几个？"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "非CS背景，如何快速上手机器学习？ - 这本“西瓜书”适合初"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "非CS背景，如何快速上手机器学习？ - NDg3NQ%3D%"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "非CS背景，如何快速上手机器学习？ - **计算机是一门实践"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "在IT行业非科班和科班上相比有哪些劣势，怎么弥补？"
+        }
+      ],
+      "latencyMs": 420
+    },
+    {
+      "id": "Q06",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 295
+    },
+    {
+      "id": "Q06",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "title": "全部评论"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 03:43查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 02:20查看AI文稿AI文稿"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "计算机研究生就业前景如何"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        }
+      ],
+      "latencyMs": 488
+    },
+    {
+      "id": "Q07",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "来北大，和我一起做顶级的MLSys研究！"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2027届秋招黄金高峰期到来！告别秋招信息差，几百家C++校"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "NVIDIA 招聘 | 深度学习计算团队招贤纳士，“职”等你"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2027届秋招黄金高峰期到来！告别秋招信息差，几百家C++校"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2022~2025年南大计算机学科入职名单汇总"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2027届秋招黄金高峰期到来！告别秋招信息差，几百家C++校"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "清华大学人工智能学院MEOW Lab博士研究生招生"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "NVIDIA 2026 校园招聘 | 寻找下一个架构师！"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2022~2025年南大计算机学科入职名单汇总"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2022~2025年南大计算机学科入职名单汇总"
+        }
+      ],
+      "latencyMs": 454
+    },
+    {
+      "id": "Q07",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "hr.xiaohongshu.com",
+          "title": "红书社招内推"
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "title": "红书社招内推"
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "title": "红书内推"
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "title": "红书校招内推"
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "title": "红书社招内推"
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "title": "红书社招内推"
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "title": "小红书校园招聘"
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "title": "红书社招内推"
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "title": "红书内推"
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "title": "REDstar 顶尖人才"
+        }
+      ],
+      "latencyMs": 362
+    },
+    {
+      "id": "Q07",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 05:24查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "全部评论"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 01:57查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "全部评论"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "2026毕业生就业压力有多大？📊2026届本科毕业生预计达"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 所以各位兄弟们，你们要做好拥抱这个时代的准备，"
+        }
+      ],
+      "latencyMs": 396
+    },
+    {
+      "id": "Q08",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "中国高校屠榜2026 CSRankings！上交清华并列第一"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "树洞回答 很内向，在计算机领域的科研、学习中遇到难题都不敢直"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "计算机专业想保研ai领域需要怎么准备？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "AI 领域顶级学术会议指南"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "整理好了！CCF-A、CCF-B人工智能学术会议清单！"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "陆本陆硕申请CS PhD 25fall总结分享"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "计算机专业考研方向分析，最大的陷阱原来在这里，很多人不清楚"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "计算机、软件、网安、人工智能等方向怎么选？"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "计算机专业读研的各研究方向有哪些及对学生能力的要求有何不同？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "树洞回答 每一种情绪都值得被看见"
+        }
+      ],
+      "latencyMs": 443
+    },
+    {
+      "id": "Q08",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 336
+    },
+    {
+      "id": "Q08",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "m.douyin.com",
+          "title": "计算机类保研直博如何权衡"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "985大学2026，2025热门专业分数"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "全部评论"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "11408 vs 22408 核心区别（计算机考研） 核"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 515ang"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "重邮考研君"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        }
+      ],
+      "latencyMs": 404
+    },
+    {
+      "id": "Q09",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2026年各大科技巨头对AI的趋势预测"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2027届秋招黄金高峰期到来！告别秋招信息差，几百家C++校"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "数字化转型预备期思考（35）：2026年开年，一人公司”正在"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2027届秋招黄金高峰期到来！告别秋招信息差，几百家C++校"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2027届秋招黄金高峰期到来！告别秋招信息差，几百家C++校"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "清华成立具身智能与机器人研究院"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2022~2025年南大计算机学科入职名单汇总"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "2025甲子引力年终盛典圆满落幕 ，张一甲发表2025人工智"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "融资数亿元，我们和贝塔无限刘武龙聊了聊具身系统创新"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "清华大学人工智能学院MEOW Lab博士研究生招生"
+        }
+      ],
+      "latencyMs": 419
+    },
+    {
+      "id": "Q09",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "job.xiaohongshu.com",
+          "title": "小红书校园招聘"
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "title": "小红书校园招聘"
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "title": "REDstar 顶尖人才 - 北京市，上海市，杭州市REDs"
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "title": "REDstar 顶尖人才 - 北京市，上海市REDstar "
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "title": "红书内推"
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "title": "小红书校园招聘"
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "title": "小红书招聘"
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "title": "小红书校园招聘"
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "title": "小红书招聘"
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "title": "小红书校园招聘"
+        }
+      ],
+      "latencyMs": 566
+    },
+    {
+      "id": "Q09",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 01:39查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 08:31查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 08:12查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 03:58查看AI文稿AI文稿"
+        }
+      ],
+      "latencyMs": 501
+    },
+    {
+      "id": "Q10",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "知乎精选 长远看算法岗真的比开发岗香吗？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "普通程序员，如何转为当前紧缺的大数据相关人才？"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "本人目前是计算机科班的大二学生，想请教前辈一下，计算机行业的"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "两份offer，模式识别算法工程师和java开发岗，如何选择"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "算法工程师和软件工程师的区别在哪里，他们工作是如何合作的？ "
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "算法转行做开发?"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "长远看算法岗真的比开发岗香吗？ - 回答者: 所谓孙仲谋 ("
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "算法工程师和程序员有什么差别？"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "2020秋招算法一片红海的情况下，需不需要转开发？"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "长远看算法岗真的比开发岗香吗？ - 问题: 长远看算法岗真的"
+        }
+      ],
+      "latencyMs": 472
+    },
+    {
+      "id": "Q10",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 274
+    },
+    {
+      "id": "Q10",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "title": "加载中 - - 08:09查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 03:40查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 所以对于普通人而言，我们还是直接去走传统的开发"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 06:25查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 11:22查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 05:59查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 06:09查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "算法工程师与程序员哪个更吃香 - 加载中"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "算法工程师与程序员哪个更吃香 - - 01:45查看AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 01:53查看AI文稿AI文稿"
+        }
+      ],
+      "latencyMs": 432
+    },
+    {
+      "id": "Q11",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "“汉语言文学”专业教学思考（三十三）——汉语言文学专业之考研"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "MPAcc考研可以跨专业考吗"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "如果专硕三年制，还要读吗？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "专业型硕士与学术型硕士的区别"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "学姐经验| 天津外国语大学英语口译考研初试及复试经验介绍"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "心理学考研高分经验|工作多年再考研，419分一战上岸985，"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "法学考研建议学硕还是专硕？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "想考研但不知道考哪里？教你4步择校法确定合拍院校！——上海师"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "关于考研，你需要知道的10个真相！"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "学硕与专硕常见疑问"
+        }
+      ],
+      "latencyMs": 530
+    },
+    {
+      "id": "Q11",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 281
+    },
+    {
+      "id": "Q11",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "m.douyin.com",
+          "title": "复旦大学的专业课近3年首次出现学硕专业课比专硕专业课低的现象"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "民大新传学硕专硕27考研性价比！"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "11408 vs 22408 核心区别（计算机考研） 核"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "最高425分中医科学院26年拟录取分数"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "#考研学硕专硕选哪个？🎓考研党必看！学硕和专硕到底怎么选？"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "读屏标签已关闭"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "南京医科大学临床医校内调剂名额分析"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 读屏标签已关闭"
+        },
+        {
+          "domain": "m.douyin.com",
+          "title": "教育专业怎么保研到华中师范大学？一文看懂"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "工科专硕也是黄领吗 - 加载中"
+        }
+      ],
+      "latencyMs": 471
+    },
+    {
+      "id": "Q12",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "数据分析师的自我修养丨如何进阶为数据科学家"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "解惑丨数据科学中各职业都在做什么？有什么区别？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "全能型数据科学人才应该具备什么能力？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "CCCF专栏 郑宇：数据科学家"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "AI和数据科学团队需要10种角色的员工，你是哪一种？"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "想入门数据科学领域？明确方向更重要"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "数据分析师的职业技能成长之路"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "合格的数据分析师应该掌握哪些技能"
+        },
+        {
+          "domain": "www.zhihu.com",
+          "title": "如何做好数据分析师的职业规划？ - 不管怎么说，之所以能够有"
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "title": "数据分析师需要什么技能，数据分析行业都有什么职业？"
+        }
+      ],
+      "latencyMs": 456
+    },
+    {
+      "id": "Q12",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 291
+    },
+    {
+      "id": "Q12",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 读屏标签已关闭"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 04:42查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 05:09查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "数据科学留学认证国内是什么专业 - - 02:03查看AI文"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - - 03:52查看AI文稿AI文稿"
+        },
+        {
+          "domain": "so.douyin.com",
+          "title": "数据科学与大数据的区别"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "36 - - 09:00查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "加载中 - - 03:09查看AI文稿AI文稿"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 拜拜"
+        },
+        {
+          "domain": "www.douyin.com",
+          "title": "相关视频 - 加载中"
+        }
+      ],
+      "latencyMs": 528
+    }
+  ]
+}
