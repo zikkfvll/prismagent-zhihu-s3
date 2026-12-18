@@ -65,7 +65,7 @@ export function RecallText({ React, H, message }: Rt & { message: RecallMessage 
   }, [hit?.n])
   if (!hit) return H('span', null, message.text)
   const { start, end } = hit.cite
-  const exact = version(message.text) === hit.cite.version
+  const exact = (message.version ?? version(message.text)) === hit.cite.version
   const origin = hit.origin?.isConnected ? hit.origin : null
   const keys = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && origin) { event.preventDefault(); goBack(origin) }
@@ -140,7 +140,7 @@ export function RecallValue({ React, H, matter, slot, text, run, close, update }
     H('div', { key: 'meta', className: 'prism-recall-meta' },
       H(Source, { H, matter, cite: item.source, close, latest: !!item.latestPart,
         profile: matter.profiles?.some(p => p.slot === slot && p.text === item.text) }),
-      item.status === 'pending' && H('button', { type: 'button', className: 'text-link',
+      item.status === 'pending' && !(matter as { p1Recall?: unknown }).p1Recall && H('button', { type: 'button', className: 'text-link',
         onClick: () => { recordConfirm(matter, item); refresh(n => n + 1) } }, '确认'),
       revisable && draft === null && H('button', { type: 'button', className: 'text-link prism-recall-edit',
         'aria-label': item.latestPart ? '更正最近一条回答「' + source!.text + '」' : '更正「' + item.text + '」',
