@@ -89,9 +89,9 @@ async function localProxy(host, port) {
  */
 export async function startBetaPreview({ dist, invites = 4, env: extra = {}, options = {} } = {}) {
   assert(dist && existsSync(join(dist, 'index.html')), '先构建内测页面：node scripts/beta/build-pages.mjs --out <dir>')
-  const dir = join(homedir(), '.prismagent', 'web-wire-verify')
-  assert.equal(process.env.COMPOSE_PROJECT_NAME, 'prism-wire')
-  assert.equal(process.env.P1_DB_PORT, '33134')
+  // 每条线用自己的 MySQL 容器与记录目录：必须显式给出端口，避免误连别的线的库。
+  const dir = join(homedir(), '.prismagent', process.env.BETA_VERIFY_DIR ?? 'web-wire-verify')
+  assert.ok(process.env.COMPOSE_PROJECT_NAME && /^\d+$/.test(process.env.P1_DB_PORT ?? ''), '需要 COMPOSE_PROJECT_NAME 与 P1_DB_PORT')
   assert.ok(!Object.keys(extra).some(key => !/^FEATURE_/.test(key)))
   await mkdir(dir, { mode: 0o700, recursive: true })
   const run = await mkdtemp(join(dir, 'run-'))

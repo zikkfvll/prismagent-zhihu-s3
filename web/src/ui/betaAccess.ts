@@ -1,6 +1,6 @@
 // Beta 子域访问门禁：检查 /api/p1/access，未领凭证时展示邀请码表单，只读时提示但不阻断浏览与导出。
 import type { createElement, ReactNode } from 'react'
-import { isP1Backend, updateBetaFlags } from '../api/p1Flags.ts'
+import { confirmBetaSession, featureFlags, isP1Backend, updateBetaFlags } from '../api/p1Flags.ts'
 import { installBetaHiding } from './betaHide.ts'
 
 type Rt = { React: typeof import('react'); H: typeof createElement }
@@ -9,7 +9,7 @@ type AccessPayload = {
   mode: 'invite' | 'open' | 'legacy' | 'readonly' | 'paused'
   legacyOrigin?: string
   version?: string
-  features?: { memory?: boolean; retrieval?: boolean; taskMode?: boolean; decisions?: boolean }
+  features?: { memory?: boolean; retrieval?: boolean; taskMode?: boolean; decisions?: boolean; webSearch?: boolean }
 }
 
 type ViewState =
@@ -62,18 +62,19 @@ export function BetaAccessGate({ React, H, children }: Rt & { children: ReactNod
             if (s.status !== 204) throw new Error('session')
             issuedRef.current = true
           }
-          const f = await fetchJson<{ memory?: boolean; retrieval?: boolean; taskMode?: boolean }>('/api/p1/features', signal)
+          const f = await fetchJson<{ memory?: boolean; retrieval?: boolean; taskMode?: boolean; webSearch?: boolean }>('/api/p1/features', signal)
           updateBetaFlags({
             isolated: false,
             readonly: false,
-            profile: !!f.data?.memory,
-            retrieval: !!f.data?.retrieval,
-            decisions: false,
+            profile: false,
+            ...featureFlags({ ...f.data, decisions: false }),
           })
+          confirmBetaSession()
           if (!closed) setView({ kind: 'ready', readonly: false, isolated: false })
           return
         }
         if (res.status === 403 && res.data?.error === 'access_revoked') {
+          confirmBetaSession(false)
           isolatedRef.current = true
           issuedRef.current = false
           if (!closed) setView({ kind: 'unavailable', reason: '当前访客的访问权限已收回。' })
@@ -116,9 +117,9 @@ export function BetaAccessGate({ React, H, children }: Rt & { children: ReactNod
             isolated: true,
             readonly: state.mode === 'readonly',
             profile: false,
-            retrieval: false,
-            decisions: !!state.features?.decisions,
+            ...featureFlags(state.features),
           })
+          confirmBetaSession()
           if (!closed) setView({ kind: 'ready', readonly: state.mode === 'readonly', isolated: true })
           return
         }

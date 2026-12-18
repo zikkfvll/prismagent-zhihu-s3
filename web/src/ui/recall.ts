@@ -5,6 +5,8 @@ import {
   canRevise, citeState, fold, kindLabels, memoryOf, recallFocus, recordConfirm, recordRevision, slotLabels, slotOf, statusLabels,
   turnEvents, version, type Cite, type MemoryItem, type RecallMatter, type RecallMessage,
 } from '../api/recall'
+import type { P1BetaClient, P1OnlineMatter } from '../api/p1Adapter.ts'
+import { BetaAnswerExtras, BetaTurnStatus } from './betaFeatures.ts'
 
 type Rt = { React: typeof import('react'); H: typeof createElement }
 type Run = (command: { type: 'reviseAnswer'; target: string; text: string }) => Promise<unknown>
@@ -21,10 +23,15 @@ function goBack(origin: HTMLElement) {
 }
 
 /** AI 提问前的分段：复述与「已记下」回执，每个引用是一个可点的角标。 */
-export function RecallAnswer({ H, matter, message }: Rt & { matter: RecallMatter; message: RecallMessage }) {
+export function RecallAnswer(props: Rt & { matter: RecallMatter; message: RecallMessage; beta?: P1BetaClient }) {
+  const { React, H, matter, message, beta } = props
+  const p1 = (matter as P1OnlineMatter).p1Beta ? matter as P1OnlineMatter : undefined
   const { segments, end } = fold(turnEvents(matter, message))
-  if (end?.type === 'fallback') return H('p', { className: 'prism-recall-system' }, '系统提示 · 程序生成，不是 AI 的回答')
-  if (!segments.length) return null
+  if (end?.type === 'fallback') return H(React.Fragment, null,
+    H('p', { className: 'prism-recall-system' }, p1 ? '系统提示 · 不是 AI 的回答' : '系统提示 · 程序生成，不是 AI 的回答'),
+    p1 && H(BetaTurnStatus, { React, H, matter: p1, message, beta }))
+  const extras = p1 && H(BetaAnswerExtras, { key: 'extras', React, H, matter: p1, message, beta })
+  if (!segments.length) return extras || null
   let n = 0
   const parts = segments.map(segment => {
     const states = segment.cites.map(cite => citeState(matter, cite))
@@ -49,7 +56,7 @@ export function RecallAnswer({ H, matter, message }: Rt & { matter: RecallMatter
   const items = parts.filter((_, i) => segments[i].text !== message.reflection)
   return H('div', { className: 'prism-recall-answer' }, parts.filter((_, i) => segments[i].text === message.reflection),
     items.length > 0 && H('p', { className: 'prism-recall-receipt' }, '已记下：',
-      items.flatMap((part, i) => i ? ['、', part] : [part])))
+      items.flatMap((part, i) => i ? ['、', part] : [part])), extras)
 }
 
 /** 用户气泡里的原话：被引用时滚到视野中、精确标出引用的那一段，并能回到引用处。 */

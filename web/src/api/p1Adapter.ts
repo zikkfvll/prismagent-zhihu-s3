@@ -5,7 +5,8 @@ import type {
 } from './client.ts'
 import type { ModelService } from './modelSettings.ts'
 import { ApiError, defaultBackoff, guard } from './remote.ts'
-import { getBetaFlags, updateBetaFlags } from './p1Flags.ts'
+import { betaSessionConfirmed, confirmBetaSession, featureFlags, getBetaFlags, updateBetaFlags } from './p1Flags.ts'
+import { betaEvents, type BetaEvent } from '../ui/betaStore.ts'
 import { notifyBetaAccessCheck } from '../ui/betaAccess.ts'
 import { uid } from '@prism/shared/domain/id'
 import { scenarioGuides } from '@prism/shared/domain/scenarios'
@@ -24,6 +25,21 @@ import type { LedgerRoute } from '@prism/shared/domain/ledger'
 /** 「重试本轮」发出的固定原话。 */
 export const RESEND_TEXT = '请根据我刚才的回答继续。'
 
+/** 联网搜索来源（收口_搜索接口.md §3）：时间是毫秒时间戳。 */
+export interface P1WebOrigin {
+  id: string
+  title: string
+  url: string
+  site?: string
+  siteName?: string
+  provider?: string
+  platform: 'web' | 'zhihu'
+  publishedAt?: number | null
+  fetchedAt?: number
+  expiresAt?: number
+  query?: string
+}
+
 export interface P1Citation {
   ref: string
   kind: 'message' | 'memory' | 'source'
@@ -34,6 +50,38 @@ export interface P1Citation {
   quote: string
   allowed: true
   local?: boolean
+  /** 记忆引用：原话所在事项。 */
+  sourceMatterId?: string
+  sourceTopic?: number
+  /** 联网来源：只有网页来源带。 */
+  origin?: P1WebOrigin
+}
+
+export type P1ClaimVerdict = 'supported' | 'contradicted' | 'insufficient' | 'preference'
+export interface P1ClaimCheck {
+  verdict: P1ClaimVerdict
+  reason?: string
+  claims?: { text: string; verdict: P1ClaimVerdict; reason?: string; flaggedSpans?: { start: number; end: number }[] }[]
+  flaggedSpans?: { start: number; end: number }[]
+}
+
+export interface P1SearchResult {
+  requestId?: string
+  state: 'done' | 'empty' | 'failed' | 'cancelled' | 'revoked'
+  reason?: string
+  queries: string[]
+  sources: P1WebOrigin[]
+  paidMicros?: number
+  pendingMicros?: number
+  gaps?: string[]
+  sourceTtlMs?: number
+}
+
+export interface P1PermissionArgs {
+  purpose: string
+  reason: string
+  search?: { queries: string[]; platforms?: ('web' | 'zhihu')[] }
+  task?: { goal?: string; plan?: string[]; tier?: 'quick' | 'standard' | 'deep' }
 }
 
 export interface P1Answer {
@@ -42,9 +90,43 @@ export interface P1Answer {
   source: 'model' | 'program'
   question?: string
   citations: P1Citation[]
+  claimCheck?: P1ClaimCheck
+  search?: P1SearchResult
   reply:
-    | { name: 'request_permission'; args: { purpose: string; reason: string } }
+    | { name: 'request_permission'; args: P1PermissionArgs }
     | { name: 'answer'; args: { text: string; cites: string[]; next?: { label: string; command: string }[] } }
+}
+
+export interface P1MemoryRights { excerpt: boolean; retain: boolean; recommend: boolean; cite: boolean; crossDomain: boolean }
+export interface P1Memory {
+  id: string
+  subject: string
+  slot: string
+  value: string
+  unit?: string
+  polarity?: 'positive' | 'negative'
+  shared?: boolean
+  sourceId?: string
+  sourceVersion?: number
+  exactSpan?: { start: number; end: number; quote: string }
+  scope?: { matterId: string; topic: number }
+  conflicts?: string[]
+}
+
+export interface P1Task {
+  runId: string
+  runVersion: number
+  status: 'running' | 'paused' | 'done' | 'partial' | 'cancelled' | 'stale' | 'migration_required'
+  tier: 'quick' | 'standard' | 'deep'
+  funding?: 'team' | 'personal'
+  plan: string[]
+  progress?: { step: number; actions: string[]; changeReason?: string }[]
+  report?: { summary: string; findings: { text: string; confidence?: string }[]; open_questions: string[] }
+  pause?: { action: 'ask_user' | 'request_permission'; payload: { question?: string; why?: string; purpose?: string; reason?: string } }
+  budget?: { limit: number; reserved: number; pending: number; settled: number }
+  /** 服务端给出的未完成原因（部分完成、取消、费用待核等）。 */
+  missing?: string[]
+  notice?: string
 }
 
 export interface P1LedgerCite {
@@ -158,8 +240,15 @@ export interface P1Snapshot {
   ledger?: P1Ledger
   progress?: P1Progress
   boundaries: { targetObjectKey: string; targetRevision: number; action: string; quote: string }[]
-  features: { memory: boolean; retrieval: boolean; taskMode: boolean }
+  features: { memory: boolean; retrieval: boolean; taskMode: boolean; webSearch?: boolean }
   extensions?: { decision?: P1DecisionExtension }
+  memories?: P1Memory[]
+  rights?: P1MemoryRights
+  consentVersion?: number
+  materials?: { id: string; version: number }[]
+  revokedMaterials?: { id: string; version: number }[]
+  tasks?: P1Task[]
+  activeTask?: P1Task | null
 }
 
 export interface P1DirectoryResponse {
@@ -190,11 +279,49 @@ export interface P1RecallPayload {
   boundaries: P1Snapshot['boundaries']
 }
 
+/** 没拿到回答的一轮：区分模型失败、服务重启中断、超时与原因未知（刷新后只知道没有回答）。 */
+export type P1TurnFailure = { kind: 'model' | 'restart' | 'timeout' | 'network' | 'rejected' | 'unknown' | 'edited' | 'stale' | 'lab'; message: string }
+
+/** 收口批次新能力在页面上的投影：组件只读这里，写入走 client.beta。 */
+export interface P1BetaState {
+  memories: P1Memory[]
+  rights: P1MemoryRights
+  consentVersion: number
+  materials: { id: string; version: number }[]
+  revokedMaterials: { id: string; version: number }[]
+  tasks: P1Task[]
+  activeTask: P1Task | null
+  features: P1Snapshot['features']
+  /** 只随第一次响应交付、不进历史的联网回答（按 requestId）。 */
+  ephemeral: Record<string, P1Answer>
+  failures: Record<string, P1TurnFailure>
+  /** 当前待处理的授权卡（搜索或任务），来自最后一条回答。 */
+  permission?: { requestId: string; runId: string; args: P1PermissionArgs }
+}
+
 export type P1OnlineMatter = OnlineMatter & {
   p1Decision?: P1DecisionExtension
   p1Recall?: P1RecallPayload
   p1Version?: number
   p1Topic?: number
+  p1Beta?: P1BetaState
+}
+
+const deniedRights: P1MemoryRights = { excerpt: false, retain: false, recommend: false, cite: false, crossDomain: false }
+
+/** 每类失败给用户看的说明。不把模型失败说成「服务刚更新」（UX-03）。 */
+export function failureText(kind: P1TurnFailure['kind'], seconds?: number): string {
+  switch (kind) {
+    case 'model': return '这一轮没有生成出可用的回答（模型输出没通过核对）。你的原话已保存，可以点「重试本轮」，也可以继续补充。'
+    case 'restart': return '服务重启打断了这一轮。你的原话已保存，可以点「重试本轮」重新生成。'
+    case 'timeout': return `这一轮等了${seconds ? ' ' + seconds + ' 秒' : '很久'}还没有回答，已停止等待。你的原话已保存，可以点「重试本轮」。`
+    case 'network': return '网络中断，这一轮没有拿到回答。你的原话已保存，可以点「重试本轮」。'
+    case 'edited': return '原话已更正，你可以点击「重试本轮」重新生成回复，或继续输入补充。'
+    case 'stale': return '前面的原话改过，这一轮的旧回答已作废。可以点「重试本轮」按新内容重新生成，或继续输入补充。'
+    case 'lab': return '你已为这个问题建好了路线比较。想先聊聊情况的话，可以直接输入补充。'
+    case 'rejected': return '这一轮没有发出去。'
+    default: return '这一轮没有拿到回答（可能是生成失败或服务中断）。你的原话已保存，可以点「重试本轮」。'
+  }
 }
 
 export interface P1AdapterOptions {
@@ -202,6 +329,8 @@ export interface P1AdapterOptions {
   base?: string
   requestTimeoutMs?: number
   chatFastFailMs?: number
+  /** 对话 POST 最长等待；服务端整轮上限 20 秒加排队。 */
+  chatTimeoutMs?: number
   newRequestId?: () => string
   backoff?: (attempt: number) => number
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
@@ -346,10 +475,17 @@ export function snapshotToMatter(
     updatedAt?: number
     topic?: string
     stagedRoutes?: LedgerRoute[]
+    /** 本页内存里记下的失败原因（按用户原话 id）。 */
+    failures?: Map<string, P1TurnFailure>
+    /** 只随第一次响应交付、不进历史的回答（联网搜索）。 */
+    ephemeral?: Map<string, P1Answer>
   } = {},
 ): P1OnlineMatter {
   const scenario: Scenario = options.scenario === 'career' ? 'career' : 'research'
   const answersByReq = new Map(snap.answers.map(a => [a.requestId, a]))
+  for (const [id, answer] of options.ephemeral ?? []) if (!answersByReq.has(id)) answersByReq.set(id, answer)
+  const dec = snap.extensions?.decision
+  const failureRecord: Record<string, P1TurnFailure> = {}
   const messages: (Message & { version?: number })[] = []
   const dialogue: { slot: 'topic' | 'routes' | 'lean' | 'reason' | 'limit' | 'deadline' | 'experience'; question: string; answer: string; skip?: boolean }[] = []
 
@@ -375,7 +511,7 @@ export function snapshotToMatter(
       dialogue.push({ slot: 'reason', question: lastQuestion, answer: m.text, ...(skipped && { skip: true }) })
     }
     const ans = answersByReq.get(m.id)
-    if (ans) {
+    if (ans && ans.source !== 'program') {
       const rawText = ans.reply.name === 'answer' ? ans.reply.args.text : ans.reply.args.reason
       const q = ans.question && rawText.endsWith(ans.question) ? ans.question : undefined
       const body = q ? rawText.slice(0, -q.length).trimEnd() : ''
@@ -388,7 +524,6 @@ export function snapshotToMatter(
         text: displayText,
         ...(body && { reflection: body }),
         done: true,
-        ...(ans.source === 'program' && { retry: true }),
       })
     } else if (options.pending && options.pending.requestId === m.id) {
       messages.push({
@@ -398,28 +533,27 @@ export function snapshotToMatter(
         text: options.pending.streamingText,
         done: false,
       })
+    } else {
+      // 每条没拿到回答的原话下都保留状态与「重试本轮」，后面继续发消息也不消失（UX-03）。
+      const isLabInit = dec?.initialQuestionId === m.id && m.version === 1
+      const known = options.failures?.get(m.id)
+      const isLast = i === allUserMsgs.length - 1
+      const failure: P1TurnFailure = isLabInit ? { kind: 'lab', message: failureText('lab') }
+        : ans?.source === 'program' ? { kind: 'model', message: failureText('model') }
+        : known ?? (isLast && options.interrupted?.requestId === m.id ? { kind: 'unknown', message: options.interrupted.message }
+          : m.version > 1 ? { kind: 'edited', message: failureText('edited') }
+          : allUserMsgs.slice(0, i).some(prev => prev.version > 1) ? { kind: 'stale', message: failureText('stale') }
+          : { kind: 'unknown', message: failureText('unknown') })
+      failureRecord[m.id] = failure
+      messages.push({
+        id: `retry:${m.id}:v${m.version}:m${snap.version}`,
+        role: 'ai',
+        kind: 'question',
+        text: failure.message,
+        done: true,
+        retry: true,
+      })
     }
-  }
-
-  // 如果最后一条用户原话既没有答复也没有在途请求（如服务重启中断或刚改答），补一条可重试提示，保持输入框与重试按钮可用。
-  const dec = snap.extensions?.decision
-  const lastUser = allUserMsgs.at(-1)
-  if (lastUser && !answersByReq.has(lastUser.id) && options.pending?.requestId !== lastUser.id) {
-    const isLabInit = dec?.initialQuestionId === lastUser.id && lastUser.version === 1
-    const notice = options.interrupted?.message
-      ?? (isLabInit
-        ? '你已为这个问题建好了路线比较。想先聊聊情况的话，可以直接输入补充。'
-        : lastUser.version > 1
-          ? '原话已更正，你可以点击「重试本轮」重新生成回复，或继续输入补充。'
-          : '服务刚更新，你的原话已保存，请点击「重试本轮」重新发送，或继续补充。')
-    messages.push({
-      id: `retry:${lastUser.id}:v${lastUser.version}:m${snap.version}`,
-      role: 'ai',
-      kind: 'question',
-      text: notice,
-      done: true,
-      retry: true,
-    })
   }
 
   const known: OnlineMatter['known'] = firstMsg ? { topic: firstMsg } : {}
@@ -571,11 +705,32 @@ export function snapshotToMatter(
     p1Topic: snap.topic,
     p1Recall: {
       messages: snap.messages,
-      answers: snap.answers,
+      answers: [...answersByReq.values()].filter(a => a.source !== 'program'),
       ledger: snap.ledger,
       boundaries: snap.boundaries,
     },
+    p1Beta: {
+      memories: snap.memories ?? [],
+      rights: snap.rights ?? deniedRights,
+      consentVersion: snap.consentVersion ?? 0,
+      materials: snap.materials ?? [],
+      revokedMaterials: snap.revokedMaterials ?? [],
+      tasks: snap.tasks ?? [],
+      activeTask: snap.activeTask ?? null,
+      features: snap.features,
+      ephemeral: Object.fromEntries(options.ephemeral ?? []),
+      failures: failureRecord,
+      permission: pendingPermission(snap, answersByReq),
+    },
   }
+}
+
+/** 最后一条原话得到的是授权卡（搜索或开任务）时，返回这张卡；之后有新原话就作废。 */
+function pendingPermission(snap: P1Snapshot, answers: Map<string, P1Answer>): P1BetaState['permission'] {
+  const last = snap.messages.at(-1)
+  const answer = last && answers.get(last.id)
+  if (!answer || answer.reply.name !== 'request_permission') return undefined
+  return { requestId: answer.requestId, runId: answer.runId, args: answer.reply.args }
 }
 
 export function createP1AdapterClient(options: P1AdapterOptions = {}) {
@@ -584,6 +739,10 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
   const requestTimeoutMs = options.requestTimeoutMs ?? 30_000
   const chatFastFailMs = options.chatFastFailMs ?? 150
   const newId = options.newRequestId ?? uid
+  const chatTimeoutMs = options.chatTimeoutMs ?? 35_000
+  const unconfirmedOpenings = new Set<string>()
+  const isTimeout = (error: unknown) => error instanceof TypeError && /timeout/i.test(error.message)
+    || error instanceof DOMException && error.name === 'TimeoutError'
   const backoff = options.backoff ?? defaultBackoff
   const sleep = options.sleep ?? ((ms: number, signal?: AbortSignal) => new Promise<void>(resolve => {
     const timer = setTimeout(done, ms)
@@ -603,6 +762,28 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
   const scenarios = new Map<string, Scenario>()
   const pendingChats = new Map<string, PendingChat>()
   const interruptedTurns = new Map<string, InterruptedTurn>()
+  const turnFailures = new Map<string, Map<string, P1TurnFailure>>()
+  const ephemeralAnswers = new Map<string, Map<string, P1Answer>>()
+  const matterTitles = new Map<string, string>()
+  const inflightSnapshots = new Map<string, { epoch: number; job: Promise<P1Snapshot> }>()
+  // 写入或服务端推来变更后加一：之前发出的读取可能早于这次变更，不能拿来顶替新的读取。
+  const writeEpochs = new Map<string, number>()
+  const bumpEpoch = (matterId: string) => writeEpochs.set(matterId, (writeEpochs.get(matterId) ?? 0) + 1)
+  let inflightSession: Promise<void> | undefined
+  let inflightDirectory: Promise<View> | undefined
+  const recordFailure = (matterId: string, requestId: string, failure: P1TurnFailure) => {
+    const map = turnFailures.get(matterId) ?? new Map<string, P1TurnFailure>()
+    map.set(requestId, failure)
+    turnFailures.set(matterId, map)
+  }
+  const matterOptions = (matterId: string) => ({
+    scenario: scenarios.get(matterId),
+    pending: pendingChats.get(matterId),
+    interrupted: interruptedTurns.get(matterId),
+    stagedRoutes: stagedRoutes.get(matterId),
+    failures: turnFailures.get(matterId),
+    ephemeral: ephemeralAnswers.get(matterId),
+  })
   const optimisticMatters = new Map<string, { title: string; updatedAt: number }>()
   const localLabs = new Map<string, LocalLabDraft>()
   const stagedRoutes = new Map<string, LedgerRoute[]>()
@@ -643,6 +824,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       if (!res.ok) {
         if (res.status === 401 || res.status === 403 && ['access_revoked','invite_required'].includes(body?.error)) {
           sessionReady = false
+          confirmBetaSession(false)
           notifyBetaAccessCheck()
         }
         // A quota rejection also confirms support, so a failed settings GET can show Retry.
@@ -683,6 +865,14 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
 
   async function ensureSession(signal?: AbortSignal) {
     if (sessionReady) return
+    // 门禁页刚确认过会话与开关：直接沿用，不再重复请求 /access（UX-08）。
+    if (betaSessionConfirmed()) { sessionReady = true; return }
+    // 并发调用共用同一次检查。
+    inflightSession ??= checkSession(signal).finally(() => { inflightSession = undefined })
+    return inflightSession
+  }
+
+  async function checkSession(signal?: AbortSignal) {
     try {
       const access = await fetcher(base + '/access', { credentials: 'same-origin', cache: 'no-store', signal })
       if (access.status === 404) {
@@ -692,15 +882,14 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       }
       if (access.ok) {
         const data = await access.json().catch(() => null) as {
-          mode?: string; features?: { memory?: boolean; retrieval?: boolean; taskMode?: boolean; decisions?: boolean }
+          mode?: string; features?: { memory?: boolean; retrieval?: boolean; taskMode?: boolean; decisions?: boolean; webSearch?: boolean }
         } | null
         if (data?.mode === 'open' || data?.mode === 'readonly') {
           updateBetaFlags({
             isolated: true,
             readonly: data.mode === 'readonly',
             profile: false,
-            retrieval: false,
-            decisions: !!data.features?.decisions,
+            ...featureFlags(data.features),
           })
           sessionReady = true
           return
@@ -722,22 +911,38 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     }
   }
 
-  async function fetchSnapshot(matterId: string, signal?: AbortSignal): Promise<P1Snapshot> {
-    const res = await rawFetch(`/matters/${encodeURIComponent(matterId)}`, { method: 'GET' }, signal)
-    const snap = res.data as P1Snapshot
-    if ((snapshots.get(matterId)?.version ?? -1) > snap.version) return snapshots.get(matterId)!
-    snapshots.set(matterId, snap)
-    if (snap.messages.length) optimisticMatters.delete(matterId)
-    return snap
+  /** 同一事项并发的快照读取合并成一次请求（UX-08：SSE 回调与命令回调不再各读一遍）。 */
+  function fetchSnapshot(matterId: string, signal?: AbortSignal): Promise<P1Snapshot> {
+    const epoch = writeEpochs.get(matterId) ?? 0
+    const running = inflightSnapshots.get(matterId)
+    if (running && running.epoch === epoch) return running.job
+    const job = (async () => {
+      const res = await rawFetch(`/matters/${encodeURIComponent(matterId)}`, { method: 'GET' }, signal)
+      const snap = res.data as P1Snapshot
+      if ((snapshots.get(matterId)?.version ?? -1) > snap.version) return snapshots.get(matterId)!
+      snapshots.set(matterId, snap)
+      if (snap.messages.length) optimisticMatters.delete(matterId)
+      if (snap.features) updateBetaFlags({ memory: !!snap.features.memory, retrieval: !!snap.features.retrieval,
+        taskMode: !!snap.features.taskMode, webSearch: !!snap.features.webSearch && !!snap.features.retrieval })
+      return snap
+    })()
+    inflightSnapshots.set(matterId, { epoch, job })
+    const clear = () => { if (inflightSnapshots.get(matterId)?.job === job) inflightSnapshots.delete(matterId) }
+    void job.then(clear, clear)
+    return job
   }
 
   async function postCommand(matterId: string, payload: Record<string, unknown>, timeoutMs = requestTimeoutMs) {
-    const res = await rawFetch(`/matters/${encodeURIComponent(matterId)}/commands`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-    }, undefined, timeoutMs)
-    return res.data as Record<string, unknown>
+    try {
+      const res = await rawFetch(`/matters/${encodeURIComponent(matterId)}/commands`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      }, undefined, timeoutMs)
+      return res.data as Record<string, unknown>
+    } finally {
+      bumpEpoch(matterId)
+    }
   }
 
   function serialize<T>(matterId: string, task: () => Promise<T>): Promise<T> {
@@ -749,7 +954,13 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     return run
   }
 
-  async function buildWorkspace(signal?: AbortSignal): Promise<View> {
+  /** 目录读取合并：一轮对话结束时多个回调同时要刷新目录，只发一次 GET /matters。 */
+  function buildWorkspace(signal?: AbortSignal): Promise<View> {
+    inflightDirectory ??= loadWorkspace(signal).finally(() => { inflightDirectory = undefined })
+    return inflightDirectory
+  }
+
+  async function loadWorkspace(signal?: AbortSignal): Promise<View> {
     await ensureSession(signal)
     const dirRes = await rawFetch('/matters', { method: 'GET' }, signal)
     const dir = dirRes.data as P1DirectoryResponse
@@ -757,6 +968,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     const matters: MatterSummary[] = []
     for (const item of dir.matters ?? []) {
       seenIds.add(item.matterId)
+      matterTitles.set(item.matterId, item.title || '未命名事项')
       matters.push({
         id: item.matterId,
         topic: item.title || '未命名事项',
@@ -842,29 +1054,43 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
   }
 
   /** 对话命令：原话先上屏，正文靠 SSE；POST 遇 502/503/网络中断时用同一 requestId 有限重放。 */
-  async function launchChat(matterId: string, text: string, opening: boolean): Promise<void> {
+  async function launchChat(matterId: string, text: string, opening: boolean, extra: Record<string, unknown> = {}): Promise<string> {
     if (pendingChats.has(matterId)) throw new ApiError(409, { code: 'REVISION_CONFLICT', message: '请等待本轮对话结束。' })
     const snap = opening ? undefined : (snapshots.get(matterId) ?? await fetchSnapshot(matterId))
     const topic = snap?.topic ?? 1
     const expectedVersion = opening ? 0 : (snap?.version ?? 0)
     const requestId = newId()
-    const payload = { kind: 'chat', requestId, topic, expectedVersion, text }
+    const payload = { kind: 'chat', requestId, topic, expectedVersion, text, ...extra }
     const pending: PendingChat = { requestId, text, streamingText: '', startedAt: Date.now() }
     pendingChats.set(matterId, pending)
     interruptedTurns.delete(matterId)
-    if (opening) optimisticMatters.set(matterId, { title: text, updatedAt: Date.now() })
+    if (opening) {
+      optimisticMatters.set(matterId, { title: text, updatedAt: Date.now() })
+      unconfirmedOpenings.add(matterId)
+    }
     triggerWatch(matterId)
 
     const sendWithReplay = async () => {
       let lastError: unknown
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          const result = await postCommand(matterId, payload, 35_000)
+          const result = await postCommand(matterId, payload, chatTimeoutMs)
+          unconfirmedOpenings.delete(matterId)
           if (result && (result.source === 'interrupted' || result.source === 'stale')) {
-            interruptedTurns.set(matterId, {
-              requestId,
-              message: '服务刚更新，你的原话已保存，请点击「重试本轮」重新发送。',
-            })
+            recordFailure(matterId, requestId, { kind: 'restart', message: failureText('restart') })
+          } else if (result?.source === 'program') {
+            recordFailure(matterId, requestId, { kind: 'model', message: failureText('model') })
+          } else if (result?.source === 'model' && result.search && result.reply) {
+            // 带网页来源的回答不进历史：只在本页内存里保留这一轮（收口_搜索接口.md §6）。
+            const kept = ephemeralAnswers.get(matterId) ?? new Map<string, P1Answer>()
+            kept.set(requestId, { ...(result as unknown as P1Answer), requestId })
+            ephemeralAnswers.set(matterId, kept)
+          }
+          if (result?.search && !result.reply) {
+            const search = result.search as P1SearchResult
+            if (search.state !== 'done') recordFailure(matterId, requestId, { kind: 'rejected',
+              message: search.state === 'cancelled' ? '已停止这次联网搜索，没有生成回答。' : search.state === 'revoked'
+                ? '联网授权已撤回，这次搜索作废。' : (search.gaps?.[0] ?? '这次联网搜索没有完成。') })
           }
           await fetchSnapshot(matterId).catch(() => {})
           return result
@@ -874,8 +1100,17 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
             await fetchSnapshot(matterId)
             triggerWatch(matterId)
           }
+          // 超时不再用同一请求号连等三轮（UX-05 的 90 秒白等）：明确告诉用户超时，再读一次快照看看回答是否已落库。
+          if (isTimeout(error)) {
+            recordFailure(matterId, requestId, { kind: 'timeout', message: failureText('timeout', Math.round(chatTimeoutMs / 1000)) })
+            await fetchSnapshot(matterId).catch(() => {})
+            throw new ApiError(504, { code: 'TIMEOUT', message: '这一轮等待超时，原话已保存，可以点「重试本轮」。' })
+          }
           const retryable = !(error instanceof ApiError) || [502, 503, 504].includes(error.status)
-          if (!retryable || attempt >= 2) throw error
+          if (!retryable || attempt >= 2) {
+            if (!(error instanceof ApiError)) recordFailure(matterId, requestId, { kind: 'network', message: failureText('network') })
+            throw error
+          }
           await sleep(backoff(attempt))
         }
       }
@@ -895,8 +1130,9 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       (error: unknown) => {
         settled = true
         syncError = error
+        unconfirmedOpenings.delete(matterId)
         if (pendingChats.get(matterId)?.requestId === requestId) pendingChats.delete(matterId)
-        if (opening) optimisticMatters.delete(matterId)
+        if (opening && !(error instanceof ApiError && error.status === 504)) optimisticMatters.delete(matterId)
         interruptedTurns.set(matterId, {
           requestId,
           message: error instanceof ApiError ? error.message : '本轮请求中断，请点击「重试本轮」重新发送。',
@@ -911,11 +1147,13 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     // Do not clear the home draft until the server accepts this new matter.
     // A visible snapshot lets SSE take over before a slow model finishes.
     if (opening && getBetaFlags().isolated && !settled) {
+      // 读目录确认事项已建好，不去读还不存在的事项（UX-08：新建事项不再先发一次 404）。
       const accepted = async () => {
         while (!settled) {
           try {
-            const { data } = await rawFetch(`/matters/${encodeURIComponent(matterId)}`)
-            if (data?.messages?.length) return
+            const { data } = await rawFetch('/matters')
+            const row = (data as P1DirectoryResponse | undefined)?.matters?.find(m => m.matterId === matterId)
+            if (row && row.messageCount > 0) { unconfirmedOpenings.delete(matterId); triggerWatch(matterId); return }
           } catch { /* Admission may still be pending. The POST owns the error. */ }
           if (!settled) await sleep(500)
         }
@@ -923,6 +1161,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       await Promise.race([wrapped, accepted()])
     }
     if (settled && syncError) throw syncError
+    return requestId
   }
 
   /** 带 409 重读保护的手动写入：目标原话未变时自动按最新 version 重试一次。 */
@@ -1478,6 +1717,11 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
         notice = '已删除该判断版本'
         break
       }
+      case 'board': {
+        // 五层剖面在剖面页里由本人确认后再生成（decision_run），这里只负责进入剖面页。
+        if (!getBetaFlags().board) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '认知剖面暂未开放。' })
+        break
+      }
       case 'profileAppearance': {
         // 外观留在浏览器本地，不发给后端。
         break
@@ -1530,16 +1774,27 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       })
     }
 
+    const blankPending = (): OnlineMatterEvent | null => {
+      const pending = pendingChats.get(matterId)
+      if (!pending) return null
+      const seq = nextSeq(matterId)
+      const blankSnap: P1Snapshot = {
+        matterId, topic: 1, version: 0, messages: [], answers: [], boundaries: [],
+        features: { memory: false, retrieval: false, taskMode: false },
+      }
+      return { type: 'snapshot', seq, matter: snapshotToMatter(blankSnap, seq, matterOptions(matterId)) }
+    }
+
     const emitCurrentSnapshot = async (): Promise<OnlineMatterEvent | null> => {
+      // 新事项还没被服务端确认时，用本地占位画面，不去读一个必然 404 的地址（UX-08）。
+      if (unconfirmedOpenings.has(matterId)) {
+        const blank = blankPending()
+        if (blank) return blank
+      }
       try {
         const snap = await fetchSnapshot(matterId, signal)
         const seq = nextSeq(matterId)
-        const matter = snapshotToMatter(snap, seq, {
-          scenario: scenarios.get(matterId),
-          pending: pendingChats.get(matterId),
-          interrupted: interruptedTurns.get(matterId),
-          stagedRoutes: stagedRoutes.get(matterId),
-        })
+        const matter = snapshotToMatter(snap, seq, matterOptions(matterId))
         return { type: 'snapshot', seq, matter }
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
@@ -1555,11 +1810,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
               boundaries: [],
               features: { memory: false, retrieval: false, taskMode: false },
             }
-            const matter = snapshotToMatter(blankSnap, seq, {
-              scenario: scenarios.get(matterId),
-              pending,
-              interrupted: interruptedTurns.get(matterId),
-            })
+            const matter = snapshotToMatter(blankSnap, seq, matterOptions(matterId))
             return { type: 'snapshot', seq, matter }
           }
           return { type: 'gone', seq: nextSeq(matterId) }
@@ -1671,12 +1922,39 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       let payload: Record<string, unknown>
       try { payload = JSON.parse(frame.data) as Record<string, unknown> } catch { return [] }
       const type = String(payload.type ?? '')
+      const at = Date.now()
+      const requestId = typeof payload.requestId === 'string' ? payload.requestId : undefined
       if (type === 'reading_material') {
+        betaEvents.push(matterId, { type: 'reading_material', requestId, at })
         globalThis.window?.dispatchEvent(new CustomEvent('prism:thinking', {
-          detail: { matterId, event: { type: 'thinking', message: 'ai-live', offset: 0, chunk: '正在核对材料…' } },
+          detail: { matterId, event: { type: 'thinking', message: 'ai-live', offset: 0, chunk: '正在读材料…' } },
         }))
         return []
       }
+      if (type === 'search_started') {
+        betaEvents.push(matterId, { type, requestId, at, queries: Array.isArray(payload.queries) ? payload.queries.map(String) : [],
+          count: Number(payload.count) || 0, platforms: Array.isArray(payload.platforms) ? payload.platforms.map(String) : undefined })
+        return []
+      }
+      if (type === 'search_progress') {
+        betaEvents.push(matterId, { type, requestId, at, done: Number(payload.done) || 0, total: Number(payload.total) || 0 })
+        return []
+      }
+      if (type === 'search_done' || type === 'search_failed' || type === 'search_cancelled' || type === 'search_revoked') {
+        betaEvents.push(matterId, { type, requestId, at, state: typeof payload.state === 'string' ? payload.state : undefined,
+          reason: typeof payload.reason === 'string' ? payload.reason : undefined,
+          gaps: Array.isArray(payload.gaps) ? payload.gaps.map(String) : undefined })
+        return []
+      }
+      if (type.startsWith('task_')) betaEvents.push(matterId, { type: 'task', event: type, at,
+        runId: typeof payload.runId === 'string' ? payload.runId : undefined,
+        step: typeof payload.step === 'number' ? payload.step : undefined,
+        actions: Array.isArray(payload.actions) ? payload.actions.map(String) : undefined })
+      if (type.startsWith('decision_')) betaEvents.push(matterId, { type: 'decision', event: type, at,
+        runId: typeof payload.runId === 'string' ? payload.runId : undefined,
+        step: typeof payload.step === 'number' ? payload.step : undefined,
+        stage: typeof payload.stage === 'string' ? payload.stage : undefined,
+        status: typeof payload.status === 'string' ? payload.status : undefined })
       if (type === 'answer_delta' && typeof payload.text === 'string') {
         const reqId = typeof payload.requestId === 'string' ? payload.requestId : pendingChats.get(matterId)?.requestId
         const pending = pendingChats.get(matterId)
@@ -1695,6 +1973,8 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
         return refreshed ? [refreshed] : []
       }
       if (type === 'reply' || type === 'refresh' || type.startsWith('decision_') || type.startsWith('task_')) {
+        bumpEpoch(matterId)
+        if (type === 'reply') betaEvents.clear(matterId, ['reading_material', 'search_progress', 'search_started', 'search_done'])
         if (type === 'reply') {
           const reqId = typeof payload.requestId === 'string' ? payload.requestId : undefined
           if (!reqId || pendingChats.get(matterId)?.requestId === reqId) pendingChats.delete(matterId)
@@ -1768,7 +2048,186 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     return { confirmations: [], suggestions: [], notice: '可直接核对上方列出的差异。' }
   }
 
+  // ---------- 收口批次新能力：记忆、材料、任务、剖面、联网搜索 ----------
+  /** 通用写入：按事项串行，带当前 topic/version，版本冲突时重读一次再试。返回服务端回执。 */
+  async function betaCommand(matterId: string, build: (snap: P1Snapshot) => Record<string, unknown>, timeoutMs = requestTimeoutMs) {
+    if (getBetaFlags().readonly) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '当前为只读模式，暂不支持新写入。' })
+    return serialize(matterId, async () => {
+      let snap = snapshots.get(matterId) ?? await fetchSnapshot(matterId)
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const receipt = await postCommand(matterId, { ...build(snap), requestId: newId(), topic: snap.topic, expectedVersion: snap.version }, timeoutMs)
+          await fetchSnapshot(matterId).catch(() => {})
+          triggerWatch(matterId)
+          triggerWorkspace()
+          return receipt ?? {}
+        } catch (error) {
+          if (attempt === 0 && error instanceof ApiError && error.status === 409) {
+            snap = await fetchSnapshot(matterId)
+            triggerWatch(matterId)
+            continue
+          }
+          await fetchSnapshot(matterId).catch(() => {})
+          triggerWatch(matterId)
+          throw error
+        }
+      }
+    })
+  }
+
+  const consent = (snap: P1Snapshot) => snap.consentVersion ?? 0
+  type MemoryChange = { action?: string; reason?: string; ids?: string[] }
+  const memoryNoop: Record<string, string> = {
+    'select-exact-quote': '这句话没法原样定位，请换一句完整的原话。', duplicate: '这句已经记下了。', superseded: '这句的旧版已被改正，不能再记。',
+    unauthorized: '长期记忆授权已变化，请重新打开开关。', unavailable: '这句原话已不可用。', 'source-changed': '原话已被修改，请刷新后再记。',
+    'stale-correction': '要改的记忆已变化，请刷新后再改。',
+  }
+  function memoryResult(receipt: unknown) {
+    const change = receipt as MemoryChange
+    if (change?.action === 'NOOP' && change.reason !== 'duplicate')
+      throw new ApiError(409, { code: 'REVISION_CONFLICT', message: memoryNoop[change.reason ?? ''] ?? '这次没有记下，请稍后重试。' })
+    return change
+  }
+
+  /** 等一轮对话完整结束（改正记忆要先把新原话写进对话，再登记替换）。 */
+  async function chatAndWait(matterId: string, text: string, extra: Record<string, unknown> = {}) {
+    const requestId = await launchChat(matterId, text, false, extra)
+    for (let i = 0; i < 160 && pendingChats.get(matterId)?.requestId === requestId; i++) await sleep(250)
+    return requestId
+  }
+
+  function encodeBase64(bytes: Uint8Array) {
+    let binary = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return btoa(binary)
+  }
+
+  const materialErrors: Record<string, string> = {
+    unsupported_file_type: '只支持 .txt 或 .md 文件。',
+    binary_file: '这个文件不是纯文本，无法读取。',
+    invalid_encoding: '无法识别文件编码，请另存为 UTF-8 后再上传。',
+    too_large: '文件超过 256 KB，请拆分后再上传。',
+  }
+
+  const beta = {
+    title: (matterId: string) => matterTitles.get(matterId),
+    /** 发一条对话（可带「本次不读记忆」、点选记忆或联网批准号）。 */
+    chat: (matterId: string, text: string, extra: Record<string, unknown> = {}) => launchChat(matterId, text, false, extra),
+    /** 只对这一轮生效：不读记忆，重新生成。 */
+    async ignoreMemoryOnce(matterId: string) {
+      if (pendingChats.has(matterId)) throw new ApiError(409, { code: 'REVISION_CONFLICT', message: '请等待本轮对话结束。' })
+      await launchChat(matterId, RESEND_TEXT, false, { ignoreMemory: true })
+    },
+    grantMemory: (matterId: string, rights: Partial<P1MemoryRights>) =>
+      betaCommand(matterId, snap => ({ kind: 'memory_grant', expectedConsentVersion: consent(snap),
+        rights: { ...(snap.rights ?? deniedRights), ...rights, crossDomain: false } })),
+    async saveMemory(matterId: string, messageId: string, quote: string, shared = true) {
+      const build = (label?: Record<string, unknown>) => (snap: P1Snapshot) => {
+        const message = snap.messages.find(m => m.id === messageId)
+        if (!message) throw new ApiError(404, { code: 'NOT_FOUND', message: '找不到这句原话。' })
+        return { kind: 'memory_save', expectedConsentVersion: consent(snap), messageId, sourceVersion: message.version, quote, shared, ...(label && { label }) }
+      }
+      // 先走后端规则抽取（「我偏好…」「预算：…」这类能分出槽位的句子）；抽不出时由本人点选的整句作值，槽位用句首几个字区分，避免不同原话被当成同一槽的冲突。
+      const first = await betaCommand(matterId, build())
+      if ((first as MemoryChange).action !== 'NOOP' || (first as MemoryChange).reason !== 'select-exact-quote') return memoryResult(first)
+      const value = quote.trim()
+      return memoryResult(await betaCommand(matterId, build({ subject: '本人', slot: '原话：' + value.slice(0, 20), value, polarity: 'positive' })))
+    },
+    async correctMemory(matterId: string, oldId: string, text: string) {
+      const value = text.trim()
+      if (!value) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '请写下改正后的内容。' })
+      // 改正也要有本人原话作出处：先把改正说进对话，再登记「新原话替换旧记忆」。
+      const messageId = await chatAndWait(matterId, '更正：' + value)
+      return memoryResult(await betaCommand(matterId, snap => {
+        const message = snap.messages.find(m => m.id === messageId)
+        if (!message) throw new ApiError(409, { code: 'REVISION_CONFLICT', message: '更正原话还没保存，请稍后重试。' })
+        const old = snap.memories?.find(m => m.id === oldId)
+        if (!old) throw new ApiError(409, { code: 'REVISION_CONFLICT', message: '这条记忆已经变化，请刷新后再改。' })
+        // 改正沿用旧记忆的主体与槽位，后端才会把它当作同一件事的新版本、旧版不再引用。
+        return { kind: 'memory_correct', expectedConsentVersion: consent(snap), messageId, sourceVersion: message.version,
+          quote: value, shared: true, oldIds: [oldId],
+          label: { subject: old.subject, slot: old.slot, value, polarity: old.polarity ?? 'positive', ...(old.unit && { unit: old.unit }) } }
+      }))
+    },
+    deleteMemory: (matterId: string, id: string, range: 'original' | 'copies' | 'all' = 'all') =>
+      betaCommand(matterId, snap => ({ kind: 'memory_delete', expectedConsentVersion: consent(snap), id, range })),
+    async addMaterial(matterId: string, input: { text: string } | { file: File }) {
+      let body: Record<string, unknown>
+      if ('file' in input) {
+        const name = input.file.name
+        if (!/\.(txt|md)$/i.test(name)) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: materialErrors.unsupported_file_type })
+        if (input.file.size > 256 * 1024) throw new ApiError(413, { code: 'INVALID_ARGUMENT', message: materialErrors.too_large })
+        body = { filename: name, contentBase64: encodeBase64(new Uint8Array(await input.file.arrayBuffer())) }
+      } else {
+        const text = input.text.trim()
+        if (!text) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '请粘贴要读的材料。' })
+        if (text.length > 100_000) throw new ApiError(413, { code: 'INVALID_ARGUMENT', message: '材料超过 10 万字，请拆分后再粘贴。' })
+        body = { text }
+      }
+      try {
+        return await betaCommand(matterId, () => ({ kind: 'material_add', ...body }))
+      } catch (error) {
+        const reason = error instanceof ApiError ? String((error.details as { reason?: string } | undefined)?.reason ?? '') : ''
+        if (materialErrors[reason]) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: materialErrors[reason], details: { reason } })
+        throw error
+      }
+    },
+    revokeMaterial: (matterId: string, id: string) => betaCommand(matterId, () => ({ kind: 'material_revoke', id })),
+    deleteMaterial: (matterId: string, id: string) => betaCommand(matterId, () => ({ kind: 'material_delete', id })),
+    async readMaterial(matterId: string, id: string, version?: number): Promise<{ id: string; version: number; text: string }> {
+      await ensureSession()
+      const query = version ? '?version=' + version : ''
+      const { data } = await rawFetch(`/matters/${encodeURIComponent(matterId)}/materials/${encodeURIComponent(id)}${query}`)
+      return data as { id: string; version: number; text: string }
+    },
+    /** 同意授权卡上的搜索词：新请求号，带批准号；服务端按授权卡记录外发，客户端改不了词。 */
+    approveSearch: (matterId: string, runId: string) => launchChat(matterId, '同意，请搜索', false, { searchApproval: runId }),
+    async stopChat(matterId: string) {
+      const active = pendingChats.get(matterId)
+      if (!active) return
+      await postCommand(matterId, { kind: 'chat_cancel', requestId: newId(), targetRequestId: active.requestId }).catch(() => {})
+    },
+    revokeSearch: (matterId: string) => betaCommand(matterId, () => ({ kind: 'search_revoke' })),
+    startTask: (matterId: string, plan: string[], tier: 'quick' | 'standard' = 'quick') =>
+      betaCommand(matterId, () => ({ kind: 'task_start', tier, funding: 'team', approvedCostLimit: tier === 'quick' ? 300_000 : 1_000_000, plan }), 180_000),
+    resumeTask: (matterId: string, task: P1Task, input: { text?: string; approved?: true }) =>
+      betaCommand(matterId, () => ({ kind: 'task_resume', runId: task.runId, runVersion: task.runVersion, ...input }), 180_000),
+    async cancelTask(matterId: string, runId: string) {
+      try { await postCommand(matterId, { kind: 'task_cancel', requestId: newId(), runId }) }
+      finally {
+        await fetchSnapshot(matterId).catch(() => {})
+        triggerWatch(matterId)
+      }
+    },
+    /** 从对话账本整理出剖面需要的路线、理由、倾向与前提，写成决策配置（本人点按钮才写）。 */
+    prepareProfile: (matterId: string, input: { assumption?: string } = {}) => sendDecisionCommand(matterId, snap => {
+      const prev = snap.extensions?.decision?.config as (P1DecisionConfig & { reasons?: { id: string; routeId: string; text: string }[]; assumption?: string; lean?: string | null }) | undefined
+      const ledger = snap.ledger
+      const prevRoutes = prev?.routes.filter(r => r.accepted) ?? []
+      const routes = (prevRoutes.length >= 2 ? prevRoutes : (ledger?.routes ?? []))
+        .map(r => ({ id: r.id, label: r.label })).slice(0, 3)
+      if (routes.length < 2) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '还没有两条可比较的路线，请先在对话里说说你在考虑哪些选择。' })
+      const reasons = prev?.reasons?.length ? prev.reasons : (ledger?.reasons ?? [])
+        .filter(r => r.routeId && routes.some(p => p.id === r.routeId)).map(r => ({ id: r.id, routeId: r.routeId!, text: r.text }))
+      const lean = prev?.lean ?? ledger?.routes.find(r => r.lean && routes.some(p => p.id === r.id))?.id ?? null
+      const base = buildDecisionConfig({
+        routes: routes.map(r => ({ id: r.id, label: r.label, accepted: true, lean: r.id === lean })),
+        previous: prev,
+        basis: latestBasis(snap),
+      })
+      return { kind: 'decision_configure', config: { ...base, reasons: reasons.slice(0, 24),
+        assumption: (input.assumption ?? prev?.assumption ?? '').trim().slice(0, 300), lean } }
+    }),
+    runProfile: (matterId: string) => betaCommand(matterId, () => ({ kind: 'decision_run', purpose: 'profile', tier: 'quick', funding: 'team', approvedCostLimit: 300_000 }), 180_000),
+    cancelProfile: (matterId: string, runId: string) => betaCommand(matterId, () => ({ kind: 'decision_cancel', runId })),
+    nodeAction: (matterId: string, boardId: string, nodeId: string, action: 'seen' | 'accept' | 'reject' | 'supplement' | 'select', text?: string) =>
+      betaCommand(matterId, () => ({ kind: 'decision_node', boardId, nodeId, action, ...(text && { text }) })),
+    retryTurn: (matterId: string) => execute({ type: 'continueChat' } as Command, matterId),
+    pendingSince: (matterId: string) => pendingChats.get(matterId)?.startedAt,
+  }
+
   return {
+    beta,
     decisionStep,
     modelSettings,
     read: () => buildWorkspace(),
@@ -1779,5 +2238,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     exportWorkspace,
     clearOnlineWorkspace,
     changeExplanation,
-  } satisfies OnlinePrismClient & { decisionStep: typeof decisionStep }
+  } satisfies OnlinePrismClient & { decisionStep: typeof decisionStep; beta: typeof beta }
 }
+
+export type P1BetaClient = ReturnType<typeof createP1AdapterClient>['beta']

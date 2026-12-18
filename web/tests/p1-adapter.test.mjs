@@ -347,3 +347,80 @@ test('岔路实验室：先在本地填路线不耗次数，点开始比较才�
   await client.execute({ type: 'labRemove', id: varId }, id)
   assert.equal(lastConfig.variables, undefined)
 })
+
+// ---------- 收口批次（T5）：失败标记、授权卡、联网同意、记住原话 ----------
+test('失败标记：每条没拿到回答的原话都留状态与重试；程序兜底算生成失败，前面改过的算旧回答作废', () => {
+  const base = snapshot()
+  const snap = {
+    ...base,
+    messages: [base.messages[0], { id: 'u2', version: 2, text: '手上存款大概 5 万' }, { id: 'u3', version: 1, text: '想先实习' }, { id: 'u4', version: 1, text: '年底前要定' }],
+    answers: [...base.answers, { requestId: 'u4', runId: 'r4', source: 'program', reply: { name: 'answer', args: { text: '兜底' } } }],
+  }
+  const failures = new Map([['u3', { kind: 'restart', message: '服务重启打断了这一轮。' }]])
+  const matter = snapshotToMatter(snap, 1, { failures })
+  const retries = matter.messages.filter(m => m.retry)
+  assert.equal(retries.length, 3, '三条未答原话都保留「重试本轮」')
+  const kinds = Object.fromEntries(Object.entries(matter.p1Beta.failures).map(([id, f]) => [id, f.kind]))
+  assert.deepEqual(kinds, { u2: 'edited', u3: 'restart', u4: 'model' })
+  assert.ok(!matter.messages.some(m => m.text === '兜底'), '程序兜底不当成 AI 回答')
+  const later = snapshotToMatter({ ...snap, answers: base.answers, messages: [...snap.messages.slice(0, 2), { id: 'u5', version: 1, text: '还在想' }] }, 2)
+  assert.equal(later.p1Beta.failures.u5.kind, 'stale')
+})
+
+test('授权卡：最后一轮是 request_permission 时给出搜索词与平台；回答后不再提示', () => {
+  const base = snapshot()
+  const args = { purpose: 'search', reason: '要查学费', search: { queries: ['读研 学费'], sources: ['zhihu'] } }
+  const snap = { ...base, answers: [...base.answers, { requestId: 'u2', runId: 'run-9', source: 'model', reply: { name: 'request_permission', args } }] }
+  const matter = snapshotToMatter(snap, 1)
+  assert.deepEqual(matter.p1Beta.permission, { requestId: 'u2', runId: 'run-9', args })
+  assert.equal(snapshotToMatter(base, 1).p1Beta.permission, undefined)
+})
+
+function betaServer(replies = {}) {
+  const calls = []
+  let version = 2
+  const snap = () => snapshot({ version, answers: [], messages: [{ id: 'u1', version: 1, text: '我偏好远程办公的岗位' }], memories: [], consentVersion: 1,
+    rights: { excerpt: true, retain: true, recommend: true, cite: true, crossDomain: false } })
+  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  async function fetch(url, init = {}) {
+    const path = String(url)
+    const body = init.body ? JSON.parse(init.body) : undefined
+    calls.push({ path, body })
+    if (path === '/api/p1/access') return json(200, { mode: 'open', features: { memory: true, retrieval: true, taskMode: true, decisions: true } })
+    if (path === '/api/p1/session') return new Response(null, { status: 204 })
+    if (path === '/api/p1/matters') return json(200, { matters: [] })
+    if (/^\/api\/p1\/matters\/[^/]+$/.test(path)) return json(200, snap())
+    if (path.endsWith('/commands')) {
+      version++
+      const queue = replies[body.kind]
+      return json(200, (Array.isArray(queue) ? queue.shift() : queue) ?? { version })
+    }
+    return json(404, { error: 'not_found' })
+  }
+  return { fetch, calls }
+}
+
+test('联网同意：带授权卡 runId 发 chat（searchApproval），文本固定，不复制用户原话', async () => {
+  const server = betaServer({ chat: { source: 'model', reply: { name: 'answer', args: { text: '好的' } } } })
+  const client = createP1AdapterClient({ fetch: server.fetch, newRequestId: () => 'q' + server.calls.length })
+  await client.beta.approveSearch('m1', 'run-9')
+  const chat = server.calls.find(c => c.body?.kind === 'chat')
+  assert.equal(chat.body.searchApproval, 'run-9')
+  assert.equal(chat.body.text, '同意，请搜索')
+})
+
+test('记住原话：规则抽不出槽位时，用本人点选的整句作值重发一次；其他 NOOP 原样报给页面', async () => {
+  const server = betaServer({ memory_save: [
+    { action: 'NOOP', reason: 'select-exact-quote', ids: [] },
+    { action: 'ADD', ids: ['f1'], consentVersion: 1 },
+    { action: 'NOOP', reason: 'unauthorized', ids: [] },
+  ] })
+  const client = createP1AdapterClient({ fetch: server.fetch })
+  const saved = await client.beta.saveMemory('m1', 'u1', '我偏好远程办公的岗位')
+  assert.equal(saved.action, 'ADD')
+  const saves = server.calls.filter(c => c.body?.kind === 'memory_save')
+  assert.equal(saves[0].body.label, undefined)
+  assert.deepEqual(saves[1].body.label, { subject: '本人', slot: '原话：我偏好远程办公的岗位', value: '我偏好远程办公的岗位', polarity: 'positive' })
+  assert.ok(saves.every(s => s.body.expectedConsentVersion === 1 && s.body.sourceVersion === 1))
+  await assert.rejects(client.beta.saveMemory('m1', 'u1', '我偏好远程办公的岗位'), /授权已变化/)
+})
