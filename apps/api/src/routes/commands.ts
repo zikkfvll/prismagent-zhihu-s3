@@ -245,13 +245,18 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     if (materials.includes(c.kind)) return {id:c.id}
     if (c.kind === 'chat_cancel') return {requestId:c.requestId,runId:old.runId,source:'cancelled'}
     if (old.runId && c.kind.startsWith('task_')) return engine.inspect(ctx,old.runId)
-    if (old.runId && c.kind === 'chat') {
+    const runId = old.runId
+    if (runId && c.kind === 'chat') {
       return transaction(db).execute(async tx=>{
         await userId(tx,ctx.session,true)
         const local = {...ctx,db:tx}, matter = await read(local)
         if (matter.topic !== ctx.scope.topicRevision) throw new DataError('conflict')
         const {answers} = await history(local,matter,features(env))
-        return answers.find(a=>a.runId === old.runId) ?? {requestId:c.requestId,runId:old.runId,source:'stale'}
+        const answer = answers.find(a=>a.runId === runId)
+        if (answer) return answer
+        // 本轮已结束却没有可交付的回复（中断、超时或进程重启）。原话已保存，需用新请求号重新发送。
+        const {status} = await mysqlRunStore(tx,ctx.session).get(ctx.scope,runId)
+        return {requestId:c.requestId,runId,source:status === 'failed' ? 'interrupted' : 'stale'}
       })
     }
     return {requestId:c.requestId,version:old.version,replayed:true}
@@ -278,10 +283,13 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     if (pending) {
       if (pending.hash !== hash) fail(409,'conflict')
       // 临时网站内容只随第一次响应交付。同号并发重试也只能回读持久回执。
-      // 回执已被另一台 API 当场定稿（如取消）时直接回读，不等仍被卡住的原执行者。
-      if (command.kind==='decision_run')
-        return prior(input).then(async old=>(old as {status?:string}|undefined)?.status!==undefined &&
-          (old as {status?:string}).status!=='running' ? old : pending.promise.then(async()=>await prior(input) ?? fail(409,'conflict')))
+      // 跨进程取消可能已把回执定稿，此时不必等本进程原执行者收尾。
+      if (command.kind==='decision_run') return (async()=>{
+        const old = await prior(input) as {status?:string}|undefined
+        if (old && old.status !== 'running') return old
+        await pending.promise
+        return await prior(input) ?? fail(409,'conflict')
+      })()
       if (command.kind==='chat' && command.searchApproval!==undefined)
         return pending.promise.then(async()=>await prior(input) ?? fail(409,'conflict'))
       return pending.promise
@@ -292,7 +300,7 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
   }
   const controlled = (e:unknown) => e instanceof Error &&
     ['conflict','permission','not_found','unauthenticated','rate_limited','read_only'].includes(e.message)
-  async function sweep(background=false) {
+  async function sweep(background=false,boot=false) {
     await safety?.sweep?.(db)
     const flags = features(env)
     const ready:{ctx:Context,runId:string,expectedVersion:number}[] = []
@@ -309,6 +317,14 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
         await safety?.check?.(db,scope)
         if (flags.memory) await flush(ctx,'sweep')
         const runs = mysqlRunStore(db,session)
+        // 一个数据库只由一个 API 进程服务。启动时本进程尚无执行者，仍在运行的对话都随上一进程中断。
+        // 对话不续跑：立即收回租约并按缺票对账，已派发的一笔记为待核，不重发、不重复扣费。
+        if (boot) for (const {runId,version} of (await sql<{runId:string,version:number}>`select run_id runId,version
+          from agent_run where owner_id=${scope.userId} and matter_id=${scope.matterId} and topic=${scope.topicRevision}
+          and team_id='team' and mode='chat' and status='running'`.execute(db)).rows) {
+          try { await runs.expire({scope,runId,expectedVersion:version},'orphaned_chat') }
+          catch (e) { if (!controlled(e) && !(e instanceof Error && e.message === 'expired')) throw e }
+        }
         for (const {target,state} of await sweepTasks(runs,scope)) {
           if (state !== 'ready' || !features(env).taskMode && !options.recoverTask || active.has(target.runId)) continue
           ready.push({ctx,runId:target.runId,expectedVersion:target.expectedVersion})

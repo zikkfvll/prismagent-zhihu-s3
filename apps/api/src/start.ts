@@ -61,7 +61,7 @@ export async function startApi(env = process.env, port = 8790, options:ApiOption
     }
   })
   try {
-    await api.sweep(true)
+    await api.sweep(true,true)
     server.listen(port, '127.0.0.1')
     await once(server, 'listening')
     const address = server.address()

@@ -127,8 +127,8 @@ export function routes(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,boundary?:
     }
   }
   let pending:Promise<void>|undefined
-  function sweep(background=false) {
-    const run = () => service.sweep(background)
+  function sweep(background=false,boot=false) {
+    const run = () => service.sweep(background,boot)
     return pending ??= (boundary ? boundary.context(run) : run()).finally(()=>{pending=undefined})
   }
   const interval = options.sweepMs === 0 ? undefined : setInterval(()=>{
