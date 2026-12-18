@@ -6,7 +6,12 @@ import { checkGate, isolation, DataError, type Db } from '@prism/db'
 import { fakeEncoder, mysqlRetrieval, withTemporaryIndex, type Hit, type Transient } from '@prism/retrieval'
 import { purpose } from './memory.ts'
 
-export type Original = Pick<Transient,'kind'|'id'|'version'|'text'>
+// 联网搜索来源的出处。只随本次响应交付，不进 MySQL，不进历史。
+export interface Provenance {
+  id:string, title:string, url:string, site:string, siteName:string|null, provider:string, platform:'web'|'zhihu',
+  publishedAt:number|null, fetchedAt:number, expiresAt:number, query:string,
+}
+export type Original = Pick<Transient,'kind'|'id'|'version'|'text'> & {meta?:Provenance}
 export type MaterialCommand = {kind:'material_add',requestId:string,text:string} |
   {kind:'material_revoke'|'material_delete',id:string}
 const hash = (text:string) => createHash('sha256').update(text).digest('hex')
@@ -99,7 +104,8 @@ export async function withMaterials<T>(db:Db,scope:Scope,signal:AbortSignal,orig
       if (originals.length > 10) throw new DataError('invalid')
       for (const original of originals) {
         if (original.text.length > 100_000) throw new DataError('invalid')
-        await temp.put({...original,validFrom:0,validTo:null,recordedAt:Date.now()})
+        const {meta:_,...source} = original
+        await temp.put({...source,validFrom:0,validTo:null,recordedAt:Date.now()})
       }
       const m:Materials = {
         count:listed.length + originals.length, rows,

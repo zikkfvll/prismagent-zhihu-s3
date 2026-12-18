@@ -12,6 +12,7 @@ import { localModel } from '../adapters/local-model.ts'
 import { listMaterials, readMaterial, withMaterials, type Materials, type Original } from '../adapters/materials.ts'
 import { purpose } from '../adapters/memory.ts'
 import { history, publicAnswer } from './history.ts'
+import { withProvenance } from '../adapters/search.ts'
 import { grantVersion, read } from './store.ts'
 import { features, type ApiOptions, type Context, type Event, type Features, type Reserve } from './types.ts'
 import { randomUUID } from 'node:crypto'
@@ -216,7 +217,7 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
         claimChecker:options.claimChecker,publish:event,countTokens:liveMode ? liveTokenCount : s => Buffer.byteLength(s)})
       if (denied) throw denied
       if (!('reply' in result)) return {requestId,runId,source:result.source}
-      const answer = publicAnswer(requestId,runId,result)
+      const answer = withProvenance(publicAnswer(requestId,runId,result),settings.originals)
       publish({type:'reply',...answer})
       return answer
     }

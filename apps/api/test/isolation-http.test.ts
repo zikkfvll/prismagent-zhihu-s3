@@ -94,7 +94,7 @@ test('isolated HTTP requires a trusted origin, one invitation and a host-only co
   assert.equal((await http(host,session,{token,headers:{'X-Forwarded-For':'192.0.2.1, 192.0.2.2'}})).status,403)
   const invited = await http(host,base+'/access')
   assert.equal(invited.body.mode,'invite')
-  assert.deepEqual(invited.body.features,{memory:true,retrieval:true,taskMode:true,decisions:true})
+  assert.deepEqual(invited.body.features,{memory:true,retrieval:true,taskMode:true,webSearch:false,decisions:true})
   const response = await http(host,session,{token,ip:source})
   assert.equal(response.status,204)
   const cookie = response.headers['set-cookie']![0]

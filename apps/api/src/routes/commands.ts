@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'kysely'
 import { costMicroCny, limitsFor, sameScope, sweepTasks, taskVersionPin, type RunProfile, type RunRecord, type Scope } from '@prism/agent-core'
 import { identifier } from '@prism/agent-core/run-store'
-import { DataError, mysqlRunStore, type Db, type Session } from '@prism/db'
+import { DataError, mysqlRunStore, searchLedger, type Db, type Session } from '@prism/db'
 import { denied } from '@prism/memory'
 import { eraseExternal, invalidateMemory, memoryBinding, memoryCommand, recallMemory, type MemoryCommand, type Selection } from '../adapters/memory.ts'
-import { listMaterials, revokedMaterials, materialCommand, type MaterialCommand } from '../adapters/materials.ts'
+import { listMaterials, revokedMaterials, materialCommand, type MaterialCommand, type Original } from '../adapters/materials.ts'
+import type { SearchView } from '../adapters/search.ts'
 import { maxActiveChats } from '../config.ts'
 import { claimNewMatter, isPersonalMatter, modelCredential, metered } from '../model-access.ts'
 import { boundaries, history } from './history.ts'
@@ -51,7 +52,7 @@ function validate(c:Command, flags:ReturnType<typeof features>) {
         !c.memoryIds.every(id => typeof id === 'string')) fail(400,'invalid')
     }
     if (c.searchApproval !== undefined && !flags.retrieval) fail(503,'disabled')
-  } else if (!['edit','revoke_ledger'].includes(kind)) fail(400,'invalid')
+  } else if (!['edit','revoke_ledger','search_revoke'].includes(kind)) fail(400,'invalid')
 }
 
 export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ctx:Context,e:Event)=>void) {
@@ -59,6 +60,8 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
   const reserve = safety?.reserve ?? basic.reserve
   const engine = runtime(env,options,reserve)
   const active = new Map<string,{ctx:Context,controller:AbortController}>()
+  // 批准后、运行建立前正在联网搜索的请求。可按请求号取消，撤权时随 active 一并中止。
+  const searching = new Map<string,AbortController>()
   const inflight = new Map<string,{hash:string,promise:Promise<unknown>,controller:AbortController}>()
   let recovering:Promise<void>|undefined, closing = false
   function refresh(scope:Scope,session:Session) {
@@ -108,7 +111,14 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
   }
 
   async function cancel(ctx:CommandContext) {
-    const {scope,session,command:c} = ctx, runId = await runFor(ctx)
+    const {scope,session,command:c} = ctx
+    const waiting = c.kind === 'chat_cancel' && typeof c.targetRequestId === 'string'
+      ? searching.get(scope.userId+'/'+c.targetRequestId) : undefined
+    if (waiting) {
+      waiting.abort('cancelled')
+      return {requestId:c.requestId,source:'cancelled',target:c.targetRequestId}
+    }
+    const runId = await runFor(ctx)
     const run = await transaction(db).execute(async tx => {
       await authorize(tx,ctx,false,true)
       const runs = mysqlRunStore(tx,session)
@@ -161,6 +171,10 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
             and r.topic=${scope.topicRevision} and r.team_id='team' and r.mode='chat' and r.status='done'
             and r.expected_matter_version>=m.position and m.message_id=${c.messageId} and m.version=${c.sourceVersion}
             and p.step_no=r.step_no-1 and p.logical_key not in ('chat-side','revoke-1') and p.winner is not null`.execute(tx)
+      } else if (c.kind === 'search_revoke') {
+        // 撤回联网搜索授权：推进授权版本，带网页来源的回答随之失效；在途请求作废并停止派发。
+        await advanceGrant(local)
+        await searchLedger(tx).revokeRunning(scope.userId,scope.matterId,scope.topicRevision)
       } else {
         if (c.action !== 'withdraw' && c.action !== 'relock') fail(400,'invalid')
         await mysqlRunStore(tx,session).revokeLedger({scope,requestId:internal('revoke',c.requestId),expectedMatterVersion:c.expectedVersion,
@@ -195,6 +209,32 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     const selected:Selection|undefined = c.memoryIds === undefined ? undefined :
       {memoryIds:c.memoryIds as string[],expectedConsentVersion:c.expectedConsentVersion as number}
     let permission:unknown
+    // 批准联网搜索：先核对批准确实对应上一轮的搜索请求，再外发。搜索发生在建运行之前，
+    // 不占对话自己的 20 秒；取消和撤权都能中止它，中止后不建运行、不写用户消息。
+    let fetched:{originals:Original[],search?:SearchView}|undefined
+    if (chat && c.searchApproval !== undefined && options.originals) {
+      const approved = await transaction(db).execute(async tx => {
+        await userId(tx,session,true)
+        const local = {...ctx,db:tx}, matter = await read(local)
+        if (matter.topic !== scope.topicRevision || matter.version !== c.expectedVersion) throw new DataError('conflict')
+        const prior = (await history(local,matter,features(env))).answers.at(-1)
+        if (!prior || prior.requestId !== matter.messages.at(-1)?.id || prior.runId !== c.searchApproval ||
+          prior.reply.name !== 'request_permission' || prior.reply.args.purpose !== 'search') fail(403,'permission')
+        return prior.reply.args
+      })
+      const waiting = scope.userId+'/'+c.requestId, token = 'search:'+c.requestId
+      searching.set(waiting,controller)
+      active.set(token,{ctx,controller})
+      try {
+        const out = await options.originals({db,scope,session,permission:approved,signal,requestId:c.requestId,
+          permissionRunId:c.searchApproval as string,publish:ctx.publish,check:()=>safety?.check?.(db,scope) ?? Promise.resolve()})
+        fetched = Array.isArray(out) ? {originals:out} : out
+      } finally { searching.delete(waiting); active.delete(token) }
+      if (signal.aborted) {
+        const stale = signal.reason === 'security_abort' || fetched?.search?.state === 'revoked'
+        return {requestId:c.requestId,source:stale ? 'stale' : 'cancelled',...fetched?.search && {search:fetched.search}}
+      }
+    }
     const run = await transaction(db).execute(async tx => {
       const existing = await authorize(tx,ctx,chat)
       const requiresPersonal = metered(env) && (existing
@@ -243,8 +283,9 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     })
     active.set(run.runId,{ctx,controller})
     try {
-      const originals = permission ? await options.originals!({db,scope,session,permission,signal}) : undefined
-      return await engine.execute({...ctx,run,requestId:c.requestId},chat?'chat':'task',{selected,ignoreMemory:c.ignoreMemory === true,originals})
+      const originals = permission ? fetched?.originals : undefined
+      const answer = await engine.execute({...ctx,run,requestId:c.requestId},chat?'chat':'task',{selected,ignoreMemory:c.ignoreMemory === true,originals})
+      return fetched?.search && answer && typeof answer === 'object' ? {...answer,search:fetched.search} : answer
     } catch (err) {
       await engine.closeOwned(ctx,run.runId,run.lease?.owner)
       throw err
