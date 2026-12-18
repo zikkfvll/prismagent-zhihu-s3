@@ -9,8 +9,14 @@ import { getBetaFlags, updateBetaFlags } from './p1Flags.ts'
 import { notifyBetaAccessCheck } from '../ui/betaAccess.ts'
 import { uid } from '@prism/shared/domain/id'
 import { scenarioGuides } from '@prism/shared/domain/scenarios'
+import type { Config as P1DecisionConfig, LabVariable as P1LabVariable, Scenario as P1ContractScenario } from '@prism/contracts/decision'
+import {
+  addCustomVariable, applyRouteCommand, buildDecisionConfig, buildLabV2State,
+  decisionScenarioToPin, editCustomVariable, formatLabVariableSummary,
+  removeCustomVariable, updateCustomVariableValue, type LocalLabDraft,
+} from './p1Lab.ts'
 import type {
-  ChangeExplanation, ChangeExplanationAction, Condition,
+  ChangeExplanation, ChangeExplanationAction, Condition, ExperimentArchive,
   Matter as OnlineMatter, MatterSummary, Message, Pin, Scenario, Version, View, Workspace,
 } from '@prism/shared/domain/types'
 import type { LedgerRoute } from '@prism/shared/domain/ledger'
@@ -94,11 +100,12 @@ export interface P1DecisionValue {
 
 export interface P1DecisionScenario {
   id: string
+  name?: string
   createdAt?: number
   archived?: boolean
   readOnly?: boolean
   ruleVersion?: number
-  config: { routes: P1DecisionRoute[]; conditions: P1DecisionCondition[] }
+  config: { routes: P1DecisionRoute[]; conditions: P1DecisionCondition[]; variables?: P1LabVariable[] }
   values: P1DecisionValue[]
   result: { routeId: string; lines: { conditionId: string; value: 0 | 1 | null; effect: string | null; basis: string }[] }[]
 }
@@ -115,18 +122,24 @@ export interface P1DecisionVersion {
   uncertainty?: string
   confidence?: string
   next?: string
-  config?: { routes: P1DecisionRoute[]; conditions: P1DecisionCondition[] }
+  config?: { routes: P1DecisionRoute[]; conditions: P1DecisionCondition[]; variables?: P1LabVariable[] }
   values?: P1DecisionValue[]
 }
 
 export interface P1DecisionExtension {
+  initialQuestionId?: string
   draft?: { stance: string; reason: string; next: string }
   gate?: { stale: boolean }
   enabled: boolean
   config?: {
     routes: P1DecisionRoute[]
+    lean?: string | null
+    reasons?: { id: string; routeId: string; text: string }[]
+    assumption?: string
     conditions: P1DecisionCondition[]
+    variables?: P1LabVariable[]
     weekLimit?: number
+    basis?: { messageId: string; version: number }
   }
   values: P1DecisionValue[]
   corrections: { id: string; conditionId: string; value: 0 | 1; undone?: boolean }[]
@@ -157,6 +170,7 @@ export interface P1DirectoryResponse {
     title: string
     messageCount: number
     updatedAt: number
+    hasLab?: boolean
     versionCount: number
   }[]
   versions?: {
@@ -287,16 +301,24 @@ type InterruptedTurn = {
 }
 
 function decisionVersionToLegacy(v: P1DecisionVersion, matterId: string, topic: string): Version {
-  const routes = v.config?.routes.map(r => ({ id: r.id, text: r.label })) ?? []
-  const conditions = v.config?.conditions.map(c => {
-    const val = v.values?.find(x => x.conditionId === c.id)
-    return { id: c.id, text: c.label, verifiedValue: val?.verified ?? null }
-  }) ?? []
+  const conditions = [
+    ...(v.config?.conditions.map(c => {
+      const val = v.values?.find(x => x.conditionId === c.id)
+      const bit = val?.verified ?? val?.value
+      const text = bit == null ? c.label : `${c.label} · ${c.options[bit]}（${val?.verified == null ? '假设' : '已核实'}）`
+      return { id: c.id, text, verifiedValue: val?.verified ?? null }
+    }) ?? []),
+    ...(v.config?.variables?.map(variable => ({
+      id: variable.id,
+      text: formatLabVariableSummary(variable),
+      verifiedValue: null,
+    })) ?? []),
+  ]
   return {
     id: v.id,
     matter: matterId,
     number: v.number,
-    time: v.savedAt ?? Date.now(),
+    time: v.savedAt ?? 0,
     topic,
     scenario: 'research',
     stance: v.draft?.stance ?? v.stance ?? '',
@@ -322,14 +344,16 @@ export function snapshotToMatter(
     pending?: PendingChat
     interrupted?: InterruptedTurn
     updatedAt?: number
+    topic?: string
+    stagedRoutes?: LedgerRoute[]
   } = {},
 ): P1OnlineMatter {
-  const scenario: Scenario = options.scenario ?? 'research'
+  const scenario: Scenario = options.scenario === 'career' ? 'career' : 'research'
   const answersByReq = new Map(snap.answers.map(a => [a.requestId, a]))
   const messages: (Message & { version?: number })[] = []
   const dialogue: { slot: 'topic' | 'routes' | 'lean' | 'reason' | 'limit' | 'deadline' | 'experience'; question: string; answer: string; skip?: boolean }[] = []
 
-  const firstMsg = snap.messages[0]?.text ?? options.pending?.text ?? ''
+  const firstMsg = snap.messages[0]?.text ?? options.pending?.text ?? options.topic ?? ''
   const allUserMsgs = [...snap.messages]
   if (options.pending && !allUserMsgs.some(m => m.id === options.pending!.requestId)) {
     allUserMsgs.push({ id: options.pending.requestId, version: 1, text: options.pending.text })
@@ -378,12 +402,16 @@ export function snapshotToMatter(
   }
 
   // 如果最后一条用户原话既没有答复也没有在途请求（如服务重启中断或刚改答），补一条可重试提示，保持输入框与重试按钮可用。
+  const dec = snap.extensions?.decision
   const lastUser = allUserMsgs.at(-1)
   if (lastUser && !answersByReq.has(lastUser.id) && options.pending?.requestId !== lastUser.id) {
+    const isLabInit = dec?.initialQuestionId === lastUser.id && lastUser.version === 1
     const notice = options.interrupted?.message
-      ?? (lastUser.version > 1
-        ? '原话已更正，你可以点击「重试本轮」重新生成回复，或继续输入补充。'
-        : '服务刚更新，你的原话已保存，请点击「重试本轮」重新发送，或继续补充。')
+      ?? (isLabInit
+        ? '你已为这个问题建好了路线比较。想先聊聊情况的话，可以直接输入补充。'
+        : lastUser.version > 1
+          ? '原话已更正，你可以点击「重试本轮」重新生成回复，或继续输入补充。'
+          : '服务刚更新，你的原话已保存，请点击「重试本轮」重新发送，或继续补充。')
     messages.push({
       id: `retry:${lastUser.id}:v${lastUser.version}:m${snap.version}`,
       role: 'ai',
@@ -413,32 +441,35 @@ export function snapshotToMatter(
     }
   }
 
-  const dec = snap.extensions?.decision
   const decConfig = dec?.config
-  const routeLedger: LedgerRoute[] = decConfig?.routes.length
-    ? decConfig.routes.map(r => ({
-        id: r.id,
-        label: r.label,
-        status: r.accepted ? 'accepted' : 'candidate',
-        origin: 'user',
-        lean: false,
-        inLab: r.accepted,
-        revision: Math.max(1, snap.version),
-      }))
-    : (ledger?.routes ?? []).map(r => ({
-        id: r.id,
-        label: r.label,
-        status: r.status === 'confirmed' ? 'accepted' : 'candidate',
-        origin: 'ai',
-        lean: r.lean,
-        inLab: false,
-        revision: Math.max(1, snap.version),
-        ...(r.source && { quote: r.source.quote, sourceMessageId: r.source.messageId }),
-      }))
+  const routeLedger: LedgerRoute[] = options.stagedRoutes
+    ? options.stagedRoutes
+    : decConfig?.routes.length
+      ? decConfig.routes.map(r => ({
+          id: r.id,
+          label: r.label,
+          status: r.accepted ? 'accepted' : 'candidate',
+          origin: 'user',
+          lean: decConfig.lean === r.id,
+          inLab: r.accepted,
+          revision: Math.max(1, snap.version),
+        }))
+      : (ledger?.routes ?? []).map(r => ({
+          id: r.id,
+          label: r.label,
+          status: r.status === 'confirmed' ? 'accepted' : 'candidate',
+          origin: 'ai',
+          lean: r.lean,
+          inLab: false,
+          revision: Math.max(1, snap.version),
+          ...(r.source && { quote: r.source.quote, sourceMessageId: r.source.messageId }),
+        }))
 
-  const routes = decConfig
-    ? decConfig.routes.filter(r => r.accepted).map(r => ({ id: r.id, text: r.label }))
-    : routeLedger.map(r => ({ id: r.id, text: r.label }))
+  const routes = options.stagedRoutes
+    ? options.stagedRoutes.filter(r => r.status === 'accepted').map(r => ({ id: r.id, text: r.label }))
+    : decConfig
+      ? decConfig.routes.filter(r => r.accepted).map(r => ({ id: r.id, text: r.label }))
+      : routeLedger.map(r => ({ id: r.id, text: r.label }))
 
   const conditions: Condition[] = (decConfig?.conditions ?? []).map(c => {
     const val = dec?.values.find(v => v.conditionId === c.id)
@@ -472,28 +503,13 @@ export function snapshotToMatter(
     undone: !!c.undone,
   }))
 
-  const pins: Pin[] = (dec?.scenarios ?? []).map((sc, idx) => ({
-    id: sc.id,
-    name: `冻结情景 ${idx + 1}`,
-    topic: firstMsg,
-    time: sc.createdAt ?? Date.now(),
-    values: Object.fromEntries(sc.values.flatMap(v => {
-      const n = v.verified ?? v.value
-      return n === 0 || n === 1 ? [[v.conditionId, n]] : []
-    })),
-    metrics: {},
-    conditions: [],
-    refs: [],
-    results: sc.result.map(r => ({
-      route: r.routeId,
-      name: sc.config.routes.find(x => x.id === r.routeId)?.label ?? r.routeId,
-      summary: r.lines.map(l => `${sc.config.conditions.find(c => c.id === l.conditionId)?.label ?? l.conditionId}:${l.effect ?? '未知'}`).join('；') || '已试算',
-      reasons: [],
-      feasible: true,
-    })) as unknown as Pin['results'],
-  }))
+  const pins: Pin[] = (dec?.scenarios ?? []).map((sc, idx) =>
+    decisionScenarioToPin(sc as unknown as P1ContractScenario, idx, firstMsg, scenario),
+  )
 
-  const labReady = Boolean(dec?.enabled && decConfig && routes.length >= 2)
+  const acceptedRouteIds = routeLedger.filter(r => r.status === 'accepted').map(r => r.id)
+  const labReady = Boolean(!options.stagedRoutes && dec?.enabled && !dec.gate?.stale && decConfig && routes.length >= 2)
+  const labV2 = buildLabV2State(decConfig?.variables)
   const flags = getBetaFlags()
   const understanding = snap.progress?.understanding ?? 0
 
@@ -529,8 +545,9 @@ export function snapshotToMatter(
     conditions,
     facts,
     routeLedger,
-    labEntry: { mode: routes.length >= 2 ? 'auto' : 'needMore', routeIds: routes.map(r => r.id) },
+    labEntry: { mode: acceptedRouteIds.length >= 2 ? 'auto' : 'needMore', routeIds: acceptedRouteIds.slice(0, 3) },
     labReady,
+    labV2,
     values,
     metrics: {},
     reasons: [],
@@ -587,6 +604,8 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
   const pendingChats = new Map<string, PendingChat>()
   const interruptedTurns = new Map<string, InterruptedTurn>()
   const optimisticMatters = new Map<string, { title: string; updatedAt: number }>()
+  const localLabs = new Map<string, LocalLabDraft>()
+  const stagedRoutes = new Map<string, LedgerRoute[]>()
   const writeQueues = new Map<string, Promise<unknown>>()
   const watchTriggers = new Map<string, Set<() => void>>()
   const workspaceListeners = new Set<() => void | Promise<void>>()
@@ -744,12 +763,32 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
         scenario: scenarios.get(item.matterId) ?? 'research',
         updated: item.updatedAt || Date.now(),
         draft: true,
-        entry: 'explore',
+        entry: item.hasLab ? 'lab' : 'explore',
+        labReady: Boolean(item.hasLab),
         understanding: 0,
         understandingEnough: false,
         versionCount: item.versionCount ?? 0,
         clues: [],
-        routes: [],
+        routes: item.hasLab ? [{ id: 'lab', text: '' }] : [],
+      } as unknown as MatterSummary)
+    }
+    for (const [id, draft] of localLabs) {
+      if (seenIds.has(id)) continue
+      seenIds.add(id)
+      matters.unshift({
+        id,
+        topic: draft.topic || '未命名事项',
+        scenario: draft.scenario,
+        updated: draft.updatedAt,
+        draft: true,
+        entry: 'lab',
+        labReady: false,
+        setup: { routes: draft.routes.map(r => ({ id: r.id, text: r.label })), conditions: [] },
+        understanding: 0,
+        understandingEnough: false,
+        versionCount: 0,
+        clues: [],
+        routes: draft.routes.map(r => ({ id: r.id, text: r.label })),
       } as unknown as MatterSummary)
     }
     for (const [id, opt] of optimisticMatters) {
@@ -772,6 +811,24 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     const versions: Version[] = (dir.versions ?? []).map(v =>
       decisionVersionToLegacy(v.data as unknown as P1DecisionVersion, v.matterId, titleById.get(v.matterId) ?? ''),
     )
+    const experiments: ExperimentArchive[] = []
+    for (const [mid, snap] of snapshots) {
+      const topic = snap.messages[0]?.text ?? titleById.get(mid) ?? ''
+      const scene = scenarios.get(mid) ?? 'research'
+      for (const [idx, sc] of (snap.extensions?.decision?.scenarios ?? []).entries()) {
+        if (!sc.archived) continue
+        const pin = decisionScenarioToPin(sc as unknown as P1ContractScenario, idx, topic, scene)
+        experiments.push({
+          ...pin,
+          name: pin.name || `冻结情景 ${idx + 1}`,
+          matter: mid,
+          topic,
+          time: pin.time ?? 0,
+          profiles: [],
+          known: { topic },
+        })
+      }
+    }
     revision++
     const state: Workspace = {
       revision,
@@ -779,7 +836,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       versions,
       profiles: [],
       reflections: [],
-      experiments: [],
+      experiments,
     }
     return { demo: false, state, scenarios: scenarioGuides }
   }
@@ -965,38 +1022,111 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     pendingChats.delete(matterId)
     interruptedTurns.delete(matterId)
     optimisticMatters.delete(matterId)
+    localLabs.delete(matterId)
+    stagedRoutes.delete(matterId)
     triggerWatch(matterId)
     triggerWorkspace()
   }
 
+  function latestBasis(snap: P1Snapshot) {
+    const last = snap.messages.at(-1)
+    return last ? { messageId: last.id, version: last.version } : undefined
+  }
+
+  function localLabToMatter(matterId: string, draft: LocalLabDraft, seq: number): P1OnlineMatter {
+    const blankSnap: P1Snapshot = {
+      matterId,
+      topic: 1,
+      version: 0,
+      messages: [],
+      answers: [],
+      boundaries: [],
+      features: { memory: false, retrieval: false, taskMode: false },
+      extensions: {
+        decision: {
+          enabled: getBetaFlags().decisions,
+          values: [],
+          corrections: [],
+          scenarios: [],
+          result: [],
+          versions: [],
+        },
+      },
+    }
+    return snapshotToMatter(blankSnap, seq, {
+      scenario: draft.scenario,
+      updatedAt: draft.updatedAt,
+      topic: draft.topic,
+      stagedRoutes: draft.routes,
+    })
+  }
+
+  function routeListFromSnapshot(matterId: string, snap: P1Snapshot): LedgerRoute[] {
+    const staged = stagedRoutes.get(matterId)
+    if (staged) return staged
+    const decConfig = snap.extensions?.decision?.config
+    if (decConfig?.routes.length) {
+      return decConfig.routes.map(r => ({
+        id: r.id,
+        label: r.label,
+        status: r.accepted ? 'accepted' : 'candidate',
+        origin: 'user',
+        lean: decConfig.lean === r.id,
+        inLab: r.accepted,
+        revision: Math.max(1, snap.version),
+      }))
+    }
+    return (snap.ledger?.routes ?? []).map(r => ({
+      id: r.id,
+      label: r.label,
+      status: r.status === 'confirmed' ? 'accepted' : 'candidate',
+      origin: 'ai',
+      lean: r.lean,
+      inLab: false,
+      revision: Math.max(1, snap.version),
+    }))
+  }
+
   async function execute(command: Command, matterId: string | null): Promise<Reply<Workspace>> {
     await ensureSession()
+    const beforeSeq = matterId ? (matterSeqs.get(matterId) ?? 0) : 0
+    let mutatedMatter = false
     let created: string | undefined
     let notice: string | undefined
+
+    if ((command as { type: string }).type === 'openDraft') {
+      const view = await buildWorkspace()
+      const currentSeq = matterId ? matterSeqs.get(matterId) : undefined
+      return { state: view.state, ...(currentSeq !== undefined && { seq: currentSeq }) }
+    }
 
     switch (command.type) {
       case 'start': {
         const id = newId()
-        scenarios.set(id, command.scenario)
-        const entry = (command as Command & { entry?: string }).entry
-        if (entry === 'lab' && getBetaFlags().decisions) {
-          const guide = scenarioGuides[command.scenario]
-          const config = {
-            routes: guide.routes.slice(0, 2).map(r => ({ id: r.id, label: r.text, accepted: true })),
-            lean: null, assumption: '', reasons: [],
-            conditions: guide.conditions.slice(0, 2).map(c => ({
-              id: c.id, label: c.label, options: c.values, reasonIds: [],
-            })),
+        const scene: Scenario = command.scenario === 'career' ? 'career' : 'research'
+        scenarios.set(id, scene)
+        const { entry, labConfig } = command as Command & { entry?: string; labConfig?: object }
+        if (entry === 'lab') {
+          if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '岔路实验室暂未开放。' })
+          if (labConfig) {
+            await postCommand(id, {
+              kind: 'decision_init',
+              requestId: newId(),
+              topic: 1,
+              expectedVersion: 0,
+              text: command.topic,
+              config: labConfig,
+            })
+            await fetchSnapshot(id)
+          } else {
+            // 原站先填问题再逐条加路线：点「开始比较」前留在页面本地，不消耗免费次数。
+            localLabs.set(id, {
+              topic: command.topic.trim(),
+              scenario: scene,
+              routes: [],
+              updatedAt: Date.now(),
+            })
           }
-          await postCommand(id, {
-            kind: 'decision_init',
-            requestId: newId(),
-            topic: 1,
-            expectedVersion: 0,
-            text: command.topic,
-            config,
-          })
-          await fetchSnapshot(id)
         } else {
           await launchChat(id, command.topic, true)
         }
@@ -1004,6 +1134,13 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
         break
       }
       case 'deleteDraft': {
+        if (localLabs.has(command.id)) {
+          localLabs.delete(command.id)
+          triggerWatch(command.id)
+          triggerWorkspace()
+          notice = '已删除该事项'
+          break
+        }
         if (!getBetaFlags().isolated) {
           throw new ApiError(422, { code: 'RULE_VIOLATION', message: '非隔离开发模式暂不支持删除事项。' })
         }
@@ -1038,15 +1175,122 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
         break
       }
       // ---------- W5：实验室与时间机器（映射到 /api/p1 手动 decision_* 命令） ----------
-      case 'configure':
+      case 'carryToExplore': {
+        if (matterId && localLabs.has(matterId)) {
+          const draft = localLabs.get(matterId)!
+          localLabs.delete(matterId)
+          await launchChat(matterId, draft.topic || '我想理清一个决定', true)
+          break
+        }
+        // 已落库事项同一事项内返回勘探，不创建副本，也不重复计费。
+        break
+      }
+      case 'labCarry': {
+        if (matterId && !localLabs.has(matterId)) {
+          await fetchSnapshot(matterId).catch(() => {})
+        }
+        break
+      }
+      case 'route': {
+        if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
+        if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
+        const draft = localLabs.get(matterId)
+        if (draft) {
+          draft.routes = applyRouteCommand(draft.routes, command, newId, (matterSeqs.get(matterId) ?? 0) + 1)
+          draft.updatedAt = Date.now()
+          triggerWatch(matterId)
+          triggerWorkspace()
+          mutatedMatter = true
+          break
+        }
+        const snap = snapshots.get(matterId) ?? await fetchSnapshot(matterId)
+        const current = routeListFromSnapshot(matterId, snap)
+        const next = applyRouteCommand(current, command, newId, snap.version + 1)
+        const accepted = next.filter(r => r.status === 'accepted')
+        if (accepted.length >= 2 && snap.extensions?.decision?.config) {
+          await sendDecisionCommand(matterId, s => ({
+            kind: 'decision_configure',
+            config: buildDecisionConfig({
+              routes: next.map(r => ({ id: r.id, label: r.label, accepted: r.status === 'accepted', lean: r.lean })),
+              previous: s.extensions?.decision?.config as P1DecisionConfig | undefined,
+              basis: latestBasis(s),
+            }),
+          }))
+          stagedRoutes.delete(matterId)
+        } else {
+          stagedRoutes.set(matterId, next)
+          triggerWatch(matterId)
+        }
+        mutatedMatter = true
+        break
+      }
       case 'setup': {
         if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
         if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
+        if (!('routes' in command)) break
+        const mapped: LedgerRoute[] = command.routes
+          .filter(r => r.text.trim())
+          .map(r => ({
+            id: r.id,
+            label: r.text.trim(),
+            status: 'accepted',
+            origin: 'user',
+            lean: false,
+            inLab: true,
+            revision: (matterSeqs.get(matterId) ?? 0) + 1,
+          }))
+        const draft = localLabs.get(matterId)
+        if (draft) {
+          draft.routes = mapped
+          draft.updatedAt = Date.now()
+          triggerWatch(matterId)
+          mutatedMatter = true
+          break
+        }
+        stagedRoutes.set(matterId, mapped)
+        triggerWatch(matterId)
+        mutatedMatter = true
+        break
+      }
+      case 'configure': {
+        if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
+        if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
+        const draft = localLabs.get(matterId)
+        if (draft) {
+          const pickedRoutes = 'routes' in command
+            ? command.routes.map(r => ({ id: r.id, label: r.text, accepted: true, lean: false }))
+            : draft.routes
+                .filter(r => r.status === 'accepted' && (!command.routeIds.length || command.routeIds.includes(r.id)))
+                .map(r => ({ id: r.id, label: r.label, accepted: true, lean: r.lean }))
+          const conditions = 'conditions' in command
+            ? command.conditions.map(c => ({ id: c.id, label: c.label, options: c.values, reasonIds: [] }))
+            : []
+          const config = buildDecisionConfig({ routes: pickedRoutes, conditions })
+          await serialize(matterId, async () => {
+            await postCommand(matterId, {
+              kind: 'decision_init',
+              requestId: newId(),
+              topic: 1,
+              expectedVersion: 0,
+              text: draft.topic,
+              config,
+            })
+            localLabs.delete(matterId)
+            await fetchSnapshot(matterId)
+            triggerWatch(matterId)
+            triggerWorkspace()
+          })
+          mutatedMatter = true
+          break
+        }
         await sendDecisionCommand(matterId, snap => {
-          const prev = snap.extensions?.decision?.config
-          const routes = 'routes' in command
-            ? command.routes.map(r => ({ id: r.id, label: r.text, accepted: true }))
-            : (prev?.routes ?? []).map(r => ({ ...r, accepted: command.routeIds.includes(r.id) }))
+          const prev = snap.extensions?.decision?.config as P1DecisionConfig | undefined
+          const pool = routeListFromSnapshot(matterId, snap)
+          const pickedRoutes = 'routes' in command
+            ? command.routes.map(r => ({ id: r.id, label: r.text, accepted: true, lean: false }))
+            : pool
+                .filter(r => r.status === 'accepted' && command.routeIds.includes(r.id))
+                .map(r => ({ id: r.id, label: r.label, accepted: true, lean: r.lean }))
           const conditions = 'conditions' in command
             ? command.conditions.map(c => ({
                 id: c.id,
@@ -1055,15 +1299,85 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
                 reasonIds: [],
               }))
             : (prev?.conditions ?? []).filter(c => command.conditionIds.includes(c.id))
-          return { kind: 'decision_configure', config: { routes, conditions, lean: null, reasons: [], assumption: '' } }
+          const config = buildDecisionConfig({
+            routes: pickedRoutes,
+            previous: prev,
+            conditions,
+            basis: latestBasis(snap),
+          })
+          return { kind: 'decision_configure', config }
         })
+        stagedRoutes.delete(matterId)
+        mutatedMatter = true
+        break
+      }
+      case 'labAdd': {
+        if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
+        if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
+        await sendDecisionCommand(matterId, snap => {
+          const prev = snap.extensions?.decision?.config as P1DecisionConfig | undefined
+          if (!prev) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '请先确认要比较的路线。' })
+          const variables = addCustomVariable(prev, command.spec, newId)
+          return {
+            kind: 'decision_configure',
+            config: buildDecisionConfig({ routes: prev.routes, previous: prev, variables, basis: latestBasis(snap) }),
+          }
+        })
+        notice = '变量已添加'
+        mutatedMatter = true
+        break
+      }
+      case 'labEdit': {
+        if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
+        if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
+        await sendDecisionCommand(matterId, snap => {
+          const prev = snap.extensions?.decision?.config as P1DecisionConfig | undefined
+          if (!prev) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '请先确认要比较的路线。' })
+          const variables = editCustomVariable(prev, command)
+          return {
+            kind: 'decision_configure',
+            config: buildDecisionConfig({ routes: prev.routes, previous: prev, variables, basis: latestBasis(snap) }),
+          }
+        })
+        notice = '变量已更新'
+        mutatedMatter = true
+        break
+      }
+      case 'labRemove': {
+        if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
+        if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
+        await sendDecisionCommand(matterId, snap => {
+          const prev = snap.extensions?.decision?.config as P1DecisionConfig | undefined
+          if (!prev) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '请先确认要比较的路线。' })
+          const variables = removeCustomVariable(prev, command.id)
+          return {
+            kind: 'decision_configure',
+            config: buildDecisionConfig({ routes: prev.routes, previous: prev, variables, basis: latestBasis(snap) }),
+          }
+        })
+        notice = '已移除自定义变量'
+        mutatedMatter = true
         break
       }
       case 'labValue': {
         if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
         if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
-        const val = command.value === 0 || command.value === 1 ? command.value : null
-        await sendDecisionCommand(matterId, () => ({ kind: 'decision_value', conditionId: command.id, value: val }))
+        await sendDecisionCommand(matterId, snap => {
+          const prev = snap.extensions?.decision?.config as P1DecisionConfig | undefined
+          const isCondition = prev?.conditions.some(c => c.id === command.id)
+          if (!isCondition && prev) {
+            const nextVars = updateCustomVariableValue(prev, command.id, command.value)
+            if (nextVars) {
+              return {
+                kind: 'decision_configure',
+                config: buildDecisionConfig({ routes: prev.routes, previous: prev, variables: nextVars, basis: latestBasis(snap) }),
+              }
+            }
+          }
+          const val = command.value === 0 || command.value === 1 ? command.value : null
+          return { kind: 'decision_value', conditionId: command.id, value: val }
+        })
+        mutatedMatter = true
         break
       }
       case 'switch': {
@@ -1073,12 +1387,15 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
           const bit = v === 0 || v === 1 ? v : null
           await sendDecisionCommand(matterId, () => ({ kind: 'decision_value', conditionId, value: bit }))
         }
+        mutatedMatter = true
         break
       }
       case 'labReset': {
         if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
         if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
         await sendDecisionCommand(matterId, () => ({ kind: 'decision_reset' }))
+        notice = '已恢复初始条件'
+        mutatedMatter = true
         break
       }
       case 'correct': {
@@ -1086,32 +1403,50 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
         if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
         const value = command.value === 1 ? 1 : 0
         await sendDecisionCommand(matterId, () => ({ kind: 'decision_correct', conditionId: command.condition, value }))
+        mutatedMatter = true
         break
       }
       case 'undo': {
         if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
         if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
         await sendDecisionCommand(matterId, () => ({ kind: 'decision_undo', correctionId: command.id }))
+        mutatedMatter = true
         break
       }
-      case 'pin':
-      case 'labSaveScenario': {
+      case 'pin': {
         if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
         if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
         await sendDecisionCommand(matterId, () => ({ kind: 'decision_freeze' }))
         notice = '已冻结当前试算情景'
+        mutatedMatter = true
         break
       }
+      case 'labSaveScenario':
       case 'labArchive': {
         if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
         if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
-        const snap = snapshots.get(matterId) ?? await fetchSnapshot(matterId)
-        const latestScenario = snap.extensions?.decision?.scenarios.at(-1)
-        if (!latestScenario) {
-          await sendDecisionCommand(matterId, () => ({ kind: 'decision_freeze' }))
-        } else {
-          await sendDecisionCommand(matterId, () => ({ kind: 'decision_archive', scenarioId: latestScenario.id, archived: true }))
+        const name = command.name.trim()
+        if (!name) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '请填写情景名称。' })
+        const archived = command.type === 'labArchive'
+        await sendDecisionCommand(matterId, () => ({ kind: 'decision_freeze', name, archived }))
+        notice = archived ? '实验情景已存入认知时间机器' : '实验情景已保存'
+        mutatedMatter = true
+        break
+      }
+      case 'labUnarchive': {
+        if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '时间机器功能暂未开放。' })
+        let targetMatterId = matterId
+        if (!targetMatterId) {
+          for (const [mid, snap] of snapshots) {
+            if (snap.extensions?.decision?.scenarios.some(sc => sc.id === command.id)) {
+              targetMatterId = mid
+              break
+            }
+          }
         }
+        if (!targetMatterId) throw new ApiError(404, { code: 'NOT_FOUND', message: '找不到要移除的实验存档。' })
+        await sendDecisionCommand(targetMatterId, () => ({ kind: 'decision_archive', scenarioId: command.id, archived: false }))
+        notice = '已移除存档'
         break
       }
       case 'save': {
@@ -1126,12 +1461,14 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
         }))
         await sendDecisionCommand(matterId, () => ({ kind: 'decision_save' }))
         notice = '判断版本已保存'
+        mutatedMatter = true
         break
       }
       case 'decline': {
         if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
         if (!getBetaFlags().decisions) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '实验室功能暂未开放。' })
         await sendDecisionCommand(matterId, () => ({ kind: 'decision_decline' }))
+        mutatedMatter = true
         break
       }
       case 'deleteVersion': {
@@ -1151,7 +1488,10 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     }
 
     const view = await buildWorkspace()
-    const seq = matterId ? matterSeqs.get(matterId) : undefined
+    const currentSeq = matterId ? matterSeqs.get(matterId) : undefined
+    const seq = mutatedMatter && matterId && watchTriggers.has(matterId)
+      ? Math.max(currentSeq ?? 0, beforeSeq + 1)
+      : currentSeq
     return {
       state: view.state,
       ...(seq !== undefined && { seq }),
@@ -1180,6 +1520,16 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     set.add(poke)
     watchTriggers.set(matterId, set)
 
+    const waitLocalWake = () => {
+      if (queue.length > 0) { queue.shift(); return Promise.resolve() }
+      return new Promise<void>(resolve => {
+        const onAbort = () => { wakeup = undefined; resolve() }
+        if (signal.aborted) { resolve(); return }
+        signal.addEventListener('abort', onAbort, { once: true })
+        wakeup = () => { signal.removeEventListener('abort', onAbort); resolve() }
+      })
+    }
+
     const emitCurrentSnapshot = async (): Promise<OnlineMatterEvent | null> => {
       try {
         const snap = await fetchSnapshot(matterId, signal)
@@ -1188,6 +1538,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
           scenario: scenarios.get(matterId),
           pending: pendingChats.get(matterId),
           interrupted: interruptedTurns.get(matterId),
+          stagedRoutes: stagedRoutes.get(matterId),
         })
         return { type: 'snapshot', seq, matter }
       } catch (error) {
@@ -1219,6 +1570,15 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
 
     try {
       await ensureSession(signal)
+      while (!signal.aborted && localLabs.has(matterId)) {
+        const draft = localLabs.get(matterId)!
+        const seq = nextSeq(matterId)
+        onConnection?.('connected')
+        yield { type: 'snapshot', seq, matter: localLabToMatter(matterId, draft, seq) }
+        await waitLocalWake()
+      }
+      if (signal.aborted) return
+
       const initial = await emitCurrentSnapshot()
       if (initial) {
         yield initial

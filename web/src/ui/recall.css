@@ -101,6 +101,22 @@
 .msg.ai.prism-recall-fallback .ai-mark {
   display: none;
 }
+#root .pdf-chat .dock-inner .pill.prism-retry-turn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  align-self: flex-start;
+  width: auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 18px;
+  margin: 0 0 10px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
 
 /* 原话高亮：金色底，被更正的旧原话用灰色并划线。 */
 mark.prism-recall-mark {

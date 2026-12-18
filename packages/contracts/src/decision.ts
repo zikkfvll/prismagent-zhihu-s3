@@ -8,7 +8,14 @@ export interface Condition {
   effects?:{routeId:string,values:[Effect,Effect]}[]
   weeks?:[number,number]
 }
+export interface LabVariable {
+  id:string, label:string, hint:string, kind:'binary'|'select'|'number'|'constraint'
+  initial:number|string|null, value:number|string|null
+  min?:number, max?:number, step?:number, unit?:string, options?:string[]
+  rule?:{routeIds:string[], operator:'min'|'max'|'equals'|'confirmed', target?:number}
+}
 export interface Config {
+  variables?:LabVariable[]
   routes:Route[], lean:string|null, reasons:Reason[], assumption:string, conditions:Condition[]
   weekLimit?:number, basis?:{messageId:string,version:number}
 }
@@ -42,10 +49,11 @@ export interface FrozenDecision {
   id:string, ruleVersion:string, config:Config, values:Value[], result:Result[], readOnly:boolean
 }
 export interface Scenario extends FrozenDecision {
+  createdAt?:number, name?:string
   archived:boolean, runId?:string, explanation?:{conditionId:string,routeId:string,text:string}[]
 }
 export interface Draft { stance:string, reason:string, next:string, declined:boolean }
-export interface Version extends FrozenDecision { number:number, draft:Draft }
+export interface Version extends FrozenDecision { number:number, draft:Draft, savedAt?:number }
 export type Category = 'fact'|'preference'|'assumption'|'other'
 export interface Diff {
   id:string, field:string, before:string|null, after:string|null
@@ -66,7 +74,7 @@ export interface Job {
   budget:{limit:number,reserved:number,pending:number,settled:number}
 }
 export interface Decision {
-  enabled:boolean, config:Config|null
+  enabled:boolean, config:Config|null, initialQuestionId?:string
   gate:{ready:boolean,progress:number,blockers:string[],missing:string[],stale:boolean}
   values:Value[], corrections:Correction[], result:Result[], board?:Board, research?:Source[]
   scenarios:Scenario[], draft?:Draft, versions:Version[], comparison?:Comparison
@@ -87,7 +95,8 @@ export type DecisionCommand = {requestId:string,expectedVersion:number,topic:num
   | {kind:'decision_value',conditionId:string,value:Bit|null}
   | {kind:'decision_correct',conditionId:string,value:Bit}
   | {kind:'decision_undo',correctionId:string}
-  | {kind:'decision_reset'|'decision_freeze'|'decision_decline'|'decision_save'}
+  | {kind:'decision_reset'|'decision_decline'|'decision_save'}
+  | {kind:'decision_freeze',name?:string,archived?:boolean}
   | {kind:'decision_archive',scenarioId:string,archived:boolean}
   | ({kind:'decision_draft'} & Omit<Draft,'declined'>)
   | {kind:'decision_delete_version',versionId:string}

@@ -252,3 +252,32 @@ test('未授权目录只列条件名；获准后仅提示有无周数，调整�
   assert.ok(after.references[0].used)
   assert.ok(after.result.every(r=>!r.weeks))
 })
+
+test('自定义变量与情景命名：配置、重置恢复初值、冻结保留名称与时间戳',async t=>{
+  const x=scenarios[0]
+  const f=await fixture(t)
+  const m=f.matter()
+  const {weekLimit,...rest}=x.config
+  const baseConfig={
+    ...rest,
+    conditions:rest.conditions.map(({weeks,...c})=>c),
+    variables:[{
+      id:'custom_remote',label:'能否远程',hint:'看公司政策',kind:'binary' as const,
+      initial:null,value:0,options:['可以远程','必须到岗'],
+      rule:{routeIds:[x.config.routes[0].id],operator:'equals' as const,target:0},
+    }],
+  }
+  await m.init(x,baseConfig)
+  const v1=await m.view()
+  assert.equal(v1.config?.variables?.[0].value,0)
+  const beforeFreeze=Date.now()
+  await m.send({kind:'decision_freeze',name:'远程办公情景',archived:true})
+  const v2=await m.view()
+  assert.equal(v2.scenarios[0].name,'远程办公情景')
+  assert.equal(v2.scenarios[0].archived,true)
+  assert.ok((v2.scenarios[0].createdAt ?? 0) >= beforeFreeze)
+  assert.equal(v2.scenarios[0].config.variables?.[0].value,0)
+  await m.send({kind:'decision_reset'})
+  assert.equal((await m.view()).config?.variables?.[0].value,null)
+  assert.equal((await m.view()).scenarios[0].config.variables?.[0].value,0)
+})

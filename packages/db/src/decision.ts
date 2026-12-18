@@ -15,6 +15,7 @@ export interface DecisionRecord extends Pick<Decision,'config'|'values'|'correct
   nextNumber:number
   researchGrant?:number
   boardGrant?:number
+  initialQuestionId?:string
   currentComparison?:{version:number,grant:number}
   job?:Pick<Job,'runId'|'purpose'|'missing'> & {requestId:string,targetId?:string,pause?:boolean}
 }
@@ -230,7 +231,7 @@ async function repository(tx:Parameters<typeof transactionRuns>[0], session:Sess
       if (advance && version) await q.updateTable('matter').set({version:version+1}).where(e=>e.and(key)).execute()
     },
     async append(v:Version) {
-      await q.insertInto('decision_version').values({...key,version_id:v.id,series_no:v.number,payload:JSON.stringify(v),blocked:0}).execute()
+      await q.insertInto('decision_version').values({...key,version_id:v.id,series_no:v.number,payload:JSON.stringify({...v,savedAt:Date.now()}),blocked:0}).execute()
     },
     async remove(id:string) {
       await eraseCopies(tx,owner_id,matter_id,{topic,id})

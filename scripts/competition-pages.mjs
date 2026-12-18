@@ -511,7 +511,7 @@ export function connect(ui, adapter, mobile = false, p1, backend = 'legacy') {
     ['matter.cursor?"认知剖面已经生成，可以随时回去看。"', 'existingBoard?"认知剖面已经生成，可以随时回去看。"'],
     ['!matter.cursor&&missing.length>0', '!existingBoard&&missing.length>0'],
     ['function Le(e){let t=Ie(e);return Object.keys(Fe).reduce((e,n)=>e+(t[n]?Fe[n]:0),0)}', 'function Le(e){return progress(e)}'],
-    ['eligible&&(!limit||milestone!==null)&&H("div"', 'matter.messages.slice().reverse().find(message=>!message.via)?.retry&&H("button",{className:"pill",onClick:()=>run({type:"continueChat"})},"重试本轮"),ready&&active?.kind==="complete"&&!eligible&&H("button",{className:"pill",onClick:()=>run({type:"askSlot",slot:missing[0]?.slot??"reason"})},"继续补充"),eligible&&!limit&&H("div"'],
+    ['eligible&&(!limit||milestone!==null)&&H("div"', 'matter.messages.slice().reverse().find(message=>!message.via)?.retry&&H("button",{type:"button",className:"pill prism-retry-turn",onClick:()=>run({type:"continueChat"})},"重试本轮"),ready&&active?.kind==="complete"&&!eligible&&H("button",{type:"button",className:"pill prism-retry-turn",onClick:()=>run({type:"askSlot",slot:missing[0]?.slot??"reason"})},"继续补充"),eligible&&!limit&&H("div"'],
     ['scenario.questions.filter(question=>!known[question.slot])', 'missingCoreSlots(known).map(slot=>({slot}))'],
     ['if(!ready||score<60||matter.cursor||matter.generating', 'if(revising||!canGenerate||limit||existingBoard){setMilestone(null);return}\n    if(!ready||matter.generating'],
     ['[matter.id,matter.cursor,matter.generating,ready,score]', '[matter.id,existingBoard,matter.generating,ready,canGenerate,limit,score]'],
@@ -720,7 +720,7 @@ export function connect(ui, adapter, mobile = false, p1, backend = 'legacy') {
   ui = replaceOnce(ui, '      results,\n      H("button",{type:"button",className:"lab-other-toggle"',
     '      routeConditions.length>0&&H("section",{className:"lab-route-inputs","aria-label":"这条路的条件"},routeConditions.map(row)),\n      inline&&other.length>0&&H("section",{className:"lab-route-inputs","aria-label":"其余实验变量"},other.map(row)),\n      results,\n      hasOther&&H("button",{type:"button",className:"lab-other-toggle"')
   ui = replaceOnce(ui, '      H("div",{id:title,hidden:!othersOpen},\n      H("header",{className:"phase4-console-head"},',
-    '      !hasOther&&H("div",{className:"lab-console-actions"},H("button",{type:"button",className:"v2-secondary lab-add-empty",onClick:()=>setAdding(true)},"＋ 添加变量"),\n        onInspectRoute&&H("button",{type:"button",className:"lab-adjust","aria-haspopup":"dialog",onClick:onInspectRoute,"aria-label":suggestions?"检验这条路的条件，"+suggestions:undefined},"检验这条路的条件",suggestions&&H("small",null,"· "+suggestions))),\n      !inline&&H("div",{id:title,hidden:!othersOpen},\n      H("header",{className:"phase4-console-head"},')
+    '      inline&&!hasOther&&H("div",{className:"lab-console-actions"},H("button",{type:"button",className:"v2-secondary lab-add-empty",onClick:()=>setAdding(true)},"＋ 添加变量"),\n        onInspectRoute&&H("button",{type:"button",className:"lab-adjust","aria-haspopup":"dialog",onClick:onInspectRoute,"aria-label":suggestions?"检验这条路的条件，"+suggestions:undefined},"检验这条路的条件",suggestions&&H("small",null,"· "+suggestions))),\n      !inline&&H("div",{id:title,hidden:!othersOpen},\n      H("header",{className:"phase4-console-head"},')
   ui = replaceOnce(ui, 'const [othersOpen,setOthersOpen]=y.useState(()=>variables.some(variable=>variable.custom));',
     'const [othersOpen,setOthersOpen]=y.useState(()=>inline||variables.some(variable=>variable.custom));')
   ui = replaceOnce(ui, '  const effect=affected.length?affected.length+" 条路径推演有变化":changes.length?"当前推演结果尚无变化":"拖动滑块或选择取值查看变化";',
@@ -728,7 +728,7 @@ export function connect(ui, adapter, mobile = false, p1, backend = 'legacy') {
   ui = replaceOnce(ui, '    H("span",{className:"phase4-status-result"},effect),',
     '    H("span",{className:"phase4-status-result"},effect),\n    affected.length&&H("ul",{className:"phase4-status-routes","aria-label":"受影响路线"},affected.map(plan=>H("li",{key:plan.route.id},H("strong",null,plan.route.text),changedReasons(plan).slice(0,3).map(reason=>H("span",{key:reason.id},reason.text+"（"+reason.state+"）"))))),')
   ui = replaceOnce(ui, 'H("aside",{className:"v2-lab-controls phase4-console","aria-label":"实验条件"},',
-    'H("aside",{className:"v2-lab-controls phase4-console","aria-label":"实验条件"},inline&&H("h2",null,"变量控制台（"+variables.length+" 项）"),')
+    'H(inline?"div":"aside",{className:"v2-lab-controls phase4-console","aria-label":inline?undefined:"实验条件"},inline&&H("h2",null,"变量控制台（"+variables.length+" 项）"),')
   const consoleActions = 'onAdd:async spec=>!!await n({type:"labAdd",spec}),onRemove:id=>n({type:"labRemove",id}),onReset:N,'
   ui = replaceOnce(ui, consoleActions, consoleActions+'onEdit:command=>n(command),')
   const conditionDrawer = '          conditionsOpen&&H(Gt,{title:adjustLabel,mode:"drawer",close:()=>setConditionsOpen(false)},'
@@ -757,6 +757,12 @@ export function connect(ui, adapter, mobile = false, p1, backend = 'legacy') {
   if (backend === 'p1') ui = replaceOnce(ui, '(0,w.jsx)(Ti,{api:competition})',
     'y.createElement(BetaAccessGate,{React:y,H:y.createElement},(0,w.jsx)(Ti,{api:competition}))')
   if (backend === 'p1') {
+    ui = replaceOnce(ui, 'const timeFullDate = time => timeDateFormatter.format(new Date(time));',
+      'const timeFullDate = time => time ? timeDateFormatter.format(new Date(time)) : "日期未记录";')
+    ui = replaceOnce(ui, 'Vr=e=>new Date(e).toLocaleDateString', 'Vr=e=>!e?"日期未记录":new Date(e).toLocaleDateString')
+    if (!mobile) ui = replaceOnce(ui, 'date:dateFormat.format(new Date(v.time))', 'date:!v.time?"日期未记录":dateFormat.format(new Date(v.time))')
+    ui = ui.replaceAll('new Date(e.time).toLocaleDateString(`zh-CN`)', '(e.time?new Date(e.time).toLocaleDateString(`zh-CN`):"日期未记录")')
+      .replace(/dateTime:new Date\((e|record)\.time\)\.toISOString\(\)/g, 'dateTime:$1.time?new Date($1.time).toISOString():undefined')
     ui = replaceOnce(ui, 'H("div",{className:"screen chat pdf-chat"}', 'H("main",{className:"screen chat pdf-chat"}')
     ui = replaceOnce(ui, '(0,w.jsx)(`h1`,{className:`sr-only`,children:`PrismAgent`})', 'H("section",{"aria-label":"站点标题"},H("h1",{className:"sr-only"},"PrismAgent"))')
     ui = replaceOnce(ui, 'H(ModelSettings,', 'false&&H(ModelSettings,')
@@ -861,7 +867,13 @@ export async function buildCompetitionPages(root, output, { backend = 'legacy' }
     css: put(workspace.find(chunk => chunk.type === 'asset' && chunk.fileName.endsWith('.css')).source, 'css'),
   }
   const adapter = put(chunks.find(chunk=>chunk.type==='chunk'&&chunk.isEntry).code,'js')
-  const river = await readFile(join(root, 'web/artwork/river-voyage.html'), 'utf8')
+  const riverSource = await readFile(join(root, 'web/artwork/river-voyage.html'), 'utf8')
+  // srcdoc 继承父页面的 CSP，时间河的两个运行脚本也必须来自本站。
+  // GLTF 的内嵌贴图使用原有 Image 加载分支，避免 fetch(blob:) 被 connect-src 拦截。
+  const river = backend === 'p1' ? replaceOnce(riverSource,
+    'typeof createImageBitmap>"u"||n&&s<17||r&&a<98?', 'true?')
+    .replace(/<script>([\s\S]*?)<\/script>/g,
+      (_, code) => `<script src="./v21/${put(code, 'js')}"></script>`) : riverSource
   const desktopArtwork = original.toString()
   const embeddedRiver = desktopArtwork.match(/^const painting=.*;$/m)?.[0]
   if (!embeddedRiver) throw Error('Missing embedded river artwork')

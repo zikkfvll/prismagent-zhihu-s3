@@ -146,9 +146,147 @@
 
 /* 内测版按开关隐藏的入口（见 betaHide.ts）。 */
 [data-prism-beta-hidden] { display: none !important; }
-.beta-decision { padding-block: .75rem; border-block: 1px solid currentColor; overflow-wrap: anywhere; }
-.beta-decision :is(summary,button) { cursor:pointer; min-height:44px; line-height:1.5; padding:10px 4px; }
-.beta-decision :is(form,label) { display:grid; gap:6px; min-width:0; }
-.beta-decision input { box-sizing:border-box; width:100%; min-width:0; font-size:16px; min-height:44px; background:transparent; border:1px solid currentColor; color:inherit; padding:6px; }
-.beta-decision button { color:inherit; text-decoration:underline; font-weight:600; }
-.beta-decision :focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.beta-decision {
+  margin-block: 12px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line, #dcd6c6);
+  border-radius: 12px;
+  background: var(--surface, #fbfaf6);
+  overflow-wrap: anywhere;
+}
+.beta-decision summary {
+  cursor: pointer;
+  min-height: 36px;
+  line-height: 1.5;
+  padding: 4px 2px;
+  font-weight: 600;
+  color: var(--ink, #173e34);
+}
+.beta-decision-meta {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  color: var(--muted, #5c665f);
+}
+.beta-decision form {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  min-width: 0;
+}
+.beta-decision label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13.5px;
+  color: var(--ink-2, #36413b);
+}
+#root .prism-chat-coverage-panel .beta-decision input,
+.beta-decision input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  font-size: 15px;
+  min-height: 44px;
+  background: #ffffff;
+  border: 1px solid var(--line-strong, #c9d2c5);
+  border-radius: 10px;
+  color: var(--ink, #173e34);
+  padding: 10px 12px;
+}
+#root .prism-chat-coverage-panel .beta-decision button,
+.beta-decision button {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  width: auto;
+  min-width: 124px;
+  min-height: 44px;
+  padding: 10px 22px;
+  border-radius: 999px;
+  border: 1px solid #174c3d;
+  background: #174c3d;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+}
+#root .prism-chat-coverage-panel .beta-decision button.beta-decision-secondary,
+.beta-decision button.beta-decision-secondary {
+  background: #ffffff;
+  color: #174c3d;
+}
+#root .prism-chat-coverage-panel .beta-decision button:hover:not(:disabled),
+.beta-decision button:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+#root .prism-chat-coverage-panel .beta-decision button:disabled,
+.beta-decision button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.beta-decision-draft {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line, #dcd6c6);
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.beta-decision-draft p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink, #173e34);
+}
+.beta-decision-version {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--primary-soft, #e8f0e6);
+  color: var(--ink, #173e34);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.beta-decision :focus-visible {
+  outline: 2px solid #174c3d;
+  outline-offset: 2px;
+}
+/* 保持小号分节标题与记录标签使用清晰可读的丹青正文字体，大标题保留原本书法体。 */
+:root:is([data-v2-theme="lavender"], :not([data-v2-theme])) #root :is(
+  .version-detail h4,
+  .lab-insight-section h3,
+  .lab-insight-section h4,
+  .lab-scenario-controls .phase4-console > h2,
+  .lab-scenario-controls .v2-lab-variable-head h3,
+  section[aria-label="路线台账"] h2,
+  section[aria-label="路线台账"] h3,
+  section[aria-label="条件和影响表"] h3
+) {
+  --danqing-face: var(--danqing-reading);
+  font-weight: 600;
+}
+#root .beta-decision button,
+#root .v2-profile-data button,
+#root .phase5-history .actions button,
+#root .phase5-history .phase5-index-toggle,
+#root .lab-route-selector button {
+  font-size: 14px;
+  font-weight: 500;
+}
+#root .version-detail h4 {
+  font-size: 13.5px;
+  color: var(--muted, #5c665f);
+  margin: 14px 0 6px;
+}
+#root .v2-lab-setup .v2-board-topic {
+  font-size: 15px;
+  color: var(--ink-2, #36413b);
+}
+@media (max-width: 760px) {
+  #root:has(.pdf-chat) .toast {
+    bottom: 94px;
+  }
+}

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { createReadStream, existsSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { createServer, request } from 'node:http'
 import { createServer as secureServer } from 'node:https'
@@ -29,6 +29,9 @@ async function listen(server) {
 }
 const closeServer = server => new Promise(resolve => server.close(resolve))
 
+const policy = readFileSync(new URL('../../scripts/beta/Caddyfile.beta', import.meta.url), 'utf8')
+  .match(/Content-Security-Policy "([^"]+)"/)[1]
+
 /** 与 scripts/beta/Caddyfile.beta 同口径：/api/p1/* 反代，其余只读静态文件。 */
 export function betaPagesHandler({ dist, apiPort, host }) {
   return (req, res) => {
@@ -51,6 +54,7 @@ export function betaPagesHandler({ dist, apiPort, host }) {
     if (req.method !== 'GET' || !type || file !== '/index.html' && !/^\/v21\/[a-f0-9]{20}\.[a-z0-9]+$/.test(file)) {
       return res.writeHead(404).end()
     }
+    res.setHeader('Content-Security-Policy', policy)
     res.setHeader('Content-Type', type)
     res.setHeader('Cache-Control', file === '/index.html' ? 'no-store' : 'public, max-age=31536000, immutable')
     createReadStream(join(dist, file)).on('error', () => res.writeHead(404).end()).pipe(res)

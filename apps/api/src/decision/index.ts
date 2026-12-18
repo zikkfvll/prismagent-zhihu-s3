@@ -49,7 +49,7 @@ async function snapshot(env:NodeJS.ProcessEnv,ctx:Context,r:DecisionRepository):
     run.grantVersion!==r.grantVersion || (staleBoard || board?.readOnly) && s.board?.runId===run.runId))
     task.status='stale'
   return {
-    enabled:manualEnabled(env),config,gate:readiness,values,corrections,draft,comparison,research,task,
+    enabled:manualEnabled(env),initialQuestionId:s.initialQuestionId,config,gate:readiness,values,corrections,draft,comparison,research,task,
     scenarios:scenarios.map(x=>canExplain(x)?x:{...x,readOnly:true,explanation:undefined}),
     board,result:config && !readiness.stale?calculate(config,values):[],
     versions:await r.versions(),...await r.directory(),

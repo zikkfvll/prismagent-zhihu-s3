@@ -145,7 +145,7 @@ export function createCompetitionClient() {
   const pending = new Map<string, Promise<unknown>>()
   return {...remote, execute(command: Command, matterId: string | null, revision?: number) {
     // A slow autosave must never arrive after the configuration it preceded.
-    if (!matterId || !['setup','configure','labValue','labReset','save'].includes(command.type))
+    if (!matterId || !['setup','configure','route','labAdd','labEdit','labRemove','labValue','labReset','labSaveScenario','labArchive','save'].includes(command.type))
       return remote.execute(command,matterId,revision)
     const write = (pending.get(matterId) ?? Promise.resolve()).catch(()=>{}).then(() => remote.execute(command,matterId,revision))
     pending.set(matterId,write)
@@ -254,11 +254,14 @@ export function onlineDataPanel({React,H,api,notify}: any) {
       resumeDraft: location.hash === '#/profile/api' ? () => { location.hash = '#/' } : undefined })
   const panel = H('section',{className:'v2-profile-data'},H('h2',null,'数据管理'),
     H('p',null,'档案和决策按当前匿名访客保存。'),
-    H('button',{className:'v2-secondary',disabled:busy,onClick:()=>act(false)},'导出数据'),
-    H('button',{className:'v2-secondary',disabled:busy,onClick:()=>setConfirm(true)},'删除在线数据'),
-    confirm && H('div',{role:'alert'},H('p',null,isP1Backend() ? '删除当前访客的所有事项？此操作无法撤销。个人 API 请单独移除。' : '删除当前访客的所有决策、档案和个人 API 密钥？此操作无法撤销。'),
-      H('button',{disabled:busy,onClick:()=>setConfirm(false)},'取消'),
-      H('button',{disabled:busy,onClick:()=>act(true)},'确认删除')))
+    H('div',{style:{display:'flex',flexWrap:'wrap',gap:'10px',marginTop:'12px'}},
+      H('button',{className:'v2-secondary',style:{minHeight:'42px',padding:'8px 18px'},disabled:busy,onClick:()=>act(false)},'导出数据'),
+      H('button',{className:'v2-secondary',style:{minHeight:'42px',padding:'8px 18px'},disabled:busy,onClick:()=>setConfirm(true)},'删除在线数据')),
+    confirm && H('div',{role:'alert',style:{marginTop:'12px',display:'grid',gap:'10px'}},
+      H('p',{style:{margin:0}},isP1Backend() ? '删除当前访客的所有事项？此操作无法撤销。个人 API 请单独移除。' : '删除当前访客的所有决策、档案和个人 API 密钥？此操作无法撤销。'),
+      H('div',{style:{display:'flex',flexWrap:'wrap',gap:'10px'}},
+        H('button',{className:'v2-secondary',style:{minHeight:'40px',padding:'8px 16px'},disabled:busy,onClick:()=>setConfirm(false)},'取消'),
+        H('button',{className:'danger',style:{minHeight:'40px',padding:'8px 16px'},disabled:busy,onClick:()=>act(true)},'确认删除'))))
   return settings ? H(React.Fragment, null, settings, panel) : panel
 }
 export { RecallAnswer, RecallMissing, RecallText, RecallValue } from '../ui/recall'

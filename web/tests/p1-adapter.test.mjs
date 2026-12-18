@@ -239,9 +239,111 @@ test('隐藏规则：开关关着时入口加隐藏标记，打开后移除（�
   assert.ok(!keep.attrs.has('data-prism-beta-hidden'))
   flags.updateBetaFlags({ decisions: true, personalApi: true })
   applyBetaHiding(root)
-  assert.ok(lab.attrs.has('data-prism-beta-hidden'), '手动判断不解锁旧实验室')
-  flags.updateBetaFlags({ labCustom: true })
+  assert.ok(!lab.attrs.has('data-prism-beta-hidden'), '决策已开启时独立开放实验室与时间机器')
+  flags.updateBetaFlags({ decisions: false, labCustom: true })
   applyBetaHiding(root)
-  assert.ok(!lab.attrs.has('data-prism-beta-hidden'))
+  assert.ok(lab.attrs.has('data-prism-beta-hidden'))
   assert.ok(hideRules.every(rule => rule.label))
+})
+
+test('岔路实验室：先在本地填路线不耗次数，点开始比较才建事项，支持自定义变量与情景命名', async () => {
+  flags.updateBetaFlags({ decisions: true })
+  const server = fakeServer()
+  server.state.access.features.decisions = true
+  const initSnap = {
+    matterId: 'lab-1',
+    topic: 1,
+    version: 1,
+    messages: [{ id: 'req-init', version: 1, text: '是否换个城市生活？' }],
+    answers: [],
+    boundaries: [],
+    features: { memory: false, retrieval: false, taskMode: false },
+    extensions: {
+      decision: {
+        enabled: true,
+        initialQuestionId: 'req-init',
+        config: null,
+        values: [],
+        corrections: [],
+        scenarios: [],
+        result: [],
+        versions: [],
+      },
+    },
+  }
+  const origFetch = server.fetch
+  let lastConfig = null
+  const scenarios = []
+  const client = createP1AdapterClient({
+    newRequestId: (() => { let n = 0; return () => `id_${++n}` })(),
+    fetch: async (url, init) => {
+      const path = String(url).replace(/^\/api\/p1/, '')
+      if (init?.method === 'POST' && path.endsWith('/commands')) {
+        const body = JSON.parse(init.body)
+        server.calls.push({ method: 'POST', path, body })
+        if (body.kind === 'decision_init' || body.kind === 'decision_configure') {
+          lastConfig = body.config
+          initSnap.version++
+          initSnap.extensions.decision.config = structuredClone(lastConfig)
+        } else if (body.kind === 'decision_reset') {
+          for (const v of lastConfig.variables ?? []) v.value = v.initial
+          initSnap.version++
+          initSnap.extensions.decision.config = structuredClone(lastConfig)
+        } else if (body.kind === 'decision_freeze') {
+          initSnap.version++
+          const sc = {
+            id: `sc_${scenarios.length + 1}`,
+            name: body.name,
+            createdAt: 1730000000000,
+            archived: Boolean(body.archived),
+            config: structuredClone(lastConfig),
+            values: [],
+            result: lastConfig.routes.map(r => ({ routeId: r.id, lines: [] })),
+          }
+          scenarios.push(sc)
+          initSnap.extensions.decision.scenarios = structuredClone(scenarios)
+        }
+        return new Response(JSON.stringify({ ok: true, version: initSnap.version }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if ((!init?.method || init.method === 'GET') && path.startsWith('/matters/id_')) {
+        return new Response(JSON.stringify(initSnap), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return origFetch(url, init)
+    },
+  })
+
+  const started = await client.execute({ type: 'start', topic: '是否换个城市生活？', scenario: 'general', entry: 'lab' }, null)
+  const id = started.created
+  assert.ok(id)
+  assert.equal(server.calls.filter(c => c.path.endsWith('/commands')).length, 0, '仅打开实验室未点开始比较时不发后端命令')
+
+  await client.execute({ type: 'route', op: 'add', label: '搬家' }, id)
+  await assert.rejects(client.execute({ type: 'route', op: 'add', label: '搬家' }, id), /不同的名称/)
+  await client.execute({ type: 'route', op: 'add', label: '留在本地' }, id)
+  assert.equal(server.calls.filter(c => c.path.endsWith('/commands')).length, 0, '逐条加路线仍在本地，不扣免费次数')
+
+  await client.execute({ type: 'configure', routeIds: [], conditionIds: [] }, id)
+  const cmds = () => server.calls.filter(c => c.path.endsWith('/commands')).map(c => c.body)
+  assert.equal(cmds().length, 1)
+  assert.equal(cmds()[0].kind, 'decision_init')
+  assert.deepEqual(cmds()[0].config.routes.map(r => r.label), ['搬家', '留在本地'])
+
+  const routeA = lastConfig.routes[0].id
+  await client.execute({
+    type: 'labAdd',
+    spec: { label: '能否远程', kind: 'binary', hint: '看公司政策', initial: null, options: ['可以远程', '必须到岗'], rule: { routeIds: [routeA], operator: 'equals', target: 0 } },
+  }, id)
+  const varId = lastConfig.variables[0].id
+  await client.execute({ type: 'labValue', id: varId, value: 0 }, id)
+  assert.equal(lastConfig.variables[0].value, 0)
+  await client.execute({ type: 'labSaveScenario', name: '远程方案' }, id)
+  assert.equal(cmds().at(-1).kind, 'decision_freeze')
+  assert.equal(cmds().at(-1).name, '远程方案')
+  assert.equal(cmds().at(-1).archived, false)
+  await client.execute({ type: 'labReset' }, id)
+  assert.equal(lastConfig.variables[0].value, null)
+  await client.execute({ type: 'labEdit', id: varId, label: '远程办公许可' }, id)
+  assert.equal(lastConfig.variables[0].label, '远程办公许可')
+  await client.execute({ type: 'labRemove', id: varId }, id)
+  assert.equal(lastConfig.variables, undefined)
 })

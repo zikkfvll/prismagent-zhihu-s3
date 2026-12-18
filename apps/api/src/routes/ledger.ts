@@ -108,6 +108,7 @@ export interface MatterDirectoryItem {
   messageCount: number
   updatedAt: number
   versionCount: number
+  hasLab?: boolean
 }
 
 export interface DirectoryVersion {
@@ -185,7 +186,7 @@ export async function listMatters(
     // 先取隔离活动时刻（存在时），再补 agent_run.active_since，避免在非隔离库查询不存在的表。
     const { rows: tables } = await sql<{ name: string }>`
       select table_name as name from information_schema.tables
-      where table_schema = database() and table_name in ('isolation_activity', 'decision_version')
+      where table_schema = database() and table_name in ('isolation_activity', 'decision_version', 'decision_state')
     `.execute(tx)
     const tableSet = new Set(tables.map(t => t.name))
 
@@ -209,6 +210,16 @@ export async function listMatters(
       if (ts > (updated.get(r.matterId) ?? 0)) updated.set(r.matterId, ts)
     }
 
+    const labs = new Set<string>()
+    if (env.FEATURE_DECISIONS === 'true' && tableSet.has('decision_state')) {
+      const { rows } = await sql<{matterId:string; topic:number}>`
+        select matter_id as matterId, topic from decision_state
+        where owner_id = ${owner} and json_length(json_extract(payload, '$.config.routes')) >= 2
+      `.execute(tx)
+      for (const row of rows) {
+        if (allowedIds.has(row.matterId) && topicByMatter.get(row.matterId) === row.topic) labs.add(row.matterId)
+      }
+    }
     const versionCounts = new Map<string, number>()
     const versions: DirectoryVersion[] = []
     if (env.FEATURE_DECISIONS === 'true' && tableSet.has('decision_version')) {
@@ -243,6 +254,7 @@ export async function listMatters(
       title: titles.get(r.matterId) ?? '',
       messageCount: counts.get(r.matterId) ?? 0,
       updatedAt: updated.get(r.matterId) ?? 0,
+      ...(labs.has(r.matterId) && { hasLab: true }),
       versionCount: versionCounts.get(r.matterId) ?? 0,
     })).sort((a, b) => b.updatedAt - a.updatedAt || b.version - a.version || b.matterId.localeCompare(a.matterId))
 

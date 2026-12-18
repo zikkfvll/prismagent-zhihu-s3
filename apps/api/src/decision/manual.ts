@@ -42,6 +42,7 @@ export async function manual(repo:DecisionRepository,s:DecisionRecord,c:Manual,s
   const create = () => out.id = randomUUID()
   if (c.kind==='decision_init') {
     await repo.open(c.requestId,c.text)
+    s.initialQuestionId=c.requestId
     configure(s,{...c.config,basis:{messageId:c.requestId,version:1}})
     return
   }
@@ -61,9 +62,13 @@ export async function manual(repo:DecisionRepository,s:DecisionRecord,c:Manual,s
     case 'decision_correct': adjust(s,c.conditionId,c.value,create()); break
     case 'decision_undo': undo(s,c.correctionId); break
     case 'decision_reset':
+      for (const variable of config.variables ?? []) variable.value=variable.initial
       for (const v of s.values) if (v.verified===null) v.value=null
       break
-    case 'decision_freeze': s.scenarios.push({...freeze(s,create()),archived:false}); break
+    case 'decision_freeze': {
+      s.scenarios.push({...freeze(s,create()),archived:c.archived ?? false,createdAt:Date.now(),name:c.name})
+      break
+    }
     case 'decision_archive':
       requireState(s.scenarios.find(x=>x.id===c.scenarioId)).archived=c.archived
       break

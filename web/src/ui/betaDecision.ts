@@ -24,8 +24,11 @@ export function BetaDecision({ React, H, matter, commit }: Props) {
   }
   const input = (name: string, label: string, value = '', maxLength = 100, required = true) =>
     H('label', null, label, H('input', { name, defaultValue: value, maxLength, required }))
-  const button = (text: string, command?: Record<string, unknown>) => H('button', {
-    type: command ? 'button' : 'submit', disabled, onClick: command ? () => send(command) : undefined,
+  const button = (text: string, command?: Record<string, unknown>, secondary = false) => H('button', {
+    type: command ? 'button' : 'submit',
+    className: secondary ? 'beta-decision-secondary' : 'beta-decision-primary',
+    disabled,
+    onClick: command ? () => send(command) : undefined,
   }, text)
   const draft = state.draft
   const config = state.config
@@ -44,13 +47,15 @@ export function BetaDecision({ React, H, matter, commit }: Props) {
       ...['a','b'].map((name, i) => H('input', { key: name, type: 'hidden', name, value: config.routes[i].label }))) :
       H(React.Fragment, null, input('a', '路线一', labels?.[0]?.label), input('b', '路线二', labels?.[1]?.label)), button('确认路线')) :
       H(React.Fragment, null,
-        H('p', null, '已确认路线 · ', config.routes.map(r => r.label).join('、')),
+        H('p', { className: 'beta-decision-meta' }, '已确认路线 · ', config.routes.map(r => r.label).join('、')),
         H('form', { onSubmit: (e: Event) => {
           e.preventDefault()
           const form = new FormData(e.currentTarget as HTMLFormElement)
           void send({ kind: 'decision_draft', ...Object.fromEntries(form) })
         } }, input('stance', '我的判断', draft?.stance, 300), input('reason', '理由（选填）', draft?.reason, 1000, false),
-          input('next', '下一步（选填）', draft?.next, 300, false), button('保存判断草稿')),
-        draft && H('div', null, H('p', null, '服务器草稿 · ', draft.stance, ' ', draft.reason, ' ', draft.next), button('确认存版', { kind: 'decision_save' }))),
-    ...state.versions.map(v => H('p', { key: v.id }, `判断第 ${v.number} 版 · ${v.draft?.stance ?? ''} ${v.draft?.reason ?? ''} ${v.draft?.next ?? ''}`)))
+          input('next', '下一步（选填）', draft?.next, 300, false), button('保存判断草稿', undefined, !!draft)),
+        draft && H('div', { className: 'beta-decision-draft' },
+          H('p', null, '服务器草稿 · ', draft.stance, ' ', draft.reason, ' ', draft.next),
+          button('确认存版', { kind: 'decision_save' }))),
+    ...state.versions.map(v => H('p', { key: v.id, className: 'beta-decision-version' }, `判断第 ${v.number} 版 · ${v.draft?.stance ?? ''} ${v.draft?.reason ?? ''} ${v.draft?.next ?? ''}`)))
 }
