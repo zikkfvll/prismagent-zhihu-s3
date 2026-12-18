@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createServer as secureServer } from 'node:https'
@@ -131,6 +131,10 @@ async function startPreview(browser) {
     await migrateIsolation(db)
     mysqlVersion = mysql.version
     env.P2_JOURNAL_DIR = await directory(db)
+    // 每个浏览器套件是独立场景。上一套件留下的全站派发滑窗（每分钟 60 次）会让紧接着的套件被真实限流拒绝。
+    // 只清空本机测试库的滑窗快照，保留密钥和删除清单。
+    const windows = join(env.P2_JOURNAL_DIR, 'rate.windows')
+    if (existsSync(windows)) await writeFile(windows, '[]', { mode: 0o600 })
   } finally { await db.destroy() }
 
   const tls = execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
