@@ -14,7 +14,7 @@ export function chatEndTools(opts: { taskMode?: boolean, mode: 'ask' | 'stop' | 
     fields.command = {...fields.command, enum:['open_lab','open_board']}
   }
   const answerSpec = fn('answer', '分段答复。每段先给 cites 再写 text，≤4 段每段≤300字；无后续入口 next 传 []。', { segments, next: links })
-  const askSpec = fn('ask_user', '先分段陈述分析（segments，可空），再在 question 提出唯一自然问句。', {
+  const askSpec = fn('ask_user', '先分段陈述分析（segments，可空，≤4 段每段≤300字），再在 question 提出唯一自然问句。', {
     ...(opts.mode === 'ask' && opts.targetRef ? { target: { type: 'string', enum: [opts.targetRef] } } : {}),
     segments, question: { type: 'string', pattern: '\\S' },
   })

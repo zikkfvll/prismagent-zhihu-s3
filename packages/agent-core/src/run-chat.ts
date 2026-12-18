@@ -22,6 +22,8 @@ export type ChatReply = { source: 'model' | 'program', reply: Reply, citations?:
 export type ChatEvent = PreviewEvent | {type:'reading_material'} | ({ type: 'reply' } & ChatReply)
 type Outcome = ChatReply & { delivery: DeliveryStats } | { source: 'cancelled' | 'stale' }
 export interface ChatInput extends LoopInput {
+  /** 内测整批审核，防止尾段失败时只显示未落库的首段。 */
+  batchDelivery?: boolean
   claimChecker?: ClaimChecker, materialCount?:number, taskMode?:boolean
   limits?: Partial<typeof chatLimits>, sideDeadlineMs?: number, independent?: boolean, forceToolChoice?: boolean
   publish?(event: ChatEvent): void, removed?(text: string, reason: Removal): void, onCut?(cut: DeliveryCut): void
@@ -125,7 +127,8 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
     try {
       const d = await dispatchAttempt({run, step, attempt:1, ports, input, model:client, inputLimit, minimum,
         signal:drain ? drain.signal : timer.signal, beforeDispatch:() => check(turn),
-        req:{ system:step === 101 ? SIDE_SYSTEM : step === 103 ? REWRITE_SYSTEM : GUARD_SYSTEM,
+        req:{ system:step === 101 ? SIDE_SYSTEM : step === 103 ? REWRITE_SYSTEM : GUARD_SYSTEM +
+          (input.batchDelivery ? '\noutput_requirements 仅限定结构，不是输出示例。s 数组列的是必审段编号，输出对应的完整对象。ro 数组列的是必审重开编号，输出对应的完整对象。q、fq 各自为 null 时原样填 null，为 object 时输出对应完整对象。不要输出 output_requirements 本身。' : ''),
           messages:[{role:'user',content:JSON.stringify(content)}], tools:[],toolChoice:'none',maxTokens,effort:'low',timeoutMs:Math.max(1,left()) }})
       if (!d.started) { if (staleStep(d.code)) fatal = d.code; return }
       calls++
@@ -174,7 +177,7 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
       const raw: Segment[] = [], accepted: Segment[] = []
       const quoteParts = new Map<Segment,Segment[]>()
       let side: Side | undefined, early: Approval | undefined, preflight = false, rejected = false, closed = false
-      let batchOnly = false
+      let batchOnly = !!input.batchDelivery
       let q = '', fq = '', rewriteProof = '', permission: Extract<Reply,{name:'request_permission'}> | undefined, next: {label:string, command:'open_lab'|'open_board'|'start_task'}[] = []
       const external = [...new Map(ctx.dependencies.flatMap(r => r.evidence?.kind ? [[r.id, r.evidence] as const] : [])).values()]
       const uncertain = ctx.refs.filter(x => x.row.kind === 'memory' && (x.row.field?.conflicts || x.row.memoryValidity === 'uncertain'))
@@ -233,7 +236,12 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
       async function review(step:number, segs:Segment[], firstOnly = false, light = false) {
         if (left() < 1500 && limits.totalMs >= 1500) return
         const payload = auditInput(segs,firstOnly ? '' : q,firstOnly ? '' : fq,light)
-        const verdict = await aux(step,turn,payload, text => {
+        // 只提供本次实际项数，判断位仍由模型独立给出。
+        const request = input.batchDelivery ? { ...payload, output_requirements: {
+          s: segs.map((_, i) => i), q: payload.q ? 'object' : null, fq: payload.fq ? 'object' : null,
+          ro: payload.reopens.map(r => r.id),
+        } } : payload
+        const verdict = await aux(step,turn,request, text => {
           const g = parseGuardOutput(text,segs.length,!!payload.q,!!payload.fq,payload.reopens.map(r => r.id))
           for (const r of g.ro) {
             if (!r.ok) denied.add(r.id)
@@ -268,11 +276,12 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
       // 非阻塞收流。只排队完整的段，绝不在读取 SSE 的循环里等待旁路或审核网络请求。
       let partial = '', tool = '', seen = 0
       const held: Segment[] = []
-      function segment(value: unknown, stream = false) {
+      function segment(value: unknown, stream = false, hold = false) {
         if (!validSegment.check(value)) invalid('invalid_tool')
         held.push(value)
         const joined = held.map(s => s.text).join('')
-        if (quotations(joined).unclosed) return
+        if (joined.length > 300) invalid('invalid_tool')
+        if (hold || quotations(joined).unclosed) return
         const parts = held.splice(0)
         const seg = {text:clean(joined),cites:[...new Set(parts.flatMap(s => s.cites))]}
         if (!seg.text.trim()) return
@@ -280,7 +289,7 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
         if (parts.length > 1 && seg.cites.length) quoteParts.set(seg, seg.text === joined ? parts :
           parts.map(s => ({...s,text:stripMessageRefs(splitToolMarkup(s.text,true).text,refs)})))
         raw.push(seg)
-        if (!stream) return
+        if (!stream || input.batchDelivery) return
         preview = preview.then(async () => {
           side = await sideJob
           if (closed || interruption() || missing || !usable(seg,visible,false)) return
@@ -294,7 +303,7 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
         }).catch(e => { fatal = codeOf(e) })
       }
       const {system,messages,tools} = ctx
-      const req:ModelRequest = {system,messages,tools,maxTokens:2000,effort:'low',timeoutMs:Math.max(1,left()),
+      const req:ModelRequest = {system: input.batchDelivery && !chat.direct ? system + '\n先给最有帮助的一点，正文尽量只用一段，控制在 120 字以内。只在 question 内提问。' : system,messages,tools,maxTokens:2000,effort:'low',timeoutMs:Math.max(1,left()),
         toolChoice:chat.direct ? 'none' : input.forceToolChoice && p && tools.length === 1 ? {type:'function',function:{name:'ask_user'}} : 'auto'}
       const min = chat.direct || attempt === 2 || chat.noReads ? 46200 : reads ? 52200 : 32000
       const relay = new AbortController()
@@ -320,7 +329,8 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
           partial += e.argsDelta
           if (!['answer','ask_user'].includes(tool) || !tools.some(t => t.function.name === tool)) return
           const done = closedSegments(partial,offset,p ? choice.ref : undefined)
-          while (seen < done.length) segment(done[seen++],true)
+          // 流式最多先发 3 段，第 4 个名额留到收尾，模型多写的尾段可按序并入，不必整轮作废。
+          while (seen < Math.min(done.length,3)) segment(done[seen++],true)
         }})
       if (!d.started) {
         // 尚未预留、没有外发。续读余量不足时重新生成无读工具的目录，只留终答和一审。
@@ -395,10 +405,11 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
             uniqueKeys(c.argsJson)
             const a = JSON.parse(c.argsJson), ask = c.name === 'ask_user'
             if (!['ask_user','answer'].includes(c.name) || a.target !== (p ? choice.ref : undefined) ||
-              !Array.isArray(a.segments) || a.segments.length > 4 || a.segments.length < seen ||
+              !Array.isArray(a.segments) || a.segments.length < seen ||
               (ask ? typeof a.question !== 'string' || !a.question.trim() : !a.segments.length || !Array.isArray(a.next)) ||
               Object.keys(a).some(k => !['segments',ask ? 'question':'next',...(p ? ['target']:[])].includes(k))) invalid('invalid_tool')
-            for (const x of a.segments.slice(seen)) segment(x)
+            const groups = fold(a.segments.slice(seen),4-seen)
+            for (const g of groups) g.forEach((x,i) => segment(x,false,i < g.length-1))
             if (ask) q = clean(a.question).trim()
             else next = links(a.next).filter(n => n.command !== 'start_task' || input.taskMode !== false)
           }
@@ -450,7 +461,7 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
       if (empty) invalid('missing_end')
       let final: Approval | undefined
       if (!risk) {
-        await show(turn,segs.slice(accepted.length))
+        if (!input.batchDelivery) await show(turn,segs.slice(accepted.length))
         accepted.splice(0,accepted.length,...segs)
         final = light ? await review(102,[],false,true) : free
       } else {
@@ -473,9 +484,10 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
             if (all.every((s,i) => usable(s,all.slice(0,i),true))) final = await review(104,all)
           }
         }
-        if (final && !permission) await show(turn,final.segments.slice(early ? 1 : 0))
+        if (!input.batchDelivery && final && !permission) await show(turn,final.segments.slice(early ? 1 : 0))
       }
       if (missing || !final || !permission && !final.segments.length && !final.q) invalid(missing ? 'missing_receipt' : 'guard_failed')
+      if (input.batchDelivery && !permission) await show(turn,final.segments)
       await check(turn)
       if (p) {
         stats.standardQuestion = !!final.q && final.q !== q
@@ -511,6 +523,22 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
   } finally { first?.dispose(); timer.dispose(); body.discardReasoning() }
 }
 
+// 模型偶尔多于 4 段。按原顺序把相邻段并到剩余名额里，每个合并段不超过 300 字，块仍各自核对出处；
+// 无法无损合并时走原校验失败路径，已展示部分不撤回，也不提交为完整回答。
+type Part = { text?: unknown }
+function fold(rest: Part[], room: number) {
+  if (rest.length <= room) return rest.map(x => [x])
+  const size = (x: Part) => typeof x?.text === 'string' ? x.text.length : 301
+  const groups: Part[][] = []
+  let i = 0
+  for (; i < rest.length; i++) {
+    const last = groups.at(-1), total = last?.reduce((n,x) => n + size(x),0) ?? 0
+    if (last && total + size(rest[i]) <= 300) last.push(rest[i])
+    else if (groups.length < room) groups.push([rest[i]])
+    else invalid('invalid_tool')
+  }
+  return groups
+}
 function isReopen(op: unknown): op is {refusal_id:string} {
   return !!op && typeof op === 'object' && 'op' in op && op.op === 'reopen_refusal'
 }
