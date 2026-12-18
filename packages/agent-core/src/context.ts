@@ -255,7 +255,7 @@ export async function buildContext(read: ContextRead, input: ContextInput) {
       账本: summary.map(([ref, kind, ...fields]) => (kind === 'condition' && !citations.has(String(ref))) || kind === 'gap'
         ? [kind, fields.at(-1)] : [ref, kind, ...fields]),
       已更正: changes, 拒谈记录: chat.state.refusals.map(r => r.topic),
-      本轮提问事项: input.chat?.choice?.target,
+      当前用户消息: refOf(current!.id), 本轮提问事项: input.chat?.direct ? undefined : input.chat?.choice?.target,
     } : checklist
     const tag = chat ? 'turn_state' : 'ledger'
     const material = (r: ContextRow) => '<source id="' + refOf(r.id) + '" kind="' + r.kind +
