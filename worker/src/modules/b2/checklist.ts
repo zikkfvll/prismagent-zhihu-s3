@@ -52,6 +52,34 @@ function mergeBackground(sql: SqlExecutor, matterId: string, note: A1Chat['notes
   return { value: merged || value, carriedFrom: hasCarried ? Number(prior.carried_from_topic_revision) : null }
 }
 
+// 比较时忽略空白与标点；短片段只认整段相同，避免「没有」之类误删别的回答。
+const plain = (text: string) => text.replace(/[\s\p{P}]/gu, '')
+function fromAnswer(part: string, answer: string) {
+  const a = plain(part), b = plain(answer)
+  return a === b || a.length >= 4 && b.includes(a) || b.length >= 4 && a.includes(b)
+}
+
+/**
+ * 改答前撤掉这条回答对三项背景的贡献（清单只存合并后的文字，不存每段来源）：
+ * 与原话相同或互相包含的段落删掉；这一项最近一次由这条回答写入时，末尾那段也删掉（合并时新段总在最后）。
+ * A1 改写过措辞、又不是最近一次写入的段落认不出来，会保留，等 A1 结合新回答再记。删空就整项撤掉。
+ */
+export function dropAnswerFromBackground(sql: SqlExecutor, matterId: string, messageId: string, before: string, now: number) {
+  const rows = sql.exec(`SELECT slot,value_text,source_message_id,note_status FROM checklist_item WHERE matter_id=? AND topic_revision=${CURRENT_TOPIC}
+    AND slot IN ('limit','deadline','experience') AND status='confirmed' AND origin IN ('answer','note')`, matterId).toArray()
+  const where = `WHERE matter_id=? AND topic_revision=${CURRENT_TOPIC} AND slot=?`
+  for (const row of rows) {
+    const mine = row.source_message_id === messageId
+    // 「没有」「不确定」是整项标记，来自这条回答就整项撤掉。
+    const parts = (row.note_status ?? 'answered') === 'answered' ? noteParts(String(row.value_text)) : []
+    const keep = parts.filter(part => !fromAnswer(part, before))
+    if (mine && keep.length === parts.length) keep.pop()
+    if (parts.length && keep.length === parts.length || !parts.length && !mine) continue
+    if (keep.length) sql.exec(`UPDATE checklist_item SET value_text=?,updated_at=? ${where}`, keep.join('；'), now, matterId, row.slot)
+    else sql.exec(`DELETE FROM checklist_item ${where}`, matterId, row.slot)
+  }
+}
+
 /** 仅累积 A1 补充的三项背景；明确标记没有或不确定时仍整体更新。 */
 export function saveNote(sql: SqlExecutor, matterId: string, note: A1Chat['notes'][number], now: number) {
   const value = note.value || (note.status === 'none' ? '没有' : '还不确定')

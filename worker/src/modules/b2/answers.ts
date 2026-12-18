@@ -4,7 +4,7 @@ import { ApiError } from '../../lib/errors'
 import { uuidv7 } from '../../lib/ids'
 import { eventMessage, eventPatch, type CommandContext, type CommandResult } from '../b1/core/command'
 import { currentReasons } from './pending-change'
-import { FAILED_TURN_TEXT, saveAnswerSlot } from './checklist'
+import { dropAnswerFromBackground, FAILED_TURN_TEXT, saveAnswerSlot } from './checklist'
 import { projectDialogue, projectKnown, projectKnownNotes, projectMatter } from '../b1/core/projection'
 import { resetMatterEvents } from '../b1/core/events'
 
@@ -93,7 +93,7 @@ export function reviseAnswer(context: CommandContext): CommandResult {
   const { sql, command, now } = context, matterId = context.matterId!
   const state = sql.exec('SELECT turn_allowance,dialogue_topic_revision,topic_basis_revision FROM matter_state WHERE matter_id=?', matterId).one()
   if (state.dialogue_topic_revision !== state.topic_basis_revision) throw new ApiError(422,'RULE_VIOLATION','请先重新梳理新题。')
-  const target = sql.exec(`SELECT message_id,slot,reply_to_message_id FROM message WHERE matter_id=? AND message_id=?
+  const target = sql.exec(`SELECT message_id,slot,text,reply_to_message_id FROM message WHERE matter_id=? AND message_id=?
     AND role='user' AND kind IN ('answer','skip') AND via IS NULL AND topic_revision=${CURRENT_TOPIC}`, matterId, String(command.target)).toArray()[0]
   if (!target) throw new ApiError(404, 'NOT_FOUND', '找不到要修改的回答。')
   if (!target.reply_to_message_id) {
@@ -113,17 +113,22 @@ export function reviseAnswer(context: CommandContext): CommandResult {
       WHERE message_id=?`, now, String(item.message_id))
     retired.push(String(item.message_id))
   }
+  // 先按改前的原话撤掉这条回答在三项背景里的内容，其他回答的内容保留；A1 结合新回答重新记。
+  dropAnswerFromBackground(sql, matterId, messageId, String(target.text), now)
   sql.exec('UPDATE message SET kind=?,text=?,updated_at=? WHERE message_id=?', skip ? 'skip' : 'answer', text, now, messageId)
   if (skip) {
-    sql.exec(`DELETE FROM checklist_item WHERE matter_id=? AND topic_revision=${CURRENT_TOPIC} AND source_message_id=?`, matterId, messageId)
+    sql.exec(`DELETE FROM checklist_item WHERE matter_id=? AND topic_revision=${CURRENT_TOPIC} AND source_message_id=?
+      AND slot NOT IN ('limit','deadline','experience')`, matterId, messageId)
     sql.exec(`UPDATE strata_node SET status='irrelevant',is_picked=0,revision=revision+1,updated_at=?
       WHERE matter_id=? AND topic_revision=${CURRENT_TOPIC} AND source_message_id=? AND status<>'irrelevant'`, now, matterId, messageId)
   } else if (slot) {
     // 这一项若已由其他回答或实验更新，保留其当前值。
-    const prior = sql.exec(`SELECT source_message_id FROM checklist_item WHERE matter_id=?
+    const prior = sql.exec(`SELECT source_message_id,value_text FROM checklist_item WHERE matter_id=?
       AND topic_revision=${CURRENT_TOPIC} AND slot=?`, matterId, slot).toArray()[0]
     if (prior?.source_message_id === messageId || (!prior && (slot !== 'reason' || currentReasons(sql, matterId).length === 0))) {
-      saveAnswerSlot(sql, matterId, slot, text, messageId, now)
+      // 三项背景里其他回答的内容已在上面保留下来，新文字接在后面。
+      const rest = prior && ['limit', 'deadline', 'experience'].includes(slot) ? String(prior.value_text) + '；' : ''
+      saveAnswerSlot(sql, matterId, slot, rest + text, messageId, now)
     }
   }
   sql.exec("UPDATE matter_state SET loss_note='',understanding_reason='',is_understanding_enough=0,updated_at=? WHERE matter_id=?", now, matterId)

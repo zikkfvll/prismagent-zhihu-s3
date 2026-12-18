@@ -68,6 +68,10 @@ jobs:
           test ! -e web/dist/mobile
           node scripts/build-pages.mjs
           node web/tests/pages-mobile.mjs
+      # 沿用上一步的 Pages 发布包
+      - name: 验证引用定位与「我记住了什么」（1280 与 375）
+        if: env.RUN_ACCEPTANCE == 'true'
+        run: node web/tests/recall-pages.mjs
       # 上面的 npm run build 已生成 web/dist，命令测试也已跑过，这里直接跑浏览器验收
       - id: acceptance
         name: 浏览器验收

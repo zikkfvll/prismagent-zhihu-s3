@@ -155,3 +155,65 @@ it('AT-RETHINK 重新思考：旧任务作废，晚到的旧问题不发布，�
     expect(String(reply.reply_to_message_id)).toBe(String(settled.messages.find(m => m.text === '第二轮回答')!.id))
   })
 }, 30_000)
+
+/** 每一轮把回答记成一条「限制」笔记；words 给出 A1 改写后的措辞，没给就逐字记下。跳过不记。 */
+function noteEveryAnswer(words: Record<string, string> = {}) {
+  let n = 0
+  vi.mocked(fakeCompletion).mockImplementation(spec => {
+    const id = (spec.state as { utteranceId?: string }).utteranceId
+    const user = id ? spec.transcript?.find(entry => entry.id === id) : undefined
+    const opening = spec.transcript?.find(entry => entry.role === 'user')
+    const noted = user && user !== opening && !user.skip
+    // 「没有」按台账操作标记整项，其余按笔记记下。
+    const none = noted && user.text === '没有'
+    const notes = noted && !none ? [{ slot: 'limit' as const, value: words[user.text] ?? user.text, status: 'answered' as const, source_message_id: id! }] : []
+    const ledger_ops = none ? [{ op: 'mark_none' as const, slot: 'limit' as const, route_id: '', label: '', detail: '', quote: user.text,
+      source_message_id: id!, route_quote: '', condition: { label: '', values: [], effects: [] } }] : []
+    return completionFrames(spec, chat(spec, { next_question: question('第' + ++n + '问？'), notes, ledger_ops }))
+  })
+}
+
+async function revise(f: Awaited<ReturnType<typeof openMatter>>, text: string, value: string, skip = false) {
+  const target = (await f.snapshot()).messages.find(m => m.role === 'user' && m.text === text)!
+  const receipt = await accepted(await f.post({ type: 'reviseAnswer', target: target.id, text: value, skip }))
+  await f.wait(receipt.data.taskId)
+  return (await f.snapshot()).known.limit
+}
+
+it('AT-REVISE-NOTE 这一项只来自被改的回答：改后只剩新值，A1 改写过措辞也一样', async () => {
+  const f = await openMatter(scenes[0])
+  noteEveryAnswer()
+  await answer(f, '存款大概 2 万')
+  expect((await f.snapshot()).known.limit).toBe('存款大概 2 万')
+  expect(await revise(f, '存款大概 2 万', '存款大概 5 万')).toBe('存款大概 5 万')
+
+  const g = await openMatter(scenes[1])
+  noteEveryAnswer({ '我手上存款大概 2 万': '存款约 2 万', '我手上存款大概 5 万': '存款约 5 万' })
+  await answer(g, '我手上存款大概 2 万')
+  expect((await g.snapshot()).known.limit).toBe('存款约 2 万')
+  expect(await revise(g, '我手上存款大概 2 万', '我手上存款大概 5 万')).toBe('存款约 5 万')
+}, 30_000)
+
+it('AT-REVISE-NOTE 这一项由两条回答合并：改前一条，只换掉它的那部分，另一条的内容保留', async () => {
+  const f = await openMatter(scenes[0])
+  noteEveryAnswer()
+  await answer(f, '存款大概 2 万')
+  await answer(f, '家里每月补贴 1 千')
+  expect((await f.snapshot()).known.limit).toBe('存款大概 2 万；家里每月补贴 1 千')
+  expect(await revise(f, '存款大概 2 万', '存款大概 5 万')).toBe('家里每月补贴 1 千；存款大概 5 万')
+}, 30_000)
+
+it('AT-REVISE-NOTE 改成跳过：撤掉这条回答贡献的内容，其他回答的内容保留', async () => {
+  const f = await openMatter(scenes[0])
+  noteEveryAnswer()
+  await answer(f, '存款大概 2 万')
+  await answer(f, '家里每月补贴 1 千')
+  expect(await revise(f, '家里每月补贴 1 千', '跳过', true)).toBe('存款大概 2 万')
+  // 唯一来源也改成跳过：这一项整条撤掉。
+  expect(await revise(f, '存款大概 2 万', '跳过', true)).toBeUndefined()
+  // 「没有」的整项标记来自这条回答，改成跳过后同样撤掉。
+  await answer(f, '没有')
+  expect((await f.snapshot()).knownNotes?.limit?.status).toBe('none')
+  await revise(f, '没有', '跳过', true)
+  expect((await f.snapshot()).knownNotes?.limit).toBeUndefined()
+}, 30_000)

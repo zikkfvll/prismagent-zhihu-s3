@@ -1,0 +1,224 @@
+/* 引用角标、原话高亮与「我记住了什么」行内状态。只用定稿页面已有的颜色变量，和「查看提问依据」同一层级的小字。 */
+.prism-recall-answer {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.prism-recall-receipt {
+  color: var(--muted, #6f766d);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.prism-recall-seg[data-stale] {
+  color: var(--faint, #a3a597);
+}
+.prism-cite {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0 1px 0 3px;
+  padding: 0 5px;
+  border: 1px solid var(--primary-line, #d3e0d1);
+  border-radius: 9px;
+  background: var(--primary-soft, #e2ece0);
+  color: var(--primary, #1f5a43);
+  font: 600 11px/1 system-ui, sans-serif;
+  vertical-align: 2px;
+  cursor: pointer;
+}
+.prism-cite:hover:not(:disabled) {
+  border-color: var(--primary, #1f5a43);
+}
+.prism-cite::after {
+  content: '「' attr(data-quote) '」';
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 5;
+  width: max-content;
+  max-width: 220px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--ink, #1f2722);
+  color: #fff;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  translate: -50% 3px;
+  transition: opacity 0.15s, translate 0.15s;
+}
+/* 触屏没有悬停，点一下就直接定位到原话；不显示气泡，免得停留在原处压住「修改回答」。 */
+.prism-cite:focus-visible::after {
+  opacity: 1;
+  translate: -50% 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .prism-cite:hover::after {
+    opacity: 1;
+    translate: -50% 0;
+  }
+}
+.prism-cite[data-state='corrected'] {
+  border-color: var(--line, #e4dccb);
+  background: var(--surface-sunk, #edeee3);
+  color: var(--muted, #6f766d);
+}
+.prism-cite span {
+  display: inline-block;
+  font-weight: 400;
+  text-decoration: none;
+}
+.prism-recall-stale {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--ink-2, #3c4640);
+  white-space: nowrap;
+}
+.prism-recall-stale .text-link {
+  font-size: 12px;
+}
+.prism-recall-system {
+  font-size: 12px;
+  color: var(--muted, #6f766d);
+}
+.msg.ai.prism-recall-fallback {
+  border: 1px dashed var(--line-strong, #d2c4a2);
+  background: transparent;
+  box-shadow: none;
+}
+.msg.ai.prism-recall-fallback .ai-mark {
+  display: none;
+}
+
+/* 原话高亮：金色底，被更正的旧原话用灰色并划线。 */
+mark.prism-recall-mark {
+  margin: 0 -2px;
+  padding: 1px 2px;
+  border-radius: 4px;
+  background: #f3e6bd;
+  box-shadow: 0 0 0 2px #c9a866;
+  color: inherit;
+  animation: prism-recall-flash 1.6s cubic-bezier(0.22, 0.7, 0.2, 1) both;
+}
+mark.prism-recall-mark[data-stale] {
+  background: var(--surface-sunk, #edeee3);
+  box-shadow: 0 0 0 2px var(--line-strong, #d2c4a2);
+  text-decoration: line-through;
+}
+.prism-recall-whole {
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--line-strong, #d2c4a2);
+}
+mark.prism-recall-mark:focus-visible,
+.prism-recall-whole:focus-visible {
+  outline: 2px solid var(--focus, #3c7a62);
+  outline-offset: 3px;
+}
+@keyframes prism-recall-flash {
+  from {
+    box-shadow: 0 0 0 8px rgb(201 168 102 / 0.2);
+  }
+}
+.prism-recall-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted, #6f766d);
+}
+.prism-recall-back {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+}
+
+/* 「我记住了什么」 */
+.prism-recall-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.prism-recall-badge {
+  flex: none;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--primary-soft, #e2ece0);
+  color: var(--primary, #1f5a43);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.prism-recall-badge[data-status='pending'] {
+  background: var(--warn-bg, #fff3dd);
+  color: var(--warn, #8a5a00);
+}
+.prism-recall-badge[data-status='corrected'] {
+  background: var(--surface-sunk, #edeee3);
+  color: var(--muted, #6f766d);
+}
+.prism-recall-badge[data-status='refused'] {
+  background: var(--bad-bg, #f6e3da);
+  color: var(--bad-ink, #94402a);
+}
+.prism-recall-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 4px;
+  font-size: 12.5px;
+}
+.prism-recall-source {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0 9px;
+  gap: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-sunk, #edeee3);
+  color: var(--muted, #6f766d);
+  font-size: 12px;
+  cursor: pointer;
+}
+.prism-recall-source q {
+  overflow: hidden;
+  color: var(--ink-2, #3c4640);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  quotes: '「' '」';
+}
+.prism-recall-old {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line, #e4dccb);
+  color: var(--muted, #6f766d);
+  font-size: 13px;
+}
+.prism-recall-form {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.prism-recall-form input {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  mark.prism-recall-mark,
+  .prism-cite::after {
+    animation: none;
+    transition: none;
+  }
+}

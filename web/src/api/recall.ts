@@ -1,0 +1,240 @@
+/**
+ * 【模拟】引用与记忆适配层。
+ *
+ * D 线的新后端会直接下发「分段 + 字符级引用」「记忆条目」「问句审核事件」（形状见下方类型，按 12/18 草案）。
+ * 在它上线前，这里用现有事项数据推算同样形状的数据，页面只认这些类型：
+ * - 记忆条目：由 known / knownNotes / 原话推算。AI 整理的条目算「待确认」，原话直接记下的算「已确认」，
+ *   跳过的问题算「已拒谈」。引用范围是值在原话里的位置，找不到就引整条原话。
+ * - 回答分段：AI 每次提问前先回执「已记下」哪几项（程序生成，不是模型输出），有复述时复述也作为一段。
+ *   分段在提问完成时冻结进本机存储，之后原话被更正，旧回执会显示「已被更正」。
+ * - 问句：消息 done 之前不发 question 事件（现有接口里 done 即服务端校验完成）。
+ * - 更正：走现有的 reviseAnswer 命令；旧值、旧原话和本机确认只记在本机（localStorage），换设备会丢。
+ * 后端就绪后，用真实事件替换 turnEvents / memoryOf 即可，界面不用改。
+ */
+
+export type Cite = { ref: string; messageId: string; version: number; start: number; end: number }
+export type Segment = { idx: number; text: string; cites: Cite[] }
+export type TurnEvent =
+  | { type: 'segment'; segment: Segment }
+  | { type: 'question'; text: string; target?: string }
+  | { type: 'reply'; segments: Segment[]; question?: string }
+  | { type: 'reset'; reason: 'security_abort' | 'cancelled' }
+  | { type: 'fallback'; text: string }
+export type MemoryItem = {
+  id: string
+  kind: 'fact' | 'condition' | 'lean' | 'refusal'
+  text: string
+  status: 'confirmed' | 'pending' | 'corrected' | 'refused'
+  source: Cite
+  supersededBy?: string
+}
+
+export type RecallMessage = {
+  id: string; role: string; kind: string; text: string; done?: boolean
+  via?: string; slot?: string; reflection?: string; retry?: boolean
+}
+export type RecallMatter = {
+  id: string
+  known: Partial<Record<string, string>>
+  knownNotes?: Partial<Record<string, { status: string; source?: string; turn?: number }>>
+  messages: RecallMessage[]
+  profiles?: { id: string; text: string; slot?: string }[]
+  routeLedger?: { id: string; label: string; status: string; lean: boolean; quote?: string; sourceMessageId?: string }[]
+}
+type Correction = { slot: string; messageId: string; before: string; oldValue: string }
+type Saved = { receipts: Record<string, Segment[]>; corrections: Correction[]; confirmed: string[] }
+
+export const slotLabels: Record<string, string> = {
+  topic: '主张', routes: '选项', lean: '倾向', reason: '理由', limit: '限制', deadline: '期限', experience: '经历',
+}
+export const kindLabels = { fact: '事实', condition: '条件', lean: '倾向', refusal: '拒谈' } as const
+export const statusLabels = { confirmed: '已确认', pending: '待确认', corrected: '已更正', refused: '已拒谈' } as const
+const kindOf = (slot: string): MemoryItem['kind'] =>
+  slot === 'lean' ? 'lean' : slot === 'limit' || slot === 'deadline' ? 'condition' : 'fact'
+
+/** 原话版本：现有接口没有消息版本号，用文字的 FNV-1a 摘要代替；原话被改写后摘要随之变化。 */
+export function version(text: string) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
+  return h >>> 0
+}
+const span = (message: RecallMessage, value: string, ref = ''): Cite => {
+  const at = value ? message.text.indexOf(value) : -1
+  return { ref, messageId: message.id, version: version(message.text),
+    start: at < 0 ? 0 : at, end: at < 0 ? message.text.length : at + value.length }
+}
+/** 数组里最后一个满足条件的元素（lib 仍是 ES2022，没有 findLast）。 */
+function last<T>(list: T[], test: (item: T) => boolean) {
+  for (let i = list.length - 1; i >= 0; i--) if (test(list[i])) return list[i]
+}
+const none: Cite = { ref: '', messageId: '', version: 0, start: 0, end: 0 }
+const parts = (text: string) => text.split('；').map(part => part.trim()).filter(Boolean)
+
+// ---------- 本机存储（模拟） ----------
+const memo = new Map<string, Saved>()
+const key = (matterId: string) => 'prism.recall.v1.' + matterId
+function saved(matterId: string): Saved {
+  let value = memo.get(matterId)
+  if (!value) {
+    try { value = JSON.parse(localStorage.getItem(key(matterId)) ?? 'null') ?? undefined } catch { /* 读不到就从空开始 */ }
+    value = { receipts: {}, corrections: [], confirmed: [], ...value }
+    memo.set(matterId, value)
+  }
+  return value
+}
+function save(matterId: string, change: (value: Saved) => void) {
+  const value = saved(matterId)
+  change(value)
+  derived = new WeakMap()
+  try { localStorage.setItem(key(matterId), JSON.stringify(value)) } catch { /* 存不下就只在本页有效 */ }
+}
+export function recordCorrection(matterId: string, correction: Correction) {
+  save(matterId, value => { value.corrections.push(correction) })
+}
+export function recordConfirm(matterId: string, slot: string) {
+  save(matterId, value => { if (!value.confirmed.includes(slot)) value.confirmed.push(slot) })
+}
+
+// ---------- 记忆条目 ----------
+let derived = new WeakMap<object, MemoryItem[]>()
+const users = (matter: RecallMatter) => matter.messages.filter(m => m.role === 'user' && !m.via)
+
+/** 现行条目的原话：AI 整理的看 knownNotes.source，主张看开场原话，其余找最后一条同槽位或含此值的回答。 */
+export function sourceOf(matter: RecallMatter, slot: string, value: string) {
+  const answers = users(matter)
+  const note = matter.knownNotes?.[slot]
+  return (note?.source ? matter.messages.find(m => m.id === note.source) : undefined)
+    ?? (slot === 'topic' ? answers[0] : undefined)
+    ?? last(answers, m => m.kind === 'answer' && m.slot === slot)
+    ?? last(answers, m => m.kind === 'answer' && !!value && m.text.includes(value))
+}
+
+export function memoryOf(matter: RecallMatter): MemoryItem[] {
+  const hit = derived.get(matter)
+  if (hit) return hit
+  const { corrections, confirmed } = saved(matter.id)
+  const items: MemoryItem[] = []
+  for (const [slot, value] of Object.entries(matter.known)) {
+    if (!value) continue
+    const note = matter.knownNotes?.[slot]
+    const source = sourceOf(matter, slot, value)
+    const text = note?.status === 'none' ? '没有' : note?.status === 'unsure' ? '还不确定' : value
+    const pending = !!note && slot !== 'topic' && !confirmed.includes(slot)
+    items.push({ id: 'slot:' + slot, kind: kindOf(slot), text, status: pending ? 'pending' : 'confirmed',
+      source: source ? span(source, value) : none })
+    // 同一槽位的更正链：只列出已从现值里消失的那几段（后端合并的三项背景按「；」分段，别的回答的内容仍在现值里），
+    // 旧值依次指向更新的值，最后指向现行条目。
+    const kept = new Set(parts(value))
+    const chain = corrections.filter(c => c.slot === slot)
+      .map(c => ({ ...c, oldValue: parts(c.oldValue).filter(part => !kept.has(part)).join('；') })).filter(c => c.oldValue)
+    chain.forEach((c, i) => {
+      const at = c.before.indexOf(c.oldValue)
+      items.push({ id: `old:${slot}:${i}`, kind: kindOf(slot), text: c.oldValue, status: 'corrected',
+        supersededBy: i + 1 < chain.length ? `old:${slot}:${i + 1}` : 'slot:' + slot,
+        source: { ref: '', messageId: c.messageId, version: version(c.before),
+          start: at < 0 ? 0 : at, end: at < 0 ? c.before.length : at + c.oldValue.length } })
+    })
+  }
+  // 路线台账自带原话摘录：候选算待确认，认可的算已确认；标了倾向的再记一条倾向。
+  for (const route of matter.routeLedger ?? []) {
+    if (route.status !== 'accepted' && route.status !== 'candidate') continue
+    const message = matter.messages.find(m => m.id === route.sourceMessageId)
+    const source = message ? span(message, route.quote || route.label) : none
+    const status = route.status === 'accepted' ? 'confirmed' : 'pending'
+    items.push({ id: 'route:' + route.id, kind: 'fact', text: route.label, status, source })
+    if (route.lean) items.push({ id: 'lean:' + route.id, kind: 'lean', text: route.label, status, source })
+  }
+  for (const m of users(matter)) {
+    if (m.kind === 'skip' && m.slot && !matter.known[m.slot] && !items.some(i => i.id === 'skip:' + m.slot)) {
+      items.push({ id: 'skip:' + m.slot, kind: 'refusal', text: slotLabels[m.slot] ?? m.slot, status: 'refused', source: span(m, '') })
+    }
+  }
+  derived.set(matter, items)
+  return items
+}
+export const slotOf = (item: MemoryItem) => item.id.split(':')[1]
+/** 回执和面板里的条目名称。 */
+export function labelOf(item: MemoryItem) {
+  const [prefix, slot] = item.id.split(':')
+  return prefix === 'route' ? '选项' : prefix === 'lean' ? '倾向' : prefix === 'skip' ? '暂不回答' : slotLabels[slot] ?? kindLabels[item.kind]
+}
+const short = (text: string) => (text.length > 24 ? text.slice(0, 22) + '…' : text)
+
+// ---------- 引用状态 ----------
+export type CiteState = { state: 'current' | 'corrected' | 'missing'; now?: MemoryItem; quote?: string }
+
+/** 引用当前是否仍是现行依据。原话被更正（摘要对不上且本机有更正记录）或落在已更正条目上，都算「已被更正」。 */
+export function citeState(matter: RecallMatter, cite: Cite): CiteState {
+  const message = matter.messages.find(m => m.id === cite.messageId)
+  if (!message) return { state: 'missing' }
+  const memory = memoryOf(matter)
+  const current = (slot: string) => memory.find(i => i.id === 'slot:' + slot)
+  if (version(message.text) !== cite.version) {
+    const fix = last(saved(matter.id).corrections, c => c.messageId === cite.messageId)
+    if (!fix) return { state: 'missing' }
+    return { state: 'corrected', now: current(fix.slot), quote: fix.before.slice(cite.start, cite.end) }
+  }
+  const quote = message.text.slice(cite.start, cite.end)
+  const hits = memory.filter(i => i.source.messageId === cite.messageId && i.source.start < cite.end && cite.start < i.source.end)
+  if (hits.length && hits.every(i => i.status === 'corrected')) return { state: 'corrected', now: current(slotOf(hits[0])), quote }
+  return { state: 'current', quote }
+}
+
+// ---------- 回答分段与事件 ----------
+function receipts(matter: RecallMatter, message: RecallMessage): Segment[] {
+  const index = matter.messages.indexOf(message)
+  const answer = last(matter.messages.slice(0, index), m => m.role === 'user' && !m.via)
+  if (!answer) return []
+  const segments: Segment[] = []
+  let n = 0
+  if (message.reflection) segments.push({ idx: 0, text: message.reflection, cites: [{ ...span(answer, ''), ref: 'c' + ++n }] })
+  const items = memoryOf(matter).filter(i => i.source.messageId === answer.id && i.status !== 'corrected')
+  // 每记下一项是一段，角标紧跟在这一项后面。
+  for (const i of items) segments.push({ idx: segments.length, text: `${labelOf(i)}「${short(i.text)}」`, cites: [{ ...i.source, ref: 'c' + ++n }] })
+  return segments
+}
+
+/** 把一条 AI 消息翻译成新协议的事件序列。分段在提问完成时冻结。 */
+export function turnEvents(matter: RecallMatter, message: RecallMessage): TurnEvent[] {
+  if (message.role !== 'ai' || message.via) return []
+  if (message.retry) return [{ type: 'fallback', text: message.text }]
+  const asks = ['question', 'limit', 'complete'].includes(message.kind)
+  const store = saved(matter.id)
+  // 回执只跟在提问前面；系统说明（note）不带回执。
+  let segments = asks ? store.receipts[message.id] : []
+  if (!segments) {
+    segments = receipts(matter, message)
+    if (message.done && segments.length) save(matter.id, value => { value.receipts[message.id] = segments! })
+  }
+  const events: TurnEvent[] = segments.map(segment => ({ type: 'segment', segment }))
+  if (!message.done) return events
+  if (message.kind === 'note' && !message.text) return [...events, { type: 'reset', reason: 'cancelled' }]
+  const question = asks ? message.text : undefined
+  return [...events, ...(question ? [{ type: 'question' as const, text: question }] : []), { type: 'reply', segments, question }]
+}
+
+/** 折叠事件：问句只来自 question / reply；reset 清掉已显示的分段；fallback 是程序提示。 */
+export function fold(events: TurnEvent[]) {
+  let segments: Segment[] = [], question: string | undefined, end: TurnEvent | undefined
+  for (const e of events) {
+    if (e.type === 'segment') segments = [...segments.filter(s => s.idx !== e.segment.idx), e.segment].sort((a, b) => a.idx - b.idx)
+    else if (e.type === 'question') question = e.text
+    else if (e.type === 'reply') { segments = e.segments; question = e.question ?? question; end = e }
+    else { segments = []; question = undefined; end = e }
+  }
+  return { segments, question, end }
+}
+
+// ---------- 定位原话（页面内共享的一个焦点） ----------
+export type Focus = { cite: Cite; origin: HTMLElement | null; stale: boolean; n: number }
+let focus: Focus | null = null
+const listeners = new Set<() => void>()
+function notify() { for (const l of listeners) l() }
+export const recallFocus = {
+  get: () => focus,
+  subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l) } },
+  set(cite: Cite | null, origin: HTMLElement | null = null, stale = false) {
+    focus = cite && { cite, origin, stale, n: (focus?.n ?? 0) + 1 }
+    notify()
+  },
+}
