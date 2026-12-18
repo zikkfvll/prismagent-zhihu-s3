@@ -134,6 +134,7 @@ export async function waitForMatterSeq(getCurrent: () => Matter | undefined, id:
   }
 }
 
+export { BetaDecision } from '../ui/betaDecision'
 export { BetaAccessGate } from '../ui/betaAccess'
 export { getBetaFlags, isP1Backend, subscribeBetaFlags }
 

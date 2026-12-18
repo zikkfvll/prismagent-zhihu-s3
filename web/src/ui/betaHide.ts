@@ -6,8 +6,8 @@ export type HideRule = { flag: keyof BetaFlags; selector: string; text?: RegExp;
 
 /** 每条规则对应一个缺口功能；flag 为 false 时隐藏。text 匹配按钮的完整可见文字。 */
 export const hideRules: HideRule[] = [
-  { flag: 'decisions', selector: 'button', text: /^(岔路实验室|认知时间机器|时间机器)$/, label: '岔路实验室、认知时间机器入口' },
-  { flag: 'decisions', selector: '.mode-fork', label: '首页「认知岔路」模式' },
+  { flag: 'labCustom', selector: 'button', text: /^(岔路实验室|认知时间机器|时间机器)$/, label: '岔路实验室、认知时间机器入口' },
+  { flag: 'labCustom', selector: '.mode-fork', label: '首页「认知岔路」模式' },
   { flag: 'personalApi', selector: '.personal-model', label: '个人 API 与免费次数' },
   { flag: 'profile', selector: '.v2-profile-tab', text: /^认知档案$/, label: '长期认知档案页签' },
   { flag: 'profile', selector: '.v2-profile-directory', label: '长期认知档案' },

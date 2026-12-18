@@ -107,8 +107,8 @@ export function BetaAccessGate({ React, H, children }: Rt & { children: ReactNod
           updateBetaFlags({
             isolated: true,
             readonly: state.mode === 'readonly',
-            profile: !!state.features?.memory,
-            retrieval: !!state.features?.retrieval,
+            profile: false,
+            retrieval: false,
             decisions: !!state.features?.decisions,
           })
           if (!closed) setView({ kind: 'ready', readonly: state.mode === 'readonly', isolated: true })

@@ -756,13 +756,21 @@ export function connect(ui, adapter, mobile = false, p1, backend = 'legacy') {
   // 内测构建：主界面先过邀请门禁（/api/p1/access），未领凭证时不初始化工作区。
   if (backend === 'p1') ui = replaceOnce(ui, '(0,w.jsx)(Ti,{api:competition})',
     'y.createElement(BetaAccessGate,{React:y,H:y.createElement},(0,w.jsx)(Ti,{api:competition}))')
+  if (backend === 'p1') {
+    ui = replaceOnce(ui, 'H("div",{className:"screen chat pdf-chat"}', 'H("main",{className:"screen chat pdf-chat"}')
+    ui = replaceOnce(ui, '(0,w.jsx)(`h1`,{className:`sr-only`,children:`PrismAgent`})', 'H("section",{"aria-label":"站点标题"},H("h1",{className:"sr-only"},"PrismAgent"))')
+    ui = replaceOnce(ui, 'H(ModelSettings,', 'false&&H(ModelSettings,')
+    ui = replaceOnce(ui, 'H("h2",null,"我记住了什么"),',
+      'H("h2",null,"我记住了什么"),open&&H(BetaDecision,{React:y,H,matter,commit:competition.decisionStep}),')
+    ui = replaceOnce(ui, 'slot!=="routes"&&slot!=="reason"', 'slot!=="routes"')
+  }
   const boot = p1 ? `
 const p1Route=()=>location.hash==="#/p1"||location.hash.startsWith("#/p1/");
 const p1Entry=p1Route();
 window.addEventListener("hashchange",()=>{if(p1Entry!==p1Route())location.reload()});
 if(p1Entry)document.head.append(Object.assign(document.createElement("link"),{rel:"stylesheet",href:"./v21/${p1.css}"}));
 const competition=p1Entry?null:createCompetitionClient();` : 'const competition=createCompetitionClient();'
-  return `import {blindReviewKey,blindVerificationLimit,labVerificationNotes,readBlindVerification,writeBlindVerification,recordedLeaning,savedJudgmentTitle,defaultLabConditionIds,routeConditionSuggestions,routeLabVariables,LabScenarioWorkspace,LabVariableMetadata,ModelSettings,setCompetitionReact,ExplanationDetails,LabResultExplanation,ChangeComparison,createCompetitionClient,observeWorkspace,commandRevision,labGuide,uid,onlineDataPanel,useExperimentRecords,waitForReview,waitForMatterSeq,exampleWeeks,filterQuestionOptions,boardLimitText,canGenerateBoard,hasCurrentBoard,missingCoreSlots,progress,isPending,layerOf,pendingSlotOf,evidenceRelation,evidenceLimitation,EVIDENCE_FOLD,EvidenceComparison,savedEvidenceComparison,BoardWaitLayer,lockedLayers,LOCK_HINT,presentLabConditions,RouteLedger,ConditionLedger,LedgerCompareTable,LedgerNotebookReasons,LedgerReasonEdit,TopicBasisBanner,TopicChangeChoices,duplicateScenarioNotice,ReviseAnswer,withThinking,V2LabVariables,V2LabFillValues,V2LabPlans,RecallAnswer,RecallMissing,RecallText,RecallValue,canRevise,recordRevision${backend === 'p1' ? ',BetaAccessGate' : ''}} from "./${adapter}";\nsetCompetitionReact(()=>y);${boot}
+  return `import {blindReviewKey,blindVerificationLimit,labVerificationNotes,readBlindVerification,writeBlindVerification,recordedLeaning,savedJudgmentTitle,defaultLabConditionIds,routeConditionSuggestions,routeLabVariables,LabScenarioWorkspace,LabVariableMetadata,ModelSettings,setCompetitionReact,ExplanationDetails,LabResultExplanation,ChangeComparison,createCompetitionClient,observeWorkspace,commandRevision,labGuide,uid,onlineDataPanel,useExperimentRecords,waitForReview,waitForMatterSeq,exampleWeeks,filterQuestionOptions,boardLimitText,canGenerateBoard,hasCurrentBoard,missingCoreSlots,progress,isPending,layerOf,pendingSlotOf,evidenceRelation,evidenceLimitation,EVIDENCE_FOLD,EvidenceComparison,savedEvidenceComparison,BoardWaitLayer,lockedLayers,LOCK_HINT,presentLabConditions,RouteLedger,ConditionLedger,LedgerCompareTable,LedgerNotebookReasons,LedgerReasonEdit,TopicBasisBanner,TopicChangeChoices,duplicateScenarioNotice,ReviseAnswer,withThinking,V2LabVariables,V2LabFillValues,V2LabPlans,RecallAnswer,RecallMissing,RecallText,RecallValue,canRevise,recordRevision${backend === 'p1' ? ',BetaAccessGate,BetaDecision' : ''}} from "./${adapter}";\nsetCompetitionReact(()=>y);${boot}
 function filteredReviewData(matter) {
   const data=matter.geoV2?.annotations?.[reviewKey]?.review ?? {};
   if(!data.premises?.length) return data;

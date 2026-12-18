@@ -79,7 +79,7 @@ export interface P1DecisionCondition {
   id: string
   label: string
   options: [string, string]
-  effects: { routeId: string; option: 0 | 1; effect: 'favor' | 'against' | 'none' | null }[]
+  effects?: { routeId: string; values: ('favor' | 'against' | 'none' | null)[] }[]
   weeks?: [number, number]
 }
 
@@ -107,6 +107,7 @@ export interface P1DecisionVersion {
   number: number
   savedAt?: number
   readOnly?: boolean
+  draft?: { stance: string; reason: string; next: string }
   stance?: string
   reasons?: string[]
   conditions?: string[]
@@ -118,6 +119,8 @@ export interface P1DecisionVersion {
 }
 
 export interface P1DecisionExtension {
+  draft?: { stance: string; reason: string; next: string }
+  gate?: { stale: boolean }
   enabled: boolean
   config?: {
     routes: P1DecisionRoute[]
@@ -173,6 +176,7 @@ export interface P1RecallPayload {
 }
 
 export type P1OnlineMatter = OnlineMatter & {
+  p1Decision?: P1DecisionExtension
   p1Recall?: P1RecallPayload
   p1Version?: number
   p1Topic?: number
@@ -291,12 +295,12 @@ function decisionVersionToLegacy(v: P1DecisionVersion, matterId: string, topic: 
     time: v.savedAt ?? Date.now(),
     topic,
     scenario: 'research',
-    stance: v.stance ?? '',
-    reasons: (v.reasons ?? []).map((text, idx) => ({ id: `r-${idx}`, text })),
+    stance: v.draft?.stance ?? v.stance ?? '',
+    reasons: (v.draft?.reason ? [v.draft.reason] : v.reasons ?? []).map((text, idx) => ({ id: `r-${idx}`, text })),
     conditions,
     uncertainty: v.uncertainty ?? '',
     confidence: (v.confidence as Version['confidence']) || '一般',
-    next: v.next ?? '',
+    next: v.draft?.next ?? v.next ?? '',
     pins: [],
     clues: [],
     profiles: [],
@@ -441,9 +445,8 @@ export function snapshotToMatter(
       verified: val?.verified ?? null,
       revision: Math.max(1, snap.version),
       status: 'accepted',
-      effects: c.effects
-        .filter((e): e is { routeId: string; option: 0 | 1; effect: 'favor' | 'against' | 'none' } => e.effect !== null)
-        .map(e => ({ route: e.routeId, value: e.option, effect: e.effect, note: '', origin: 'user' as const })),
+      effects: (c.effects ?? []).flatMap(e => e.values.flatMap((effect, value) => effect === null ? [] :
+        [{ route: e.routeId, value: value as 0 | 1, effect, note: '', origin: 'user' as const }])),
     }
   })
 
@@ -542,6 +545,7 @@ export function snapshotToMatter(
     // 新后端没有旧版认知剖面；generation 留空，界面不会误报「剖面已生成」。
     generation: undefined,
 
+    p1Decision: dec,
     p1Version: snap.version,
     p1Topic: snap.topic,
     p1Recall: {
@@ -553,7 +557,7 @@ export function snapshotToMatter(
   }
 }
 
-export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePrismClient {
+export function createP1AdapterClient(options: P1AdapterOptions = {}) {
   const fetcher = options.fetch ?? fetch
   const base = options.base ?? '/api/p1'
   const requestTimeoutMs = options.requestTimeoutMs ?? 30_000
@@ -614,6 +618,10 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
       if (res.status === 204) return { status: 204, data: undefined }
       const body = await res.json().catch(() => null)
       if (!res.ok) {
+        if (res.status === 401 || res.status === 403 && ['access_revoked','invite_required'].includes(body?.error)) {
+          sessionReady = false
+          notifyBetaAccessCheck()
+        }
         const retrySec = Number(res.headers.get('Retry-After')) || undefined
         throw mapP1Error(res.status, body, retrySec)
       }
@@ -640,8 +648,8 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
           updateBetaFlags({
             isolated: true,
             readonly: data.mode === 'readonly',
-            profile: !!data.features?.memory,
-            retrieval: !!data.features?.retrieval,
+            profile: false,
+            retrieval: false,
             decisions: !!data.features?.decisions,
           })
           sessionReady = true
@@ -667,6 +675,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
   async function fetchSnapshot(matterId: string, signal?: AbortSignal): Promise<P1Snapshot> {
     const res = await rawFetch(`/matters/${encodeURIComponent(matterId)}`, { method: 'GET' }, signal)
     const snap = res.data as P1Snapshot
+    if ((snapshots.get(matterId)?.version ?? -1) > snap.version) return snapshots.get(matterId)!
     snapshots.set(matterId, snap)
     if (snap.messages.length) optimisticMatters.delete(matterId)
     return snap
@@ -746,7 +755,8 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
 
   /** 对话命令：原话先上屏，正文靠 SSE；POST 遇 502/503/网络中断时用同一 requestId 有限重放。 */
   async function launchChat(matterId: string, text: string, opening: boolean): Promise<void> {
-    const snap = opening ? undefined : (snapshots.get(matterId) ?? await fetchSnapshot(matterId).catch(() => undefined))
+    if (pendingChats.has(matterId)) throw new ApiError(409, { code: 'REVISION_CONFLICT', message: '请等待本轮对话结束。' })
+    const snap = opening ? undefined : (snapshots.get(matterId) ?? await fetchSnapshot(matterId))
     const topic = snap?.topic ?? 1
     const expectedVersion = opening ? 0 : (snap?.version ?? 0)
     const requestId = newId()
@@ -772,6 +782,10 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
           return result
         } catch (error) {
           lastError = error
+          if (error instanceof ApiError && error.status === 409 && !opening) {
+            await fetchSnapshot(matterId)
+            triggerWatch(matterId)
+          }
           const retryable = !(error instanceof ApiError) || [502, 503, 504].includes(error.status)
           if (!retryable || attempt >= 2) throw error
           await sleep(backoff(attempt))
@@ -845,7 +859,22 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
     })
   }
 
-  /** 决策手动命令（W5）：遇 409 重读一次快照并重试。 */
+  // 明确确认的决策必须和提交前看到的版本一致，不能把另一页的新草稿直接存版。
+  async function decisionStep(matter: P1OnlineMatter, payload: Record<string, unknown>) {
+    if (!getBetaFlags().decisions || getBetaFlags().readonly) throw Error('当前暂不能修改判断。')
+    return serialize(matter.id, async () => {
+      const { id, p1Version, p1Topic } = matter
+      try {
+        await postCommand(id, { ...payload, requestId: newId(), topic: p1Topic, expectedVersion: p1Version })
+      } finally {
+        await fetchSnapshot(id).catch(() => {})
+        triggerWatch(id)
+        triggerWorkspace()
+      }
+    })
+  }
+
+  /** 手动写入只在决策内容未变化时重试一次。 */
   async function sendDecisionCommand(
     matterId: string,
     buildPayload: (snap: P1Snapshot) => Record<string, unknown>,
@@ -862,8 +891,10 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
           return { version: typeof receipt.version === 'number' ? receipt.version : undefined, receipt }
         } catch (error) {
           if (attempt === 0 && error instanceof ApiError && error.status === 409) {
+            const before = snap
             snap = await fetchSnapshot(matterId)
-            continue
+            triggerWatch(matterId)
+            if (before.topic === snap.topic && JSON.stringify(before.extensions?.decision) === JSON.stringify(snap.extensions?.decision)) continue
           }
           throw error
         }
@@ -907,14 +938,9 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
           const guide = scenarioGuides[command.scenario]
           const config = {
             routes: guide.routes.slice(0, 2).map(r => ({ id: r.id, label: r.text, accepted: true })),
+            lean: null, assumption: '', reasons: [],
             conditions: guide.conditions.slice(0, 2).map(c => ({
-              id: c.id,
-              label: c.label,
-              options: c.values,
-              effects: guide.routes.slice(0, 2).flatMap(r => [
-                { routeId: r.id, option: 0 as const, effect: 'favor' as const },
-                { routeId: r.id, option: 1 as const, effect: 'against' as const },
-              ]),
+              id: c.id, label: c.label, options: c.values, reasonIds: [],
             })),
           }
           await postCommand(id, {
@@ -981,13 +1007,10 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
                 id: c.id,
                 label: c.label,
                 options: c.values,
-                effects: routes.flatMap(r => [
-                  { routeId: r.id, option: 0 as const, effect: 'favor' as const },
-                  { routeId: r.id, option: 1 as const, effect: 'against' as const },
-                ]),
+                reasonIds: [],
               }))
             : (prev?.conditions ?? []).filter(c => command.conditionIds.includes(c.id))
-          return { kind: 'decision_configure', config: { routes, conditions } }
+          return { kind: 'decision_configure', config: { routes, conditions, lean: null, reasons: [], assumption: '' } }
         })
         break
       }
@@ -1053,10 +1076,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
         await sendDecisionCommand(matterId, () => ({
           kind: 'decision_draft',
           stance: j.stance,
-          reasons: j.reasons.map(r => r.text),
-          conditions: j.conditions.map(c => c.text),
-          uncertainty: j.uncertainty,
-          confidence: j.confidence,
+          reason: j.reasons.map(r => r.text).join('；'),
           next: j.next,
         }))
         await sendDecisionCommand(matterId, () => ({ kind: 'decision_save' }))
@@ -1187,12 +1207,12 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
           reader = res.body.getReader()
           const parser = new P1SseParser()
 
+          let readPromise = reader.read()
           for (;;) {
-            // 既等网络 SSE 分块，也等本页命令/重试发出的本地唤醒。
+            // 本地唤醒复用未决读取，连续命令无需等待下一个网络分块。
             const localWake = queue.length > 0
               ? Promise.resolve<'wake'>('wake').then(v => { queue.shift(); return v })
               : new Promise<'wake'>(resolve => { wakeup = () => resolve('wake') })
-            const readPromise = reader.read()
             const raced = await Promise.race([
               readPromise.then(chunk => ({ kind: 'chunk' as const, chunk })),
               localWake.then(() => ({ kind: 'wake' as const })),
@@ -1203,20 +1223,12 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
                 yield refreshed
                 if (refreshed.type === 'gone') return
               }
-              // 等待正在进行的 reader.read()，避免并列创建第二个 read()
-              const chunk = await guard(readPromise, signal)
-              if (chunk.done) break
-              for (const frame of parser.push(chunk.value)) {
-                const events = await handleFrame(frame)
-                for (const ev of events) {
-                  yield ev
-                  if (ev.type === 'gone') return
-                }
-              }
               continue
             }
             wakeup = undefined
-            if (raced.chunk.done) break
+            if (raced.chunk.done) throw new TypeError('SSE closed')
+            readPromise = reader.read()
+            void readPromise.catch(() => {})
             for (const frame of parser.push(raced.chunk.value)) {
               const events = await handleFrame(frame)
               for (const ev of events) {
@@ -1352,6 +1364,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
   }
 
   return {
+    decisionStep,
     read: () => buildWorkspace(),
     openWorkspace: async (_onRetry, signal) => buildWorkspace(signal),
     execute,
@@ -1360,5 +1373,5 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}): OnlinePri
     exportWorkspace,
     clearOnlineWorkspace,
     changeExplanation,
-  }
+  } satisfies OnlinePrismClient & { decisionStep: typeof decisionStep }
 }

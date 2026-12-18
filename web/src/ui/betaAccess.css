@@ -146,3 +146,9 @@
 
 /* 内测版按开关隐藏的入口（见 betaHide.ts）。 */
 [data-prism-beta-hidden] { display: none !important; }
+.beta-decision { padding-block: .75rem; border-block: 1px solid currentColor; overflow-wrap: anywhere; }
+.beta-decision :is(summary,button) { cursor:pointer; min-height:44px; line-height:1.5; padding:10px 4px; }
+.beta-decision :is(form,label) { display:grid; gap:6px; min-width:0; }
+.beta-decision input { box-sizing:border-box; width:100%; min-width:0; font-size:16px; min-height:44px; background:transparent; border:1px solid currentColor; color:inherit; padding:6px; }
+.beta-decision button { color:inherit; text-decoration:underline; font-weight:600; }
+.beta-decision :focus-visible { outline:2px solid currentColor; outline-offset:2px; }
