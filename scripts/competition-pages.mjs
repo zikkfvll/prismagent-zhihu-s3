@@ -905,6 +905,9 @@ export async function buildCompetitionPages(root, output, { backend = 'legacy' }
       '<link rel="stylesheet" href="./v21/'+recallCss+'">'+(betaCss?'<link rel="stylesheet" href="./v21/'+betaCss+'">':'')+'</template>'+
       '<template id="'+name+'-body">'+body+'</template>'
   }
+  const startupTag = js => backend === 'p1'
+    ? `<script src="./v21/${put(js, 'js')}"></script>`
+    : `<script>${js}</script>`
   const home = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <title>PrismAgent · 认知勘探</title>
@@ -922,7 +925,7 @@ export async function buildCompetitionPages(root, output, { backend = 'legacy' }
 </div>
 ${template('desktop', desktop)}
 ${template('mobile', mobile)}
-<script>
+${startupTag(`
 (() => {
   const startup = document.getElementById('prism-startup')
   const message = startup.querySelector('p')
@@ -950,7 +953,7 @@ ${template('mobile', mobile)}
   loader.onerror = fail
   document.body.append(loader)
 })()
-</script>
+`)}
 </body></html>`
   await writeFile(join(output, 'index.html'), home)
   for(const [name,bytes] of assets){
