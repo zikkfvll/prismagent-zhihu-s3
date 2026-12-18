@@ -31,9 +31,12 @@ export function liveQuote(nowMs = Date.now()): Quote {
     : { version: LIVE_PRICE_VERSION, period: 'offPeak', miss: 100, hit: 2, output: 400 }
 }
 
-// 各车道参数与 D3 实测对齐：仅主路 body 开启思考，旁路/守卫/改写/任务关闭思考。
+// D3/R 内测档：主答与辅助车道均关闭思考，派生模型沿用相同的派发检查。
 export function liveModel(ctx: ModelContext, options: ApiOptions, disabled: () => boolean): Model {
-  const source = options.modelFor?.(ctx) ?? deepSeekModel({ thinking: ctx.lane === 'body' })
+  return guarded(options.modelFor?.(ctx) ?? deepSeekModel({ thinking: false }), ctx, options, disabled)
+}
+
+function guarded(source: Model, ctx: ModelContext, options: ApiOptions, disabled: () => boolean): Model {
   return {
     async *generate(req, signal, first) {
       try {
@@ -48,6 +51,6 @@ export function liveModel(ctx: ModelContext, options: ApiOptions, disabled: () =
     },
     discardReasoning() { source.discardReasoning() },
     ...(source.reasoningBytes && { reasoningBytes: req => source.reasoningBytes!(req) }),
-    ...(source.fork && { fork: enabled => source.fork!(enabled) }),
+    ...(source.fork && { fork: () => guarded(source.fork!(false), ctx, options, disabled) }),
   }
 }

@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { fakeModel } from '@prism/model/fake'
 import { connect, migrate } from '@prism/db'
-import { liveQuote } from '../src/adapters/live-model.ts'
+import { liveModel, liveQuote } from '../src/adapters/live-model.ts'
+import type { Model } from '@prism/model'
 import { maxActiveChats, providerConfig } from '../src/config.ts'
 import { Admission } from '../src/isolation/admission.ts'
 import { serve } from '../src/serve.ts'
@@ -47,6 +48,53 @@ test('liveQuote 按北京时间峰谷计价并在节假日与夜间切谷价', (
   // 2026-10-01 10:00 +08:00 (国庆节假日谷时)
   const holiday = liveQuote(Date.parse('2026-10-01T02:00:00Z'))
   assert.equal(holiday.period, 'offPeak')
+})
+
+test('内测五条车道与嵌套 fork 的实际请求均关思考，派发前重新检查开关与授权', async t => {
+  const requests: Record<string,unknown>[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)))
+    const frame = { id:'offline', choices:[{index:0,delta:{content:'ok'},finish_reason:'stop'}],
+      usage:{prompt_tokens:2,prompt_cache_hit_tokens:0,completion_tokens:1,total_tokens:3} }
+    return new Response(`data: ${JSON.stringify(frame)}\n\ndata: [DONE]\n\n`)
+  })
+  const previous = process.env.DEEPSEEK_API_KEY
+  process.env.DEEPSEEK_API_KEY = 'offline-test'
+  t.after(() => {
+    if (previous === undefined) delete process.env.DEEPSEEK_API_KEY
+    else process.env.DEEPSEEK_API_KEY = previous
+  })
+  const signal = new AbortController().signal
+  async function run(m: Model) {
+    let last
+    for await (const event of m.generate({system:'test',messages:[{role:'user',content:'test'}],
+      tools:[],maxTokens:32,effort:'high',timeoutMs:1000}, signal)) last = event.type
+    return last
+  }
+  for (const lane of ['body','side','guard','rewrite','task'] as const) {
+    let checks = 0, disabled = false, revoked = false
+    const m = liveModel({scope:{userId:'u',matterId:'m',topicRevision:1},lane,signal,runId:'r',
+      profile:lane === 'task' ? {mode:'task',tier:'quick',funding:'team'} : {mode:'chat',funding:'team'}},
+    {async beforeModel(ctx) {
+      checks++
+      assert.equal(ctx.lane,lane)
+      if (revoked) throw Error('revoked')
+    }}, () => disabled)
+    const fork = m.fork!(), nested = fork.fork!(true)
+    const before = requests.length
+    for (const model of [m,fork,nested]) assert.equal(await run(model),'done')
+    disabled = true
+    await assert.rejects(run(fork), /stale_authority/)
+    disabled = false
+    revoked = true
+    await assert.rejects(run(nested), /revoked/)
+    assert.equal(checks,5)
+    assert.equal(requests.length,before+3)
+  }
+  for (const req of requests) {
+    assert.deepEqual(req.thinking,{type:'disabled'})
+    assert.ok(!('reasoning_effort' in req))
+  }
 })
 
 test('Admission 支持全局 maxActiveChats=1：第二个并发访客立返 429', () => {
