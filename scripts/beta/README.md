@@ -12,7 +12,13 @@ mkdir -m 700 /私有路径/team
 node scripts/beta/manage.mjs invite /私有路径/team 5
 ```
 
-脚本用同一个 Git 提交构建前后端，未提交的页面和 API 改动不会进入发布包。发布包为 `output/beta-<12位提交号>.tar.gz`，不含 `.git`、本地依赖、测试输出、凭证或旧 worker 实现。只传发布包与 `control.json`，后者只存摘要，默认关闭。`invites.txt` 仅在本地私下分发，一人一码、一次使用，不截图、不进日志。保留浏览器 Cookie；清 Cookie 不可找回原身份。追加成员时保留原摘要和 `version`，原子替换控制文件；移除即撤权。不要在每次升级时重建控制文件。
+## 公开提交入口
+
+在支持 `public` 的版本上线后，关闭写入并原子替换权限为 0600 的控制文件，将 `stage` 设为 `public`，保留 `version` 和已授权的历史成员摘要。新环境可从 `{"enabled":false,"version":"v1","stage":"public","invites":[]}` 开始。用 `ops.sh open` 开启服务。公开模式无需创建或分发邀请。匿名 `GET /api/p1/access` 应返回 `open`，同源 `POST /api/p1/session` 分配独立访客，未经会话访问个人数据仍应返回 401。暂停时新访客看到暂停提示，已有访客只读。回退至不认识 `public` 的旧版本前，先恢复关闭状态的原控制文件。
+
+以浏览器 Cookie 识别访客。每个访客前两个新事项由团队付费，同一事项续聊不重复计数。换浏览器或清除 Cookie 会产生新身份。保留团队每日预算、IP 限流与并发限制。线上使用 systemd 加密凭据提供 `DEEPSEEK_API_KEY` 与独立的 `MODEL_CREDENTIAL_KEY`，禁止将它们写入前端或发布包。通过 `PUBLIC_ENTRY=1` 运行 `web/tests/beta-wire-pages.mjs` 可走公开入口的本机模拟流程。
+
+脚本用同一个 Git 提交构建前后端，未提交的页面和 API 改动不会进入发布包。发布包为 `output/beta-<12位提交号>.tar.gz`，不含 `.git`、本地依赖、测试输出、凭证或旧 worker 实现。只传发布包与 `control.json`，后者只存摘要，默认关闭。以下邀请分发说明仅适用于受限模式。`invites.txt` 仅在本地私下分发，一人一码、一次使用，不截图、不进日志。保留浏览器 Cookie；清 Cookie 不可找回原身份。追加成员时保留原摘要和 `version`，原子替换控制文件；移除即撤权。不要在每次升级时重建控制文件。
 
 ## 2. 首装（Linux，root）
 

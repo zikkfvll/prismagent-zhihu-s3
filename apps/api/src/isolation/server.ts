@@ -5,7 +5,7 @@ import { checkGate, DataError, type Db, type Session } from '@prism/db'
 import { maxActiveChats } from '../config.ts'
 import { decisionOptions } from '../decision/index.ts'
 import { features, type ApiOptions, type ModelContext } from '../routes/types.ts'
-import { access, issue, member, readControl, requireProxy, type BetaConfig, type Membership } from './access.ts'
+import { access, allowedMember, issue, member, readControl, requireProxy, type BetaConfig, type Membership } from './access.ts'
 import { Admission, deny, header } from './admission.ts'
 import { ratePersistence } from './journal.ts'
 import { rotateBackups } from './rotation.ts'
@@ -57,7 +57,7 @@ export async function isolate(db: Db, env: NodeJS.ProcessEnv, config: BetaConfig
     if (!actor) return false
     try {
       const control = readControl(controlFile)
-      return control.invites.includes(actor.invite) && (!write || control.enabled && control.version === actor.version)
+      return allowedMember(control,actor) && (!write || control.enabled && control.version === actor.version)
     } catch { return false }
   }
   const life = await lifecycle(db,database,journalDir,{

@@ -6,7 +6,7 @@ import { installBetaHiding } from './betaHide.ts'
 type Rt = { React: typeof import('react'); H: typeof createElement }
 
 type AccessPayload = {
-  mode: 'invite' | 'open' | 'legacy' | 'readonly'
+  mode: 'invite' | 'open' | 'legacy' | 'readonly' | 'paused'
   legacyOrigin?: string
   version?: string
   features?: { memory?: boolean; retrieval?: boolean; taskMode?: boolean; decisions?: boolean }
@@ -15,8 +15,8 @@ type AccessPayload = {
 type ViewState =
   | { kind: 'checking' }
   | { kind: 'ready'; readonly: boolean; isolated: boolean }
-  | { kind: 'invite'; revoked?: boolean }
-  | { kind: 'unavailable' }
+  | { kind: 'invite' }
+  | { kind: 'unavailable'; reason?: string }
 
 async function fetchJson<T>(url: string, signal: AbortSignal, init?: RequestInit): Promise<{ status: number; data?: T; retryAfter?: number }> {
   const res = await fetch(url, { ...init, signal, credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
@@ -76,12 +76,16 @@ export function BetaAccessGate({ React, H, children }: Rt & { children: ReactNod
         if (res.status === 403 && res.data?.error === 'access_revoked') {
           isolatedRef.current = true
           issuedRef.current = false
-          if (!closed) setView({ kind: 'invite', revoked: true })
+          if (!closed) setView({ kind: 'unavailable', reason: '当前访客的访问权限已收回。' })
           return
         }
         if (res.status !== 200 || !res.data) throw new Error('access')
         isolatedRef.current = true
         const state = res.data
+        if (state.mode === 'paused') {
+          setView({ kind: 'unavailable', reason: '服务暂时暂停，请稍后再试。' })
+          return
+        }
         if (state.mode === 'legacy') {
           if (state.legacyOrigin) {
             const url = new URL(state.legacyOrigin)
@@ -101,6 +105,10 @@ export function BetaAccessGate({ React, H, children }: Rt & { children: ReactNod
         if (state.mode === 'open' || state.mode === 'readonly') {
           if (!issuedRef.current) {
             const s = await fetchJson<void>('/api/p1/session', signal, { method: 'POST' })
+            if (s.status === 429) {
+              if (!closed) setView({ kind: 'unavailable', reason: '当前网络新访客较多，请稍等一分钟后重试。' })
+              return
+            }
             if (s.status !== 204) throw new Error('session')
             issuedRef.current = true
           }
@@ -163,14 +171,14 @@ export function BetaAccessGate({ React, H, children }: Rt & { children: ReactNod
       view.readonly && H('div', {
         className: 'prism-beta-banner',
         role: 'status',
-      }, '当前内测入口仅限查看：你可以继续浏览和导出已有记录，暂不支持新的写入。'),
+      }, '当前为只读模式，你可以继续浏览和导出已有记录。'),
       children)
   }
 
   if (view.kind !== 'invite') {
     return H('main', { className: 'prism-beta-gate', 'aria-live': 'polite' },
       H('section', { className: 'prism-beta-card' },
-        H('p', { role: 'status' }, view.kind === 'unavailable' ? '暂时无法确认内测访问权限，请稍后重试。' : '正在确认内测访问权限…'),
+        H('p', { role: 'status' }, view.kind === 'unavailable' ? view.reason ?? '连接失败，请稍后重试。' : '正在打开 PrismAgent…'),
         view.kind === 'unavailable' && H('button', {
           type: 'button', className: 'prism-beta-btn', onClick: () => setTick(n => n + 1),
         }, '重试')))
@@ -179,10 +187,8 @@ export function BetaAccessGate({ React, H, children }: Rt & { children: ReactNod
   return H('main', { className: 'prism-beta-gate' },
     H('section', { className: 'prism-beta-card', 'aria-labelledby': 'prism-beta-title' },
       H('span', { className: 'prism-beta-brand' }, 'PrismAgent · 内测版'),
-      H('h1', { id: 'prism-beta-title' }, view.revoked ? '访问权限已收回' : '进入内测'),
-      H('p', { className: 'prism-beta-desc' }, view.revoked
-        ? '当前浏览器的内测凭证已失效，如有新凭证可在下方重新输入。'
-        : '邀请凭证仅可领取一次。请在常用浏览器中打开，清除本站 Cookie 后将无法找回访客记录。'),
+      H('h1', { id: 'prism-beta-title' }, '进入内测'),
+      H('p', { className: 'prism-beta-desc' }, '邀请凭证仅可领取一次。请在常用浏览器中打开，清除本站 Cookie 后将无法找回访客记录。'),
       H('form', { autoComplete: 'off', onSubmit: submit },
         H('label', { htmlFor: 'prism-beta-invite' }, '邀请凭证'),
         H('input', {

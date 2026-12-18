@@ -93,7 +93,7 @@ export async function startBetaPreview({ dist, invites = 4, env: extra = {}, opt
   const run = await mkdtemp(join(dir, 'run-'))
   const codes = Array.from({ length: invites }, () => randomBytes(32).toString('base64url'))
   const control = join(run, 'control.json')
-  await writeFile(control, JSON.stringify({ enabled: true, version: 'v1', stage: 'team', invites: codes.map(hash) }), { mode: 0o600 })
+  await writeFile(control, JSON.stringify({ enabled: true, version: 'v1', stage: invites === 0 ? 'public' : 'team', invites: codes.map(hash) }), { mode: 0o600 })
   const env = {
     MODEL_MODE: 'fake', ZHIHU_MODE: 'fake', P2_ISOLATED: 'true', P1_DB_NAME: 'prism_p1_beta',
     P1_DB_PORT: process.env.P1_DB_PORT ?? '33134', P2_CONTROL_FILE: control, P2_TRUSTED_PROXY: '127.0.0.1',

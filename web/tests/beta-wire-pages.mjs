@@ -10,9 +10,10 @@ import { buildBetaPages } from '../../scripts/beta/build-pages.mjs'
 const out = resolve('output/playwright')
 const dist = join(out, 'dist')
 const topic = '毕业后读研还是直接工作？'
+const direct = process.env.PUBLIC_ENTRY === '1'
 test('隔离入口 → 勘探 → 引用 → 修改回答 → 本人确认路线与判断 → 刷新回看', async t => {
   await buildBetaPages(dist)
-  const p = await startBetaPreview({ dist, env: { FEATURE_DECISIONS: 'true' }, options: { modelFor: ledgerModelFor } })
+  const p = await startBetaPreview({ dist, invites: direct ? 0 : 4, env: { FEATURE_DECISIONS: 'true' }, options: { modelFor: ledgerModelFor } })
   t.after(() => p.close())
   const browser = await chromium.launch()
   t.after(() => browser.close())
@@ -26,6 +27,7 @@ test('隔离入口 → 勘探 → 引用 → 修改回答 → 本人确认路线
     page.on('request', r => {
       const url = new URL(r.url())
       if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/p1/')) errors.push(url.pathname)
+      if (direct && r.headers()['x-prism-invite']) errors.push('unexpected invite header')
       if (url.pathname.endsWith('/commands')) commands.push(r.postDataJSON())
     })
     page.on('response', r => { if (r.status() >= 400) errors.push([r.status(), new URL(r.url()).pathname]) })
@@ -45,11 +47,14 @@ test('隔离入口 → 勘探 → 引用 → 修改回答 → 本人确认路线
     const panel = page.locator('.prism-chat-coverage-panel')
     try {
       await page.goto(p.origin)
-      await page.getByLabel('邀请凭证').waitFor()
-      await shot('gate')
-      await page.getByLabel('邀请凭证').fill(p.invites[i])
-      await button('进入内测').click()
+      if (!direct) {
+        await page.getByLabel('邀请凭证').waitFor()
+        await shot('gate')
+        await page.getByLabel('邀请凭证').fill(p.invites[i])
+        await button('进入内测').click()
+      }
       await page.getByLabel('此刻的问题').waitFor()
+      if (direct) assert.doesNotMatch(await page.locator('body').innerText(), /内测|邀请码|邀请凭证/)
       assert.equal(await button('岔路实验室').count(), 0)
       const landscape = page.locator(width === 375 ? '.mobile-home-landscape img' : '.pdf-home .plate-img').first()
       await landscape.evaluate(img => img.decode())

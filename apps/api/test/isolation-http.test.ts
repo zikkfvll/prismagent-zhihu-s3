@@ -40,6 +40,47 @@ async function fixture(t: TestContext, options: ApiOptions = {}) {
   return {...core,matter,server,host,owner,root,get,post,send,flags}
 }
 
+test('公开入口无需邀请，每位访客独立，暂停和切回受限模式后不能继续写入',async t=>{
+  const {host,control,owner,tokens} = await fixture(t)
+  const path = base+'/session', address=ip()
+  const settings = {stage:'public' as const,invites:[hash(tokens[0])],operators:[]}
+  const start = () => http(host,path,{method:'POST',ip:address})
+  assert.equal((await start()).status,403)
+  control(settings)
+  assert.equal((await http(host,base+'/access')).body.mode,'open')
+  assert.equal((await http(host,base+'/matters')).status,401)
+  assert.equal((await http(host,path,{method:'POST',headers:{Origin:'https://example.test'}})).status,403)
+  assert.equal((await http(host,path,{token:tokens[1]})).status,400)
+  assert.equal((await http(host,base+'/access',owner)).body.mode,'open')
+  const [one,two]=await Promise.all([start(),start()])
+  const guests=[one,two].map(res=>{
+    assert.equal(res.status,204)
+    const value=res.headers['set-cookie']?.[0] ?? ''
+    assert.match(value,/^__Host-prism_beta=.*; Path=\/; Secure; HttpOnly; SameSite=Strict/)
+    return {ip:address,cookie:value.split(';')[0]}
+  })
+  const [a,b]=guests
+  assert.ok(a.cookie!==b.cookie)
+  assert.equal((await http(host,path,{...a,method:'POST'})).headers['set-cookie'],undefined)
+  const matter=randomUUID(), root=pathFor(matter)
+  const chat=()=>http(host,root+'/commands',{...a,body:command('chat',0,{text:first})})
+  assert.equal((await chat()).status,200)
+  assert.equal((await http(host,root,a)).status,200)
+  assert.equal((await http(host,root,b)).status,404)
+  assert.equal((await http(host,base+'/internal/traces?matterId='+matter,a)).status,403)
+  control({...settings,enabled:false})
+  assert.equal((await start()).status,503)
+  assert.equal((await http(host,base+'/access')).body.mode,'paused')
+  assert.equal((await http(host,base+'/access',a)).body.mode,'readonly')
+  assert.equal((await http(host,root,a)).status,200)
+  assert.notEqual((await chat()).status,200)
+  control()
+  assert.equal((await http(host,root,a)).status,403)
+  control({stage:'public',invites:[],operators:[]})
+  assert.equal((await http(host,base+'/access',owner)).status,403)
+  assert.equal((await http(host,root,a)).status,200)
+})
+
 test('isolated HTTP requires a trusted origin, one invitation and a host-only cookie, including repeated visits',async t=>{
   const {tokens,control,host,owner,env,root} = await fixture(t)
   const session = base+'/session'

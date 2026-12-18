@@ -243,7 +243,7 @@ export function mapP1Error(status: number, body: { error?: string } | null, retr
   if (status === 403) {
     if (code === 'access_revoked' || code === 'invite_required' || code === 'invite_used') {
       notifyBetaAccessCheck()
-      return new ApiError(403, { code: 'FORBIDDEN', message: '访问凭证已失效或未授权，请重新验证邀请码。', details: { reason: code } })
+      return new ApiError(403, { code: 'FORBIDDEN', message: '当前会话已失效或没有权限，请刷新页面后重试。', details: { reason: code } })
     }
     return new ApiError(403, { code: 'FORBIDDEN', message: '当前操作未获授权。', details: { reason: code } })
   }
@@ -261,10 +261,10 @@ export function mapP1Error(status: number, body: { error?: string } | null, retr
   if (status === 503) {
     if (code === 'read_only') {
       updateBetaFlags({ readonly: true })
-      return new ApiError(422, { code: 'RULE_VIOLATION', message: '当前内测入口仅供查看，暂不支持新写入。', details: { reason: 'read_only' } })
+      return new ApiError(422, { code: 'RULE_VIOLATION', message: '当前为只读模式，暂不支持新写入。', details: { reason: 'read_only' } })
     }
     if (code === 'disabled') {
-      return new ApiError(422, { code: 'RULE_VIOLATION', message: '该功能在内测版暂未开放。', details: { reason: 'disabled' } })
+      return new ApiError(422, { code: 'RULE_VIOLATION', message: '该功能暂未开放。', details: { reason: 'disabled' } })
     }
     return new ApiError(503, { code: 'UNAVAILABLE', message: '服务暂不可用，请稍后重试。', details: { reason: code } })
   }
@@ -686,9 +686,9 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
           sessionReady = true
           return
         }
-        if (data?.mode === 'invite' || data?.mode === 'legacy') {
+        if (data?.mode === 'invite' || data?.mode === 'legacy' || data?.mode === 'paused') {
           notifyBetaAccessCheck()
-          throw new ApiError(403, { code: 'FORBIDDEN', message: '请先输入有效邀请凭证进入内测。', details: { reason: 'invite_required' } })
+          throw new ApiError(403, { code: 'FORBIDDEN', message: '当前无法开始新的会话，请刷新页面。', details: { reason: 'invite_required' } })
         }
       }
       if (access.status === 403) {
@@ -1146,7 +1146,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
         break
       }
       default: {
-        throw new ApiError(422, { code: 'RULE_VIOLATION', message: '该功能在内测版暂未开放。', details: { reason: 'unsupported_in_beta' } })
+        throw new ApiError(422, { code: 'RULE_VIOLATION', message: '该功能暂未开放。', details: { reason: 'unsupported_in_beta' } })
       }
     }
 
@@ -1405,7 +1405,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     _signature: string,
     _action: ChangeExplanationAction,
   ): Promise<ChangeExplanation> {
-    return { confirmations: [], suggestions: [], notice: '内测版暂不提供 AI 变化解释，可直接核对上方程序差异。' }
+    return { confirmations: [], suggestions: [], notice: '可直接核对上方列出的差异。' }
   }
 
   return {
