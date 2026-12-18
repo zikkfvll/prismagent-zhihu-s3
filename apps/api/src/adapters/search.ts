@@ -66,7 +66,7 @@ export function searchEnabled(env: NodeJS.ProcessEnv) {
 export function searchConfig(env: NodeJS.ProcessEnv, o: WebSearchOptions = {}): SearchConfig {
   return {
     ttlMs: o.ttlMs ?? bounded(env.SEARCH_SOURCE_TTL_MS, 60_000, 1_000, 3_600_000),
-    maxQueries: o.maxQueries ?? bounded(env.SEARCH_MAX_QUERIES, 3, 1, 5),
+    maxQueries: o.maxQueries ?? bounded(env.SEARCH_MAX_QUERIES, 5, 1, 5),
     perQuery: o.perQuery ?? bounded(env.SEARCH_RESULTS_PER_QUERY, 5, 1, 10),
     maxSources: o.maxSources ?? bounded(env.SEARCH_MAX_SOURCES, 8, 1, 10),
     hourly: o.hourly ?? bounded(env.SEARCH_REQUESTS_PER_HOUR, 20, 1, 200),
@@ -99,10 +99,12 @@ function cleanUrl(raw: string) {
 }
 const wellFormed = (s: string) => s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
 
-function toOriginal(hit: Hit, query: string, ttlMs: number, now: number): Original | undefined {
+// 搜索摘要很长（实测可达数千字）。模型每读一条都会占用同一轮的输入额度，所以每条只留标题加开头一段。
+export const SOURCE_TEXT_LIMIT = 700
+export function toOriginal(hit: Hit, query: string, ttlMs: number, now: number): Original | undefined {
   let site: string, link: string
   try { site = hostOf(hit.originalUrl ?? ''); link = cleanUrl(hit.originalUrl!) } catch { return undefined }
-  const body = wellFormed([hit.title, hit.snippet].filter(Boolean).join('\n')).trim()
+  const body = Array.from(wellFormed([hit.title, hit.snippet].filter(Boolean).join('\n')).trim()).slice(0, SOURCE_TEXT_LIMIT).join('')
   if (!body || !hit.originalUrl) return undefined
   const id = 'ws_' + hit.canonicalKey.slice(0, 40)
   return {
@@ -336,8 +338,14 @@ export async function runSearch(cfg: SearchConfig, o: WebSearchOptions, env: Nod
     return { originals: [], view: v }
   }
 
-  // 知乎限站结果排前，同一页只留一条；片段只是线索，不当原话。
-  const ordered = hits.flat().sort((a, b) => Number(b.zhihu) - Number(a.zhihu))
+  // 知乎优先但不独占：按名次轮流取，每一名里知乎限站的排在不限站之前，这样名额有限时网页来源也有位置。
+  // 同一页只留一条；片段只是线索，不当原话。
+  const lanes = hits.filter(lane => lane.length).sort((a, b) => Number(b[0].zhihu) - Number(a[0].zhihu))
+  const ordered: typeof hits[number] = []
+  for (let rank = 0, more = true; more; rank++) {
+    more = false
+    for (const lane of lanes) if (lane[rank]) { ordered.push(lane[rank]); more = true }
+  }
   const seen = new Set<string>(), originals: Original[] = []
   const at = now()
   for (const { hit, query } of ordered) {

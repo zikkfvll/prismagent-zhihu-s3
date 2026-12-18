@@ -118,6 +118,8 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
     const {dialogue} = await history(ctx,matter,flags)
     const liveMode = isLive()
     const input = inputFor(current.id,liveMode)
+    // 这一轮带着用户批准后联网搜到的来源：告诉模型它们在材料里，先查再答，只用 s 代号引用，不凭记忆写外部事实。
+    if (settings.originals?.some(o => o.meta)) input.capability = '本轮已按用户批准联网搜索，结果放在材料里（s 代号）。回答涉及房价、薪资、政策等外部事实时，先用 search_materials 查材料（一到两次就够，每次换一个角度），随后立刻调用 answer，只用 s 代号引用；材料里没有的，如实说没查到，不要凭记忆补。搜索摘要只是线索，不是网页原话。'
     if (liveMode && profile.funding === 'personal') input.billing = { provider:'deepseek', billingAccountRef:'personal-' + digest(scope.userId).slice(0,32) }
     const publish = (event:Event) => {
       if (!signal.aborted || event.type === 'reset') ctx.publish({...event,runId,requestId})
@@ -159,7 +161,9 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
           const now = features(env)
           const stale = signal.reason === 'security_abort' || memory && !now.memory || (!!materials?.count || task?.local) && !now.retrieval
           return {scope,matterVersion,grantVersion:stale ? -1 : version,role:'main',canStartTask:true,canAffordSearch:false,
-            purposes:[...(now.taskMode && !task ? ['start_task' as const] : []),
+            // 这一轮是“已批准联网搜索”的回答轮（originals 有值，哪怕没搜到）：不再提供任何许可申请，
+            // 模型只能直接回答。否则它会拿着现成来源再要一次授权，或在被拒后用尽重试而交不出回答。
+            purposes:settings.originals !== undefined ? [] : [...(now.taskMode && !task ? ['start_task' as const] : []),
               ...(now.retrieval ? ['search' as const] : []),...(memory ? ['use_memory' as const] : [])],
             denied:[],reopened:[],continueRequested:false,remainingActions:400,allowedTools:allowed,
             tools:allowed.map(name => ({name,kind:'read' as const}))}

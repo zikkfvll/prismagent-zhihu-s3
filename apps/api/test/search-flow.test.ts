@@ -6,7 +6,7 @@ import { searchLedger } from '@prism/db'
 import { fakeProvider, type FakeOptions } from '@prism/search-mcp'
 import { sweepSearch } from '../src/adapters/search.ts'
 import type { ApiOptions } from '../src/routes/types.ts'
-import { barrier, first, fixture, listen, scripted } from '../testing/wiring.ts'
+import { barrier, first, fixture, listen, paragraph, scripted } from '../testing/wiring.ts'
 
 process.env.FEATURE_WEB_SEARCH = 'true'
 
@@ -278,6 +278,47 @@ test('跨用户隔离：他人的批准不能触发搜索，两人同号请求�
   }
 })
 
+test('名额有限时知乎优先但不独占：网页来源也要进入回答，知乎仍排在每一名的前面',async t => {
+  const rows = [
+    ...[1,2,3,4].map(n => ({ sourceId:'w'+n,url:`https://site${n}.example.com/p`,title:'博物馆周六网页来源'+n,snippet:'网页片段'+n })),
+    ...[1,2,3,4].map(n => ({ sourceId:'z'+n,url:`https://zhuanlan.zhihu.com/p/${n}`,title:'博物馆周六知乎来源'+n,snippet:'知乎片段'+n })),
+  ]
+  const r = await rig(t,{extra:{webSearch:{providers:() => [fakeProvider({provider:'deepseek',records:rows})],now:() => Date.now(),maxSources:4}}})
+  const reply = await r.ask()
+  const answer = await r.send({...second,searchApproval:reply.runId})
+  const titles = answer.search.sources.map((x:{title:string}) => x.title)
+  assert.equal(titles.length,4)
+  assert.ok(titles.some((x:string) => x.includes('网页来源')),'有网页来源：'+titles)
+  assert.ok(titles.some((x:string) => x.includes('知乎来源')))
+  assert.ok(titles[0].includes('知乎来源'),'同名次里知乎在前：'+titles)
+})
+
+test('搜索做完的那一轮不再提供任何许可申请：模型只能直接回答，不会再要一次授权，也不会因被拒而交不出回答',async t => {
+  const offered:string[][] = []
+  const r = await rig(t,{extra:{modelFor:({lane}) => lane === 'body' ? scripted(req => {
+    offered.push(req.tools.map(x => x.function.name))
+    return req.tools.some(x => x.function.name === 'request_permission') ? {name:'request_permission',args:{request}} : paragraph(req,'已按来源回答。')
+  }) : undefined}})
+  const reply = await r.send(first)
+  assert.equal(reply.reply.name,'request_permission')
+  assert.ok(offered[0].includes('request_permission'))
+  const before = offered.length
+  const answer = await r.send({...second,searchApproval:reply.runId})
+  assert.notEqual(answer.reply.name,'request_permission')
+  assert.ok(offered.length > before)
+  assert.ok(offered.slice(before).every(names => !names.includes('request_permission')),'同意后的轮次不含许可申请：'+JSON.stringify(offered.slice(before)))
+})
+
+test('每条来源只留标题加开头一段：很长的搜索摘要不会占满模型的输入额度',async t => {
+  const {toOriginal,SOURCE_TEXT_LIMIT} = await import('../src/adapters/search.ts')
+  const hit = {provider:'deepseek',sourceId:'x',canonicalKey:'k'.repeat(40),originalUrl:'https://news.example.com/a#1',title:'标题',snippet:'长'.repeat(5000),fetchedAt:1} as never
+  const original = toOriginal(hit,'词',1000,1)
+  assert.ok(original)
+  assert.equal(Array.from(original.text).length,SOURCE_TEXT_LIMIT)
+  assert.ok(original.text.startsWith('标题\n长'))
+  void t
+})
+
 test('搜索词清洗：站点算子、控制字符和过多的词被拒，不外发',async t => {
   const {cleanQueries} = await import('../src/adapters/search.ts')
   assert.deepEqual(cleanQueries(['  博物馆  周六 ','博物馆 周六'],3),['博物馆 周六'])
@@ -285,6 +326,7 @@ test('搜索词清洗：站点算子、控制字符和过多的词被拒，不�
   assert.equal(cleanQueries(['x'],3),undefined)
   assert.equal(cleanQueries(['博物馆\u0000周六'],3),undefined)
   assert.equal(cleanQueries(['甲乙','丙丁','戊己','庚辛'],3),undefined)
+  assert.equal(cleanQueries(['甲乙','丙丁','戊己','庚辛','壬癸','子丑'],5),undefined)
   assert.equal(cleanQueries([],3),undefined)
   assert.equal(cleanQueries('x',3),undefined)
   void t
