@@ -48,7 +48,7 @@ export const actions = {
   UPSTREAM_TIMEOUT:'reconcile', UPSTREAM_FAILED:'wait', UPSTREAM_EMPTY:'new_parameters',
   SITE_NOT_PERMITTED:'ask_user', ROBOTS_DISALLOW:'stop', UNSUPPORTED_FILTER:'new_parameters',
   SUMMARY_ONLY:'stop', INVALID_SOURCE:'stop', CANCELLED:'stop', DEADLINE:'stop', INVALID_INPUT:'new_parameters',
-  CIRCUIT_OPEN:'wait', TERMS_DENIED:'stop', TOO_LARGE:'stop',
+  CIRCUIT_OPEN:'wait', TERMS_DENIED:'stop', TOO_LARGE:'stop', PROVIDER_STOPPED:'ask_user',
 } as const
 export type ErrorCode = keyof typeof actions
 export class SearchError extends Error {

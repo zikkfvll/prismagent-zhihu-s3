@@ -53,6 +53,7 @@ interface RecordEntry {
   accounts:Balance[]
   receipt?:Usage
   amount?:number
+  local?:boolean
   frozen:boolean
 }
 
@@ -99,12 +100,12 @@ export function createLedger(limits: Limits) {
     const e = entry(scope,provider,requestId)
     return {
       requestId, provider, day:e.day, operation:e.op, calls:1, unit:'micro_cny' as const,
-      priceVersion:e.price.version, status:e.state === 'settled' ? 'reconciled' : 'estimated',
+      priceVersion:e.price.version, status:e.state === 'settled' && !e.local ? 'reconciled' : 'estimated',
       state:e.state, amount:e.amount ?? null, held:e.state === 'settled' ? 0 : e.held,
       usage:e.receipt ? {...e.receipt} : null, frozen:e.frozen,
     }
   }
-  function settle(scope: Scope, provider: string, requestId: string, proof?: Usage) {
+  function settle(scope: Scope, provider: string, requestId: string, proof?: Usage, local = false) {
     const e = entry(scope,provider,requestId)
     if (e.state === 'reserved') {
       for (const b of e.accounts) { b.reserved -= e.held; b.pending += e.held }
@@ -116,13 +117,20 @@ export function createLedger(limits: Limits) {
       const key = hash([e.account,usage?.providerReceiptId])
       let amount
       try { if (usage) amount = cost(e.price,e.op,usage) } catch { /* 不可信用量冻结 */ }
+      // 本地推算的账可由供应商回执确认；金额不同则冻结。
+      const confirms = !!e.receipt && e.local && !local && amount === e.amount
       if (!usage || amount === undefined || amount > e.held || (receipts.has(key) && receipts.get(key) !== requestId) ||
-        (e.receipt && hash(e.receipt) !== hash(usage))) {
+        (e.receipt && !confirms && hash(e.receipt) !== hash(usage))) {
         frozen.add(e.account)
         e.frozen = true
         deny('FROZEN')
       }
-      if (!e.receipt) {
+      if (confirms) {
+        receipts.set(key,requestId)
+        e.receipt = usage
+        e.local = false
+      } else if (!e.receipt) {
+        e.local = local
         receipts.set(key,requestId)
         for (const b of e.accounts) { b.pending -= e.held; b.settled += amount }
         e.state = 'settled'
