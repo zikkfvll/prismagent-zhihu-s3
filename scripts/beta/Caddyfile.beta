@@ -1,0 +1,27 @@
+https://beta.prism.dayjufen.top {
+	# TEMPORARY_IP_TLS
+	root * /opt/prismagent-api/current/pages
+	header {
+		Cache-Control "no-store"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "SAMEORIGIN"
+		X-Robots-Tag "noindex, nofollow"
+	}
+	@api path /api/p1/* /api/health
+	handle @api {
+		reverse_proxy 127.0.0.1:8790 {
+			header_up Host {http.request.hostport}
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-For {remote_host}
+			flush_interval -1
+			stream_timeout 15m
+		}
+	}
+	handle /api/* {
+		respond 404
+	}
+	handle {
+		file_server
+	}
+}

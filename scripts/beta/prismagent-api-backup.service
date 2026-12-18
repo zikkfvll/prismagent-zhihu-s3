@@ -1,0 +1,8 @@
+[Unit]
+Description=Cold backup of both invited beta databases
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/prismagent-api/current/scripts/beta/ops.sh backup
+TimeoutStartSec=30min
