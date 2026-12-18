@@ -5,6 +5,7 @@ import type { Db } from '@prism/db'
 import type { Boundary } from '../isolation/server.ts'
 import { sessionFor } from '../session/index.ts'
 import { commands } from './commands.ts'
+import { listMatters } from './ledger.ts'
 import { userId } from './store.ts'
 import { fail, features, type ApiOptions, type Command, type Context, type Event } from './types.ts'
 
@@ -100,13 +101,15 @@ export function routes(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,boundary?:
       }
       const match = /^\/api\/p1\/matters\/([\w-]{1,64})(?:\/(commands|turns|events|task\/([\w-]{1,64})))?$/.exec(req.url ?? '')
       const flags = req.url === '/api/p1/features'
-      if (!match && !flags) fail(404,'not_found')
+      const directory = req.url === '/api/p1/matters'
+      if (!match && !flags && !directory) fail(404,'not_found')
       const [,matterId,action,task] = match ?? []
       const post = action === 'commands' || action === 'turns'
       if (req.method !== (post ? 'POST' : 'GET')) fail(404,'not_found')
       const session = verified ?? (await sessionFor(db,req.headers.cookie,false,false)).session
       if (options.safety?.allow && !await options.safety.allow(req,session)) fail(403,'permission')
       if (flags) return json(res,200,features(env))
+      if (directory) return json(res,200,await listMatters(db,session,options,env))
       const owner = await userId(db,session)
       const command = post && await body(req,action === 'turns')
       const current = await db.selectFrom('matter').select('topic').where('owner_id','=',owner).where('matter_id','=',matterId).executeTakeFirst()

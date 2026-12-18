@@ -8,6 +8,7 @@ import { eraseExternal, invalidateMemory, memoryBinding, memoryCommand, recallMe
 import { listMaterials, revokedMaterials, materialCommand, type MaterialCommand } from '../adapters/materials.ts'
 import { maxActiveChats } from '../config.ts'
 import { boundaries, history } from './history.ts'
+import { projectLedger } from './ledger.ts'
 import { basicLimits } from './limits.ts'
 import { runtime, inputFor, quote, taskView } from './runtime.ts'
 import { acknowledge, advanceGrant, authorize, grantVersion, internal, key, read, receipt, requestDigest, runFor, target, text, userId, writeMessage } from './store.ts'
@@ -77,7 +78,8 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
       const local = {...ctx,db:tx}
       const matter = await read(local)
       if (scope.topicRevision !== matter.topic) throw new DataError('conflict')
-      const {answers} = await history(local,matter,flags)
+      const {answers,dialogue} = await history(local,matter,flags)
+      const {ledger,progress} = await projectLedger(local,matter,dialogue)
       const memory = memoryBinding(tx,session,scope,matter.messages.at(-1)?.id ?? 'none')
       const {rights,consentVersion} = flags.memory ? await memory.context() : {rights:denied,consentVersion:0}
       const memories = []
@@ -95,6 +97,7 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
         catch (err) { if (!(err instanceof DataError && err.code === 'not_found')) throw err }
       }
       return {matterId:matter.matterId,topic:matter.topic,version:matter.version,messages:matter.messages,answers,
+        ledger,progress,
         extensions:await options.snapshot?.(local),boundaries:await boundaries(local,matter),features:flags,memories,rights,consentVersion,
         materials:flags.retrieval ? await listMaterials(tx,scope) : [],tasks,
         revokedMaterials:flags.retrieval ? await revokedMaterials(tx,scope) : [],
