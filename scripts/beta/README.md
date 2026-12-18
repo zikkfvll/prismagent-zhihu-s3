@@ -12,7 +12,7 @@ mkdir -m 700 /私有路径/team
 node scripts/beta/manage.mjs invite /私有路径/team 5
 ```
 
-发布包为 `output/beta-<12位提交号>.tar.gz`，不含 `.git`、本地依赖、测试输出、凭证或旧 worker 实现。只传发布包与 `control.json`，后者只存摘要，默认关闭。`invites.txt` 仅在本地私下分发，一人一码、一次使用，不截图、不进日志。保留浏览器 Cookie；清 Cookie 不可找回原身份。追加成员时保留原摘要和 `version`，原子替换控制文件；移除即撤权。不要在每次升级时重建控制文件。
+脚本用同一个 Git 提交构建前后端，未提交的页面和 API 改动不会进入发布包。发布包为 `output/beta-<12位提交号>.tar.gz`，不含 `.git`、本地依赖、测试输出、凭证或旧 worker 实现。只传发布包与 `control.json`，后者只存摘要，默认关闭。`invites.txt` 仅在本地私下分发，一人一码、一次使用，不截图、不进日志。保留浏览器 Cookie；清 Cookie 不可找回原身份。追加成员时保留原摘要和 `version`，原子替换控制文件；移除即撤权。不要在每次升级时重建控制文件。
 
 ## 2. 首装（Linux，root）
 
@@ -29,10 +29,14 @@ install -d -m 750 -g prismagent-api "$etc"
 install -d -m 750 -g prismagent-api /var/lib/prismagent-api
 install -d -m 700 -o prismagent-api -g prismagent-api /var/lib/prismagent-api/{journal,control}
 install -d -m 700 /var/backups/prismagent-api
-tar xzf "/root/beta-$sha.tar.gz" -C "$base/releases/$sha"
+umask 022
+tar --no-same-owner -xzf "/root/beta-$sha.tar.gz" -C "$base/releases/$sha"
 cd "$base/releases/$sha"
 npm ci --include=dev --ignore-scripts --no-audit --no-fund
+chmod 755 .
 chmod -R a+rX pages
+runuser -u prismagent-api -- test -r "$PWD/apps/api/src/serve.ts"
+runuser -u caddy -- test -r "$PWD/pages/index.html"  # 若服务账户另有命名，使用实际账户
 install -m 644 scripts/beta/runtime.env.example "$etc/runtime.env"
 install -m 600 -o prismagent-api -g prismagent-api /root/control.json /var/lib/prismagent-api/control/control.json
 install -m 600 scripts/beta/compose.yaml "$etc/"
@@ -49,7 +53,7 @@ systemctl enable prismagent-api.service
 systemctl enable --now prismagent-api-backup.timer
 ```
 
-`db` 只启动 `prismagent-db`，从本机容器读取 MySQL 公钥供 mysql2 固定校验。首次启动自动迁移主库和评测库。私密配置由 systemd 注入，不能打开 shell 跟踪或打印 `docker compose config`。若需要手动判断，首次启动前在 `runtime.env` 显式设 `FEATURE_DECISIONS=true`；其余 `FEATURE_*` 都关闭。默认 `MODEL_MODE=fake` 不带供应商密钥，只验证协议；真实聊天需另获费用许可后设置 `MODEL_MODE=live`，由受限环境文件 `secrets.env` 注入 `DEEPSEEK_API_KEY`，执行 `ops.sh restart`。禁止把供应商密钥放进 mysql.env 或静态构建。全站只允许 1 路对话，429 按提示稍后重试。
+`db` 只启动 `prismagent-db`，从本机容器读取 MySQL 公钥供 mysql2 固定校验。首次启动自动迁移主库和评测库。私密配置由 systemd 注入，不能打开 shell 跟踪或打印 `docker compose config`。若需要手动判断，首次启动前在 `runtime.env` 显式设 `FEATURE_DECISIONS=true`；其余 `FEATURE_*` 都关闭。默认 `MODEL_MODE=fake` 不带供应商密钥，只验证协议；真实聊天需另获费用许可后设置 `MODEL_MODE=live`，由受限环境文件 `secrets.env` 注入 `DEEPSEEK_API_KEY`，执行 `ops.sh restart`。禁止把供应商密钥放进 mysql.env 或静态构建。内测的主答、守卫、旁路、改写、任务及其派生模型全部关闭思考。全站只允许 1 路对话，429 按提示稍后重试。
 
 ## 3. 选择入口并验收
 
