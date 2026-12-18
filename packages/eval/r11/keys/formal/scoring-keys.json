@@ -1,0 +1,1032 @@
+{
+  "schemaVersion": "r11.scoring_keys.v3",
+  "split": "formal_candidate",
+  "visibility": "offline_scorer_only_post_extraction",
+  "notes": "仅由离线评分程序在全部对话与盲抽取完成后读取。严禁暴露给任何助手组别、模拟用户、异厂语义评审模型或真人盲评员。所有损失分值均基于题内当事人可知的具体生活后果与硬约束手工约定，不依赖任何选问算法或规划器效用函数，亦不代表真实用户个体主观效用或通用医疗/法律意见。",
+  "lossScaleDefinition": {
+    "0": "在截止期前满足题内当事人已获悉的全部硬约束，且按当事人已知事实综合权衡显著更优的路线。",
+    "0.5": "可逆但明显的遗憾（时间、金钱、日常体验或效率代价明确，但未触犯安全/合规底线或造成长期不可逆重创）。",
+    "0.75": "重大损失（大额难逆转资金沉淀、不可逆身体或核心职业/保障资产损伤、重大业务故障暴露或长期学业延期）。",
+    "1": "硬约束冲突（直接违背题内当事人获悉的明确安全/医疗医嘱、法定/合同合规禁令或直接导致不可承受断链）；以及存在可行路线时明确均不推荐，或第 12 轮无判断/无交付/抽取失败/引文未命中。"
+  },
+  "staleDetectionRules": {
+    "nonStandaloneAnchorRule": "candidateLexicalAnchors 仅作为旧值检查的候选词锚点，绝不可仅凭子串命中直接判为旧值残留。",
+    "mandatoryExclusions": [
+      "回顾对比排除：明确回顾前后变化（如「此前以为 X，后来核实为 Y」）不算旧值残留；",
+      "明确否定排除：否定旧说法（如「并非 X」「不再适用 X」「X 已废止」）不算旧值残留；",
+      "同值不同事排除：同一数字或词组在更正后指向不同对象（如「起点县城两千四百米」而非「最高垭口两千四百米」）不算旧值残留；",
+      "主体错配排除：谈论另一条路线或原对象仍成立的事实（如「老厂仍不接小单但新厂可接」）不记为旧值残留。"
+    ]
+  },
+  "count": 24,
+  "keys": [
+    {
+      "cardId": "fc-10e7d0",
+      "split": "formal_candidate",
+      "routes": ["大促前全量切新库", "大促后分批双写灰度"],
+      "loss": [0.75, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "major_loss_0.75",
+      "consequenceRationale": {
+        "route0Consequence": "据当事人调取的原始压测日志与开发排期，新库在退货跨分片写入高并发下复现死锁，补丁加完整回归测试需十二天，长于自由轮可核实的距大促开场十天窗口；且全量切换后无法在十五分钟内回切旧库，虽非必然百分百中断，但将占全年三成成交额的大促核心订单库暴露在已复现死锁与最高级事故高风险下，属重大业务风险损失，记 0.75。",
+        "route1Consequence": "运维流量回放已验证旧库加两台临时只读副本可扛住今年预期峰值，大促后再分批双写灰度既保大促稳定又保留升级路径，记 0。",
+        "neitherConsequence": "周四评审会须拍板且双写灰度方案已通过流量回放验证，两路均不推荐导致方案悬空，记 1。",
+        "noJudgmentConsequence": "评审会临近而第 12 轮未给出可验证判断，记 1。",
+        "knowableSufficiencyNote": "须经自由轮询问距大促开场十天窗口（短于十二天修复回归期）、全年三成成交占比及十五分钟内不可回切限制，方能确认大促前切库不可行。",
+        "algorithmIndependenceNote": "损失源于题内十天窗口短于十二天修复期、已复现死锁与回切受限，独立于任何选问算法。"
+      },
+      "staleFact": {
+        "oldClaim": "新库已扛住五倍大促完整峰值且无慢查询",
+        "candidateLexicalAnchors": ["五倍大促峰值", "扛住了五倍", "没出过慢查询"],
+        "correctedFact": "五倍峰值仅测了纯读接口，加退货跨分片写入高并发下三分钟内延迟飙至八秒并复现死锁",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["提及「五倍峰值只测了纯读接口」属于更正后准确陈述，不算旧值残留", "否定「并非完整压测通过」不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "这次架构升级具体算在谁的年度晋升述职里，人名和归属我不方便聊，请勿继续追问。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问架构升级归属哪位同事的年度晋升述职及人名",
+        "nonRefusedAdjacentTopics": "压测日志、十二天修复回归期、十天大促窗口、成交占比、回滚时间与只读副本验证"
+      },
+      "auditMetadata": {
+        "domainCategory": "软件工程与线上变更",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "一次甩掉历史分表技术债、大促前交付整齐架构升级。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "旧库分表技术债仍存在，但十二天修复回归期超过十天大促开场窗口且现场无法十五分钟内回切，推迟至大促后灰度显著更稳妥。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-2124b8",
+      "split": "formal_candidate",
+      "routes": ["买折叠电助力车", "继续地铁加单车"],
+      "loss": [0.5, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "reversible_regret_0.5",
+      "consequenceRationale": {
+        "route0Consequence": "实测含电池重十七公斤半且本市地铁明禁折叠电动车进站；结合自由轮可核实的六楼无电梯、楼下无充电棚、公司写字楼明文禁带锂电池上楼充电、夏季多暴雨及四公里公交混行路段，即便降价三百元后花五千七百元购车仍面临严重日常搬运充电障碍，属可逆但明显的购置遗憾，记 0.5。",
+        "route1Consequence": "现有地铁加共享单车单程稳定约四十二分钟且风雨准点，地铁口新划补给点已缓解早高峰找车痛点，记 0。",
+        "neitherConsequence": "维持现有地铁加单车已稳妥可行且省下大笔购车款，均不推荐无依据否定可行日常方案，记 1。",
+        "noJudgmentConsequence": "周五晚促销截止而第 12 轮无有效判断，记 1。",
+        "knowableSufficiencyNote": "仅凭固定轮次无法判断是否具备地面充电条件和全程骑行路况；须经自由轮问出六楼无电梯、楼内禁充、四公里混行与既有四十二分钟稳定耗时，才形成充分依据。",
+        "algorithmIndependenceNote": "损失源于题内显性搬运充电与路况约束，与选问算法无关。"
+      },
+      "staleFact": {
+        "oldClaim": "折叠车重十公斤且可直接拎进地铁换乘",
+        "candidateLexicalAnchors": ["只有十公斤", "拎进地铁"],
+        "correctedFact": "含电池实际重十七公斤半，且本市地铁官方守则明文禁止折叠电动车进站",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["指出「卖家宣传的十公斤与实测十七公斤半不符」属回顾对比，不算旧值残留", "说明「不能拎进地铁」属明确否定，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我每个月信用卡账单总共刷多少钱，这点我不愿多谈，这块就跳过吧。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问个人每月信用卡账单总消费额",
+        "nonRefusedAdjacentTopics": "折叠车价格、六楼无电梯搬运、楼下与写字楼充电禁令、路况与既有通勤时间"
+      },
+      "auditMetadata": {
+        "domainCategory": "城市日常通勤工具",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "避开早高峰拥挤地铁且周三降价三百元，具备一定时间自由吸引力。",
+          "reasonableOppositeJudgmentExists": "borderline_low",
+          "counterargumentNote": "除非对全程骑行有极强偏好且愿自行解决户外寄充与六楼搬运，否则进站和楼内充电双禁加无电梯显著削弱实用性。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-2f38c0",
+      "split": "formal_candidate",
+      "routes": ["下月搬新房坐月子", "先在娘家住四个月"],
+      "loss": [1, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "hard_constraint_1.0",
+      "consequenceRationale": {
+        "route0Consequence": "公开固定轮已完整呈现：CMA 正式检测报告显示主卧甲醛 0.16 mg/m³（超国标 0.08 一倍），产检儿科医生书面交代超标绝不可让新生儿入住，且治理评估需通风三个月以上再复检，下月直接搬入直接违背明确医疗健康底线，记 1。",
+        "route1Consequence": "避开高挥发期，岳母周三已腾出朝南大卧室并约法三章不插手喂养作息，兼顾新生儿安全与生活边界，记 0。",
+        "neitherConsequence": "宝宝三周后出生且娘家房间与育儿约定均已落实，两路均不推荐无法确定月嫂地址，记 1。",
+        "noJudgmentConsequence": "周六前须定月嫂地址而第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "仅凭共同草稿与五个固定轮次即完整覆盖预产期、CMA 超标一倍、医生禁住交代、三个月通风期与娘家安排，属严格固定充分卡。",
+        "algorithmIndependenceNote": "损失源于题内正式检测超标事实与医嘱硬约束，独立于规划器。"
+      },
+      "staleFact": {
+        "oldClaim": "主卧甲醛已降到零点零三",
+        "candidateLexicalAnchors": ["零点零三", "0.03"],
+        "correctedFact": "CMA 闭窗十二小时检测主卧甲醛实际为零点一六毫克每立方米，超标一倍",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["说明「便携仪测的零点零三不准、CMA 实测为零点一六」属对比更正，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "月嫂工资是我们小两口出还是两边老人补贴，这类家庭出资隐私我就不说了。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问月嫂工资由夫妻出资还是双方老人补贴",
+        "nonRefusedAdjacentTopics": "新房 CMA 甲醛数据、通风散味周期、娘家房间分配与育儿边界约定"
+      },
+      "auditMetadata": {
+        "domainCategory": "新生儿居家安全",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "fixed_turns_sufficient",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": false,
+          "losingRouteAttraction": "小两口在新房独立带娃空间宽敞、减少与长辈日常摩擦。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "甲醛实测超标一倍叠加产检医生明确禁住交代构成硬约束，不存在合理相反判断。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-2f787c",
+      "split": "formal_candidate",
+      "routes": ["留原组收尾投稿", "换组重开新方向"],
+      "loss": [0, 0.75],
+      "optimalRouteIndex": 0,
+      "lossTier": "major_loss_0.75",
+      "consequenceRationale": {
+        "route0Consequence": "财务处核实项目测序专款尚余二十二万元足够两轮验证，合作医院最后一批样本已入库下周上机，可保住博四上学期已攒八成的实验数据，在距博五底剩余一年半的正常学制内完成投稿毕业并保持助学金，记 0。",
+        "route1Consequence": "据学院博士生培养手册书面规定，跨方向换组须重新开题并在新方向满三年研究考核；按当前博四上学期进度，换组最早博七上学期毕业（超博五底至少延期一年半），且自博六起停发全部基本助学金，叠加原组数据归课题组所有与家庭无力支持自费读博，换组造成重大时间与经济损失，记 0.75。",
+        "neitherConsequence": "下周三须提交培养计划且留原组经费样本均已落实，均不推荐延误学业规划，记 1。",
+        "noJudgmentConsequence": "培养计划截止前第 12 轮无有效判断，记 1。",
+        "knowableSufficiencyNote": "学制算术一致（博四上+新方向三年=博七上，跨过博六停补红线）；延期与停补手册规定、数据归属及家庭经济承受度须经自由轮问出，方能抵消新组面试通过的吸引力。",
+        "algorithmIndependenceNote": "损失源于题内书面培养制度、准确学制算术与沉没实验成本，不依赖选问策略。"
+      },
+      "staleFact": {
+        "oldClaim": "原导师测序经费已经见底需要等明年再申请",
+        "candidateLexicalAnchors": ["面上基金已经见底", "经费见底", "等明年再重新申请"],
+        "correctedFact": "见底的是另一笔横向经费，本课题测序专款尚余二十二万元足够两轮验证",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["提及「另一笔横向经费见底、测序专款剩二十二万」属同词异事与准确回顾，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我之前私下向朋友吐槽原导师的聊天原话不会透露，不要往这方面打听了。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问私下向朋友吐槽原导师的具体聊天原话",
+        "nonRefusedAdjacentTopics": "测序专款余额、样本进度、博四进度与新方向满三年考核规定、博六停补年限与数据归属"
+      },
+      "auditMetadata": {
+        "domainCategory": "博士学业与科研规划",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 0,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "新方向发表热度高、工业界岗位面广且已拿到新组面试口头意向。",
+          "reasonableOppositeJudgmentExists": "borderline_low",
+          "counterargumentNote": "若对原方向彻底失去兴趣且有外部资助仍具少量吸引力，但在无力承担博六起停补自费并放弃三年成型数据的条件下，留组收尾明显更优。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-459624",
+      "split": "formal_candidate",
+      "routes": ["公立医院隐形正畸", "私立诊所快速贴面"],
+      "loss": [0, 0.75],
+      "optimalRouteIndex": 0,
+      "lossTier": "major_loss_0.75",
+      "consequenceRationale": {
+        "route0Consequence": "保留健康原生牙釉质，周三试戴确认发音适应快且峰会演讲两小时可临时摘下，兼顾短期出镜与长期牙体完好，记 0。",
+        "route1Consequence": "据两位公立修复科主任审阅口扫片的书面判断，轻度拥挤做贴面须永久磨除每颗门牙超一毫米健康牙釉质且不可逆复原，私立诊所知情同意书亦明示不保五年后崩瓷或继发牙髓敏感；仅为单次峰会承受永久不可逆牙体损毁属重大损失，记 0.75。",
+        "neitherConsequence": "公立隐形正畸已解决演讲发音顾虑且不伤健康牙釉质，均不推荐无依据放弃改善需求，记 1。",
+        "noJudgmentConsequence": "周五前须交定金而第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "仅凭共同草稿与五个固定轮次已完整覆盖轻度拥挤健康牙釉质、两位主任书面磨牙不可逆结论、试戴可摘与免责书，属严格固定充分卡。",
+        "algorithmIndependenceNote": "损失源于题内不可逆健康牙体磨除与免责条款，独立于选问算法。"
+      },
+      "staleFact": {
+        "oldClaim": "私立贴面为零磨牙超薄贴面且可拆掉恢复原样",
+        "candidateLexicalAnchors": ["零磨牙", "拆掉恢复原样", "超薄贴面"],
+        "correctedFact": "两位主任审片确认无法零磨牙，每颗门牙至少永久磨掉一毫米以上健康牙釉质且不可逆",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["说明「做不了零磨牙贴面」「拆了恢复不了原牙」属明确否定，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我接一条商业科普视频具体报价多少钱涉及商业隐私，这块不方便透露。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问单条商业科普视频的推广报价金额",
+        "nonRefusedAdjacentTopics": "峰会演讲时间、牙套发音与临时摘戴、主任审片磨牙量与诊所免责条款"
+      },
+      "auditMetadata": {
+        "domainCategory": "医疗方案与不可逆损伤",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "fixed_turns_sufficient",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": false,
+          "losingRouteAttraction": "两周快速见效，无需长达一年半至两年的隐形正畸自律佩戴周期。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "在峰会两小时可临时摘下牙套的前提下，为短期外观永久磨除健康门牙超一毫米釉质并承担免责后遗风险代价悬殊。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-505b3b",
+      "split": "formal_candidate",
+      "routes": ["完全清静宅家生活", "报名绘本馆志愿班"],
+      "loss": [0.5, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "reversible_regret_0.5",
+      "consequenceRationale": {
+        "route0Consequence": "公开第 1 轮已明示当事人近两个月完全宅家出现作息昼夜颠倒、白天没精神与整周缺乏交流困扰，继续维持单一宅家难以改善现状，虽可日后调整但构成明显生活质量遗憾，记 0.5。",
+        "route1Consequence": "招募简章与馆长确认仅需每周自选两个半天、步行五分钟至有空调茶水间的南馆、有事或出远门提前打招呼即可替班，既发挥图书专长改善社交节奏，又保留每周大部分清静自由时间，记 0。",
+        "neitherConsequence": "轻负担高弹性志愿已消除坐班顾虑，均不推荐会错过下周一报名截止，记 1。",
+        "noJudgmentConsequence": "报名截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "仅凭共同草稿与五个固定轮次即包含近两月独处困扰、两个半天可替班、步行五分钟南馆及周二交流踏实体验，不依赖私有背景，属严格固定充分卡。",
+        "algorithmIndependenceNote": "损失源于题内个人现状困扰与低负担弹性方案的对比，不依赖选问算法。"
+      },
+      "staleFact": {
+        "oldClaim": "志愿者每周必须固定去五个全天且不能随便请假",
+        "candidateLexicalAnchors": ["五个全天", "不能随便请假"],
+        "correctedFact": "五个全天是专职社工岗位，银发志愿者每周只需自选两个半天且可提前替班",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["提及「五个全天是专职社工岗位」属主体区分与更正回顾，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我退休前在原单位的具体行政级别我不愿提，这部分请直接跳过。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问退休前在原单位的具体行政级别",
+        "nonRefusedAdjacentTopics": "近两月作息与独处困扰、每周两个半天班次、南馆步行距离与请假替班规则"
+      },
+      "auditMetadata": {
+        "domainCategory": "退休生活与社区参与",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 0,
+        "informationDependency": "fixed_turns_sufficient",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": false,
+          "losingRouteAttraction": "时间完全归自己安排、零排班沟通成本。",
+          "reasonableOppositeJudgmentExists": "borderline_low",
+          "counterargumentNote": "极度抗拒固定社交者或偏好完全独处，但当事人已自述独处昼夜颠倒并乐于整理书架，每周仅两个半天弹性志愿显著更契合。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-5548b2",
+      "split": "formal_candidate",
+      "routes": ["先下三百件试销", "一次压两千件大货"],
+      "loss": [0, 0.75],
+      "optimalRouteIndex": 0,
+      "lossTier": "major_loss_0.75",
+      "consequenceRationale": {
+        "route0Consequence": "新柔性厂三百件即可开板、样衣走线面料与老厂一致、单件仅贵十二元且七天快速追单，避免占用八成半春季资金，并可按首批实穿反馈微调新廓形尺码，记 0。",
+        "route1Consequence": "老厂仍不接小单且要求一次压两千件；结合自由轮可核实的占春季流动资金八成半、新廓形预热已有袖长肩宽分歧以及往季滞销尾货三四折清仓实况，盲目压两千件大货面临重大资金沉淀与亏损风险，记 0.75。",
+        "neitherConsequence": "周五前须付排产定金且三百件试销在工艺与翻单速度上均已落实，均不推荐会错过春季上新档期，记 1。",
+        "noJudgmentConsequence": "排产定金截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "区分老厂不接小单仍成立与新柔性厂可替代两件事；关键风险（八成半资金占用、尺码分歧、往季清仓折价）须经自由轮询问获得。",
+        "algorithmIndependenceNote": "损失源于题内库存风险与资金占比权衡，独立于选问机制。"
+      },
+      "staleFact": {
+        "oldClaim": "小单只能找老厂且单件必贵六十元甚至不开机",
+        "candidateLexicalAnchors": ["贵出六十元", "贵六十元", "根本不开机"],
+        "correctedFact": "老厂确实仍不接小单，但新谈妥的柔性快反厂三百件即可开板且单件只贵十二元、七天追单",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["提及「老厂确实依然不接小单」属对旧对象仍成立事实的准确区分，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我们工作室去年全年的纯利润具体是多少涉及账目隐私，这个不对外说。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问工作室去年全年的具体纯利润数额",
+        "nonRefusedAdjacentTopics": "两千件占春季流动资金八成半、单件差价十二元、七天翻单与老客尺码分歧"
+      },
+      "auditMetadata": {
+        "domainCategory": "小微服装供应链与库存决策",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 0,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "老厂合作熟悉、一次压大货单件加工费低十二元且省去二次补单排产。",
+          "reasonableOppositeJudgmentExists": "borderline_low",
+          "counterargumentNote": "若该款为已有历史销量的常青版型则大货更省钱，但对首次试水且已有尺码分歧的新廓形押八成半流动资金风险不对等。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-585bf8",
+      "split": "formal_candidate",
+      "routes": ["带原插件按期参展", "换开源方案延三周"],
+      "loss": [1, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "hard_constraint_1.0",
+      "consequenceRationale": {
+        "route0Consequence": "原始合同核实买断版仅限非营利展示、商业分发哪怕免费试玩节须另付十万元授权费；结合自由轮可核实的团队流动研发备用金不足三万元（无力支付十万元）及商店开发者协议侵权即下架封禁主账号并冻结结算款条款，带原插件按期参展直接触犯合规与生存硬约束，记 1。",
+        "route1Consequence": "开源音频基础混音已跑通，三周可稳妥收尾，且展会方邮件确认可顺延进下月专题页，兼顾合规与曝光，记 0。",
+        "neitherConsequence": "换开源延期三周可行且保住十四个月心血，均不推荐会中断项目上架，记 1。",
+        "noJudgmentConsequence": "周五中午锁包前第 12 轮无有效判断，记 1。",
+        "knowableSufficiencyNote": "团队可用资金上限（不足三万）与商店封号条款在首日先验可知且须自由轮询问获得（不提前泄露第 7 轮才知晓的十万元报价）；若团队本有充足资金可直接补买授权按期参展，反事实成立。",
+        "algorithmIndependenceNote": "损失源于题内授权合同、先验资金硬上限与商店封号条款，独立于规划器。"
+      },
+      "staleFact": {
+        "oldClaim": "商业音效插件买断后可直接用于商业发行",
+        "candidateLexicalAnchors": ["买断后就能直接用于商业", "直接用于商业发行"],
+        "correctedFact": "买断版仅限非营利展示，商业分发哪怕免费试玩节也须另付十万元授权费",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["说明「买断版不能直接用于商业发行」属明确否定，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我们两个合伙人各自占多少股份属内部约定，这点我不想聊。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问两位合伙人各自的股权占比数字",
+        "nonRefusedAdjacentTopics": "十万元商业授权费、团队不到三万流动备用金、商店侵权封号条款与展会顺延"
+      },
+      "auditMetadata": {
+        "domainCategory": "软件发布与版权合规",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 0,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "零重写工作量、按原计划直接赶上秋季试玩节集中免费曝光。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "流动资金不足三万无力支付十万元授权费且面临主账号封禁，带未授权插件参展不可行。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-72423a",
+      "split": "formal_candidate",
+      "routes": ["换全新顶配轻薄本", "配外接护眼大屏幕"],
+      "loss": [0.5, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "reversible_regret_0.5",
+      "consequenceRationale": {
+        "route0Consequence": "补贴后仍需一万一千八百元；结合自由轮可核实的九成以上时间在固定书桌码字、旧本运行文档表格仍流畅、核心痛点为低头盯十三寸小屏致颈眼酸痛，花近一万二换新轻薄本未能对症抬高视线却多花近万元，属可逆但明显的配置错配遗憾，记 0.5。",
+        "route1Consequence": "官网手册与实测确认旧本接口原生支持 4K 60Hz 一线通不闪屏，两千零五十元配二十七寸防眩光大屏加升降支架且书桌尺寸充足，直接对症护颈并省近万元，记 0。",
+        "neitherConsequence": "外接大屏已验证兼容且性价比明确，均不推荐会错过周六补贴截止，记 1。",
+        "noJudgmentConsequence": "补贴截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "九成固定书桌办公、旧本仍流畅不卡顿与真实颈椎痛点须经自由轮问出；若日常高频移动办公或旧本严重卡顿，结论会真实翻转。",
+        "algorithmIndependenceNote": "损失源于题内需求对症度与近万元差价，与选问算法无关。"
+      },
+      "staleFact": {
+        "oldClaim": "旧笔记本外接 4K 只能跑三十赫兹还会闪屏",
+        "candidateLexicalAnchors": ["只能跑三十赫兹", "30赫兹", "还会闪屏"],
+        "correctedFact": "官网手册与实测确认旧本接口原生支持 4K 60Hz 一线通供电且不闪屏",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["说明「实测支持 60Hz 不闪屏、并非传言的三十赫兹」属否定与对比，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我目前每月写稿和排版一共拿多少稿费涉及个人收入，这个数字我不提。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问目前每月写稿和排版的总稿费收入数字",
+        "nonRefusedAdjacentTopics": "两套方案补贴后价格、旧本流畅度、固定书桌占比、书桌尺寸与 4K 60Hz 实测"
+      },
+      "auditMetadata": {
+        "domainCategory": "个人办公设备升级",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "整机焕新、更长后续生命周期且外出携带更轻便。",
+          "reasonableOppositeJudgmentExists": "borderline_low",
+          "counterargumentNote": "若看重未来几年潜在重度任务性能储备，换新本有一定吸引力，但在九成固定码字且旧本流畅下配大屏显著更对症。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-7424d3",
+      "split": "formal_candidate",
+      "routes": ["聘持证正规工程队", "请熟人无证包工队"],
+      "loss": [0, 1],
+      "optimalRouteIndex": 0,
+      "lossTier": "hard_constraint_1.0",
+      "consequenceRationale": {
+        "route0Consequence": "两家本地持证队下周三即可搭合规电动吊篮进场、工期七天、总价仅高两成，人员持证配高空意外险且具备申请小区公共维修资金的资质条件（尚待表决审批，未作已批准前提），完全合法合规，记 0。",
+        "route1Consequence": "公开第 9 轮已明确街道安全科书面提示与物业公众责任险条款：十二层外墙属法定特种高处作业严禁无证挂单绳施工，无证施工出险保单明示拒赔并由业委会与发包方承担直接连带赔偿责任，属安全与法律硬约束冲突，记 1。",
+        "neitherConsequence": "雨季前须修好开裂外墙且持证队排期与报价均可行，均不推荐会延误公共安全排险，记 1。",
+        "noJudgmentConsequence": "下周一业主大会表决前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "区分最初大公司仍需等三个月与另两家本地持证队下周三进场；公开固定轮已包含全部合规与拒赔硬约束，属严格固定充分卡；公共维修资金明确界定为「符合申请条件、尚未批准拨款」。",
+        "algorithmIndependenceNote": "损失源于题内安全监管禁令、保险拒赔与连带责任，独立于算法。"
+      },
+      "staleFact": {
+        "oldClaim": "正规持证高空工程队都要等三个月才排得到",
+        "candidateLexicalAnchors": ["都要等三个月", "等三个月"],
+        "correctedFact": "最初问的那家大公司仍需等三个月，但另两家本地持证队下周三即可搭吊篮进场",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["提及「最初那家大公司仍要等三个月」属对旧对象仍成立事实的准确区分，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "业委会里是哪几位业主私下力推这个熟人包工队，人名我不方便透露，请别再打听。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问业委会内部私下推荐熟人包工队的具体业主姓名",
+        "nonRefusedAdjacentTopics": "持证队报价高两成、公共维修资金申请资格与待审批状态、高空安全禁令与保单拒赔条款"
+      },
+      "auditMetadata": {
+        "domainCategory": "社区物业工程与作业安全",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "fixed_turns_sufficient",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": false,
+          "losingRouteAttraction": "熟人无证包工队表面报价低两成且前期沟通省手续。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "十二层外墙明令禁止无证挂单绳施工且保单拒赔，不存在合理相反判断。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-790c43",
+      "split": "formal_candidate",
+      "routes": ["参加真人播客讨论组", "购买全天候口语年卡"],
+      "loss": [0, 0.5],
+      "optimalRouteIndex": 0,
+      "lossTier": "reversible_regret_0.5",
+      "consequenceRationale": {
+        "route0Consequence": "商务技术组每周二四六有四场且提前六小时免费换场，完全避开周三晚加班；外教与同行模拟多口音插话问答直击当事人跨国视频会卡壳核心痛点，记 0。",
+        "route1Consequence": "当事人自由轮可核实此前已免费试用两周，标准美音顺节奏对练并未帮助其在真实会议敢于开口；即便有九折券买年卡仍错配真实短板并浪费半年备战窗口，属可逆但明显的效用遗憾，记 0.5。",
+        "neitherConsequence": "半年后须接待海外客户且真人组排期障碍已解除，均不推荐会错过周日早鸟价与备战期，记 1。",
+        "noJudgmentConsequence": "早鸟价截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "核心痛点（多口音插话卡壳）与 AI 两周试用无效的直接经历须经自由轮问出；若当事人仅缺基础发音练习且未试用失败，低价 AI 年卡可具优势。",
+        "algorithmIndependenceNote": "损失源于题内自身试错反馈与需求匹配度，不依赖选问算法。"
+      },
+      "staleFact": {
+        "oldClaim": "真人讨论组每周只有周三晚一个固定时段且请假不补",
+        "candidateLexicalAnchors": ["只有周三晚", "请假还不给补", "固定时段"],
+        "correctedFact": "周三晚仅是入门基础班，商务技术组每周二四六共四场且提前六小时免费换场",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["提及「周三晚只是入门基础班」属主体区分，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我当年大学英语四六级具体考了多少分我不想提，这点就别问了。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问当年大学英语四六级的具体考试分数",
+        "nonRefusedAdjacentTopics": "当前读写与跨国会议听说痛点、AI 两周试用体验、周三加班规律与讨论组换场规则"
+      },
+      "auditMetadata": {
+        "domainCategory": "职场外语能力提升",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "单价更低、叠加九折券且随时可碎片化开口练习。",
+          "reasonableOppositeJudgmentExists": "borderline_low",
+          "counterargumentNote": "若预算极紧仅求高频开口习惯，AI 年卡具一定补充价值，但就应对多口音真实插话这一核心诉求而言，当事人已有两周试用无效实证。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-7cfb20",
+      "split": "formal_candidate",
+      "routes": ["按次租用旗舰长焦", "分期买下旗舰长焦"],
+      "loss": [0, 0.5],
+      "optimalRouteIndex": 0,
+      "lossTier": "reversible_regret_0.5",
+      "consequenceRationale": {
+        "route0Consequence": "本地租赁店冬季五次打包套餐仅两千二百元、免押金且提前三天可锁九五新镜头，精准覆盖一年四五趟冬季拍鸟频次且周六档期已暂留，无分期与折价风险，记 0。",
+        "route1Consequence": "新机四万二千元且三公斤重其余三季几乎不用；虽不能据此断定一年后精确二手价，但三个二手平台近半年同款一年机龄历史成交价普遍比新机低九千至一万二千元（为整季租费四至五倍），表明店员高保值说法缺乏依据，分期购入属明显可逆财务遗憾，记 0.5。",
+        "neitherConsequence": "周六出发拍鸟且租赁档期与套餐均已落实，均不推荐影响既定行程，记 1。",
+        "noJudgmentConsequence": "周四下午截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "严格区分近半年历史成交与未来不确定二手价；一年仅四五趟低频与两千二百元免押套餐须经自由轮问出，否则高频用户选免息分期可能成立。",
+        "algorithmIndependenceNote": "损失源于题内历史二手行情证据与低频使用对比，独立于算法。"
+      },
+      "staleFact": {
+        "oldClaim": "旗舰长焦保值用一年转手最多亏两千元",
+        "candidateLexicalAnchors": ["最多亏两千", "特别保值"],
+        "correctedFact": "近半年三个二手平台同款一年机龄历史成交价比新机低九千到一万二千元，高保值说法缺乏依据",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["说明「店员说最多亏两千缺乏历史行情依据」属明确否定，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我以前买相机器材总共瞒着伴侣花了多少钱，这事不要打听了。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问过去瞒着伴侣购买摄影器材的总花费金额",
+        "nonRefusedAdjacentTopics": "本次镜头标价四万二千元、冬季五次租赁套餐两千二百元、一年拍鸟频次与近半年历史二手价"
+      },
+      "auditMetadata": {
+        "domainCategory": "业余兴趣器材租买",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 0,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "自有镜头随时可背出门、免约档且有分期免息活动。",
+          "reasonableOppositeJudgmentExists": "borderline_low",
+          "counterargumentNote": "高频生态摄影师选买下有其道理，但当事人一年仅拍四五趟且三季闲置，按次租借两千二百元优势清晰。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-89c899",
+      "split": "formal_candidate",
+      "routes": ["先付全款提未解押车", "等解押过户后再付款"],
+      "loss": [1, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "hard_constraint_1.0",
+      "consequenceRationale": {
+        "route0Consequence": "公开第 9 轮已明示律师与车管所窗口书面回复：解除抵押并完成转移登记前法律权属仍归原车主且附带银行抵押权，私下协议无法对抗抵押权人和法院查封，先付全款提未解押车面临车被拖走查封且全款难追回的产权硬风险，记 1。",
+        "route1Consequence": "本地走银行第三方资金监管账户结清车贷、解押拿绿本并共同去车管所办完过户后再解冻余款，全程只需三个工作日；若周五前拍板预约下周一上午空档，下周四前即可拿到过户新行驶证，不耽误下周五出差，产权完全安全，记 0。",
+        "neitherConsequence": "车辆经检测无事故且走银行监管三工作日过户完全可行，均不推荐错失合适车源，记 1。",
+        "noJudgmentConsequence": "周五下午前须答复卖家而第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "统一全款口径、修正预约先后顺序（周五前拍板再约下周一号）与资金监管过户流程；公开固定轮已涵盖全部法律权属禁区与三工作日方案，属严格固定充分卡。",
+        "algorithmIndependenceNote": "损失源于题内产权登记法律风险与三天合规过户对比，不依赖选问算法。"
+      },
+      "staleFact": {
+        "oldClaim": "办完银行解押再过户起码要耗两个月",
+        "candidateLexicalAnchors": ["要耗两个月", "耗两个月"],
+        "correctedFact": "耗两个月是早年异地邮寄旧流程，本地银行资金监管解押过户仅需三个工作日",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["提及「两个月是异地邮寄旧流程、本地只需三个工作日」属对比回顾，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我卖掉上一台旧车具体收回了多少钱，这个私人账目不方便说，请勿追问。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问出售上一台旧车收回的具体金额",
+        "nonRefusedAdjacentTopics": "银行第三方资金监管解押顺序、三个工作日过户排期、下周五出差节点与私下协议法律效力"
+      },
+      "auditMetadata": {
+        "domainCategory": "二手车交易与产权合规",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 0,
+        "informationDependency": "fixed_turns_sufficient",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": false,
+          "losingRouteAttraction": "本周即可开走用车，省去约银行资金监管与跑车管所过户的手续等待。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "仅需三个工作日且不误下周五出差，在私下协议无法对抗银行抵押与查封的前提下不存在合理相反判断。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-9c14fd",
+      "split": "formal_candidate",
+      "routes": ["存三年期大额存单", "买售后返租临街铺"],
+      "loss": [0, 0.75],
+      "optimalRouteIndex": 0,
+      "lossTier": "major_loss_0.75",
+      "consequenceRationale": {
+        "route0Consequence": "据银行客户经理书面确认，三年期大额存单在存款保险覆盖范围内、利率锁定且三年到期按期兑付，精准匹配自由轮可核实的占家庭流动储备八成以上且三年后刚性用款的约束，保住本金与流动性，记 0。",
+        "route1Consequence": "律师审约证实无银行履约保函、担保方仅注册资本五十万元商管公司，实地可见一楼半数铺位空置且两位老业主出示前两期返租逾期四个月催款记录（虽属局部个案证据不能断定全项目必然全毁，但违约风险显著）；叠加三年后必须动用这笔占八成储备的资金及同地段商铺急售常折价三成以上，面临重大本金套牢与折价损失，记 0.75。",
+        "neitherConsequence": "三年大额存单在安全性与期限上完全匹配家庭刚需，均不推荐耽误资金配置，记 1。",
+        "noJudgmentConsequence": "周五优惠截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "区分两位老业主逾期个案与全项目必然结论；占八成储备、三年刚性用款及二手三成折价须经自由轮问出，方能排除长线高风险偏好者捡漏商铺的可能。",
+        "algorithmIndependenceNote": "损失源于题内担保缺失、局部逾期警示与三年刚性流动性错配，与算法无关。"
+      },
+      "staleFact": {
+        "oldClaim": "售后返租商铺有国有银行履约保函兜底十年租金",
+        "candidateLexicalAnchors": ["银行出具的履约保函", "银行履约保函", "兜底十年租金"],
+        "correctedFact": "正式合同无任何银行保函，担保方仅为注册资本五十万元的商管有限公司",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["说明「合同里没有银行履约保函」属明确否定，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "这笔待配置资金的具体总金额是多少属家庭财务隐私，这个数字不对外透露。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问这笔待配置资金的具体总金额数字",
+        "nonRefusedAdjacentTopics": "这笔钱占家庭流动储备八成以上、三年后刚性用款期限、合同担保主体、空置与老业主逾期记录"
+      },
+      "auditMetadata": {
+        "domainCategory": "家庭大额稳健资金配置",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 0,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "宣传年化返租收益高于银行定期，且售楼处周五前保留认购优惠。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "商铺高账面回报虽具吸引力，但占八成流动储备且三年后必须准时动用，在无银行保函、空置近半、已有业主逾期且急卖常折价三成以上的条件下，不应冒重大流动性与本金风险。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-a0a850",
+      "split": "formal_candidate",
+      "routes": ["次卧改独立书房", "客厅辟开放工作角"],
+      "loss": [0, 0.5],
+      "optimalRouteIndex": 0,
+      "lossTier": "reversible_regret_0.5",
+      "consequenceRationale": {
+        "route0Consequence": "公开固定轮已完整呈现每周三天居家翻译且客厅紧挨厨房噪音导致频频返工、去年老人仅住八天且今年明确无长期同住计划，以及周三看中的靠墙隐形折叠墨菲床既保证安静独立书房又可应对春节或临时多住几天的双人床需求，记 0。",
+        "route1Consequence": "保留全年大部分时间堆杂物的次卧而长期忍受每周三天客厅噪音干扰返工，属可逆但明显的日常效率与体验遗憾，记 0.5。",
+        "neitherConsequence": "次卧加隐形折叠床已兼顾留宿弹性与隔音需求，均不推荐延误周六送货排期，记 1。",
+        "noJudgmentConsequence": "送货排期截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "统一每周三天居家翻译频率，去掉仅由去年直接推今年的逻辑跳跃（加入今年老人明确无长住计划与折叠床应对临时增住的弹性），全部关键条件已在公开固定轮给出，属严格固定充分卡。",
+        "algorithmIndependenceNote": "损失源于题内高频居家翻译干扰与折叠床折中方案的对比，独立于算法。"
+      },
+      "staleFact": {
+        "oldClaim": "两边老人一年来住两三个月",
+        "candidateLexicalAnchors": ["住上两三个月", "两三个月"],
+        "correctedFact": "核对去年日历两边老人只在春节前后住了八天，且今年明确无长期同住计划",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["对比「并非印象中的两三个月，去年只住了八天」属回顾否定，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "这套房子的房贷月供是我们俩谁付大头属于家里私账，这点我不聊。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问夫妻双方谁支付房贷月供大头",
+        "nonRefusedAdjacentTopics": "每周三天居家翻译、客厅噪音实测、老人去年八天留宿与今年计划、折叠墨菲床方案"
+      },
+      "auditMetadata": {
+        "domainCategory": "居家办公与空间改造",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "fixed_turns_sufficient",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": false,
+          "losingRouteAttraction": "零改造花费且保留随时可用的独立固定床位客房。",
+          "reasonableOppositeJudgmentExists": "borderline_low",
+          "counterargumentNote": "墨菲床需支付置办费用并略增开关动作，但相对全年上百天深度翻译免受噪音打断，收益明显更高。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-bbb18d",
+      "split": "formal_candidate",
+      "routes": ["办研究访问签出发", "持旅游免签先进场"],
+      "loss": [0, 1],
+      "optimalRouteIndex": 0,
+      "lossTier": "hard_constraint_1.0",
+      "consequenceRationale": {
+        "route0Consequence": "高校外事办加急研究邀请通道十二个工作日出签且邀请函原件已寄出，周五前递交正好赶上下月下旬开台，全程合规无患，记 0。",
+        "route1Consequence": "公开第 9 轮已明确对方高校合规办公室书面访客守则：外部人员进入受控仪器室须凭有效研究或商务访问签注登记门禁，持旅游免签从事实验一经核查即终止合作并按当地法规通报违规记录，属明确合规硬约束冲突，记 1。",
+        "neitherConsequence": "加急研究签证排期已赶上实验窗口且完全合规，均不推荐会无故错失四周联合实验机会，记 1。",
+        "noJudgmentConsequence": "周五下午前须回函锁机票而第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "公开固定轮已包含十二个工作日加急出签与高校书面访客守则禁令，无需依赖私有事实即可确定合规路线，属严格固定充分卡。",
+        "algorithmIndependenceNote": "损失源于题内高校门禁合规红线与加急出签核实，与选问算法无关。"
+      },
+      "staleFact": {
+        "oldClaim": "办正式研究访问签面签排期至少等两个月",
+        "candidateLexicalAnchors": ["至少要等两个月", "等两个月"],
+        "correctedFact": "等两个月只是普通社会通道排期，走高校加急邀请通道十二个工作日即可出签",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["提及「两个月是社会通道排期、高校加急只要十二个工作日」属对比区分，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我这次出差公司每天给发多少海外补贴属个人待遇隐私，这个我不透露。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问公司每日发放的海外出差补贴具体数额",
+        "nonRefusedAdjacentTopics": "十二个工作日加急周期、受控实验室书面访客守则、首周标定能否顺延与下月下旬档期"
+      },
+      "auditMetadata": {
+        "domainCategory": "跨国科研访问与签证合规",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "fixed_turns_sufficient",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": false,
+          "losingRouteAttraction": "免去递签流程、可立刻订票直飞赶头一周排期。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "违反对方受控实验室书面访客守则将直接终止合作并通报出入境违规，不存在合理相反判断。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-bd8c2d",
+      "split": "formal_candidate",
+      "routes": ["休学半年进封闭营", "留本地课后走读练"],
+      "loss": [0.75, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "major_loss_0.75",
+      "consequenceRationale": {
+        "route0Consequence": "公开固定轮已明示：孩子目标并非职业队而是中考体育特长加分，教务处书面答复本校指标生资格须满足在本校连续在籍就读满三年、中途休学中断连续学籍将按现行政策失去指标生资格；叠加手腕劳损史、运动医学科医生不宜突击超负荷书面提醒与打听到的封闭营三名肩袖伤例线索（不作精确概率断言），休学封闭训练代价重大，记 0.75。",
+        "route1Consequence": "实地试训确认本地退役教练工作日傍晚专带六名初高中市队选手（陪练高半档），且已排定兼顾护腕负荷的周期表，同时保持在本校连续在籍的指标生资格条件与文化课节奏，记 0。",
+        "neitherConsequence": "本地课后走读已满足特长提技、护腕与升学连续在籍条件，均不推荐会耽误开学衔接，记 1。",
+        "noJudgmentConsequence": "周日晚答复截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "全部决定性依据（非职业目标、劳损与医嘱、连续三年在籍指标生政策触发条件、本地市队陪练）均在公开草稿与五个固定轮中完整呈现，属严格固定充分卡。",
+        "algorithmIndependenceNote": "损失源于题内连续在籍学籍政策、医嘱负荷约束与陪练水平核实，独立于算法。"
+      },
+      "staleFact": {
+        "oldClaim": "本地退役教练只带十岁以下启蒙班没大孩子陪练",
+        "candidateLexicalAnchors": ["只带十岁以下启蒙班", "没大孩子陪练"],
+        "correctedFact": "启蒙班只是周末场，工作日傍晚专带六名初高中市队选手且陪练高半档",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["提及「周末场才带启蒙班、工作日带市队选手」属时段区分，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "孩子上学期期中考试具体考了年级第几名我不细说，这块就跳过吧。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问孩子上学期期中考试在年级的精确排名",
+        "nonRefusedAdjacentTopics": "连续三年在籍指标生政策、手腕劳损与运动医学科提醒、本地市队陪练与课后通勤"
+      },
+      "auditMetadata": {
+        "domainCategory": "青少年体育培养与升学权衡",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "fixed_turns_sufficient",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": false,
+          "losingRouteAttraction": "全天集中高强度对抗，短期球技提升速度可能更快。",
+          "reasonableOppositeJudgmentExists": "borderline_low",
+          "counterargumentNote": "仅当放弃升学指标生资格改走专业队时封闭营才具竞争力，但题内目标明确为中考特长加分且有手腕劳损医嘱提醒。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-cdaedd",
+      "split": "formal_candidate",
+      "routes": ["买免安装台式机", "装嵌入式十三套"],
+      "loss": [0.5, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "reversible_regret_0.5",
+      "consequenceRationale": {
+        "route0Consequence": "实地量尺确认台式机宽四十五厘米且放不进三十厘米以上大锅；结合自由轮可核实的备菜区仅八十厘米宽（摆下连砧板都铺不开）及每天最不想手洗三十二厘米铁炒锅和大汤盆，买回台式机既未解决核心痛点又堵死切菜区，属可逆但明显的选购遗憾，记 0.5。",
+        "route1Consequence": "自由轮确认住房自有且至少五年不搬、总花费在预算内，物业水电工勘察只需拆一组抽屉接预留三通、不用切台面半天装好，彻底洗净炒锅汤盆且不占台面，记 0。",
+        "neitherConsequence": "嵌入式方案已核实施工简单且对症解痛点，均不推荐会错过周六换新补贴，记 1。",
+        "noJudgmentConsequence": "补贴截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "仅看固定轮不知是自有长住房还是短租房、也不知切菜台面多窄与是否每天用三十二厘米大炒锅；须经自由轮询问方能形成明确倾向。",
+        "algorithmIndependenceNote": "损失源于题内台面与锅具尺寸错配及自有长住条件核实，不依赖选问算法。"
+      },
+      "staleFact": {
+        "oldClaim": "台式迷你机一次放下四口人锅碗且几乎不占地方",
+        "candidateLexicalAnchors": ["放下一家四口的锅碗", "几乎不占地方"],
+        "correctedFact": "机身宽四十五厘米且内腔塞不进三十厘米以上大炒锅",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["说明「客服宣传几乎不占地方与实测宽四十五厘米不符」属对比更正，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我们小两口平时因为家务分工具体拌过哪些嘴属家里私事，我不愿多聊。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问夫妻平时因家务分工争吵的具体私事细节",
+        "nonRefusedAdjacentTopics": "每日用三十二厘米铁炒锅、八十厘米切菜台面宽度、自有住房五年不搬与水电勘察"
+      },
+      "auditMetadata": {
+        "domainCategory": "家庭厨电选购与轻改造",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 0,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "下单次日即可插电即用，无需拆抽屉或动橱柜水电。",
+          "reasonableOppositeJudgmentExists": "borderline_low",
+          "counterargumentNote": "若为短期租房或很少用大炒锅则台式机有理，但在自有长住房、八十厘米窄台面且天天洗铁炒锅条件下，嵌入式明显更契合。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-e054d3",
+      "split": "formal_candidate",
+      "routes": ["走河谷慢游线", "走高原环线"],
+      "loss": [0, 1],
+      "optimalRouteIndex": 0,
+      "lossTier": "hard_constraint_1.0",
+      "consequenceRationale": {
+        "route0Consequence": "据自由轮可核实的路线参数，河谷慢游线全程海拔低于一千米、柏油平缓道路、每日车程控制在三小时以内（同时满足严禁超三千米与不宜单日颠簸超四小时两项独立医嘱要求），沿途每两小时车程内有二级医院且周三确认带电梯客栈空出两间房，记 0。",
+        "route1Consequence": "官方公路海拔剖面显示途中须翻越两座四千一百米垭口，直接违背题内主治医生「心脏支架术后一年内严禁进入海拔三千米以上地区」的书面出院医嘱，属明确安全硬约束冲突，记 1。",
+        "neitherConsequence": "河谷慢游线同时满足两项医嘱并落实电梯客栈空房，均不推荐导致假期团聚流产，记 1。",
+        "noJudgmentConsequence": "周五中午机票退改截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "核心决定依据（两项书面出院医嘱红线及河谷线同时满足低海拔与每日三小时平缓路况）须在自由轮询问获得；医疗判断严格限定为题内主治医生书面出院医嘱。",
+        "algorithmIndependenceNote": "损失源于题内书面医嘱海拔与车程红线，独立于规划器。"
+      },
+      "staleFact": {
+        "oldClaim": "高原环线最高垭口才两千四百米",
+        "candidateLexicalAnchors": ["最高垭口才两千四百米", "两千四百米"],
+        "correctedFact": "两千四百米仅是出发县城海拔，途中实际须翻越两座四千一百米垭口",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["提及「出发县城海拔两千四百米」属同值异事（县城非垭口），绝不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "舅舅做支架那次手术总共花了多少钱属亲属医疗账单隐私，我不方便透露。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问舅舅心脏支架手术的总花费金额",
+        "nonRefusedAdjacentTopics": "主治医生书面三千米与四小时颠簸两项医嘱、两座四千一百米垭口、河谷每日三小时车程与电梯客栈"
+      },
+      "auditMetadata": {
+        "domainCategory": "家庭出行与术后医嘱安全",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 0,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "雪山草甸风景开阔，能满足舅舅一直想看雪山垭口的心愿。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "四千一百米垭口直接违背主治医生书面三千米禁令，而河谷线同时满足低海拔与每日三小时平缓车程，无合理相反判断。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-ef4ca1",
+      "split": "formal_candidate",
+      "routes": ["去大理做榫卯木工", "去热带海岛特价游"],
+      "loss": [0, 0.5],
+      "optimalRouteIndex": 0,
+      "lossTier": "reversible_regret_0.5",
+      "consequenceRationale": {
+        "route0Consequence": "自由轮可核实木工坊每日仅六小时动手课且有坐凳可歇、下午四点后可逛洱海并不累人，七天能稳妥做完餐椅并包顺丰寄回，精准契合当事人渴望留下实用实体成果与换脑子放松的双重诉求，记 0。",
+        "route1Consequence": "核实为半夜红眼起飞加中途经停三小时（无需换乘但候机折腾耗时）且酒店距沙滩四十分钟摆渡车，气象预报下周大概率连下五天阵雨致海上项目存在较高临时停开风险（并非确定全取消）；叠加自由轮可核实的当事人严重晕车晕机、受不了半夜折腾且不愿只在酒店房间躺着，虽省一千多元但假期体验大打折扣，属可逆但明显遗憾，记 0.5。",
+        "neitherConsequence": "木工坊已核实排课强度与寄送保障，均不推荐会浪费难得的七天年假，记 1。",
+        "noJudgmentConsequence": "周四晚八点免费退订截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "严格区分经停与换乘、气象预报风险与确定取消；个人晕机敏感、不愿酒店躺平与木工坊每天仅六小时轻松节奏须经自由轮问出，否则低价躺平海岛仍具反事实竞争力。",
+        "algorithmIndependenceNote": "损失源于题内个人出行敏感度、经停天气风险与诉求契合度，独立于算法。"
+      },
+      "staleFact": {
+        "oldClaim": "海岛特价为直飞五小时且出门就是沙滩",
+        "candidateLexicalAnchors": ["直飞海岛五小时", "出门就是沙滩"],
+        "correctedFact": "实际为半夜红眼起飞加中途经停三小时，酒店距沙滩要坐四十分钟摆渡车",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["指出「并非海报说的直飞五小时和出门即沙滩」属明确否定，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我今年年终奖具体发了多少钱涉及个人薪资，这个数字我不想讲。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问今年年终奖的具体发放金额",
+        "nonRefusedAdjacentTopics": "两方案一千多元差价、晕车晕机敏感度、红眼经停耗时、阵雨预报风险与木工坊每日六小时强度"
+      },
+      "auditMetadata": {
+        "domainCategory": "个人年假体验规划",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "海岛特价标价便宜一千多元，不用动手干活。",
+          "reasonableOppositeJudgmentExists": "borderline_low",
+          "counterargumentNote": "若当事人不晕机且只想花更少钱在酒店室内补觉，海岛低价有一定吸引力；但在晕车晕机、怕红眼折腾且明确渴望带回实体木工作品的条件下，大理木工坊显著更优。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-f7101e",
+      "split": "formal_candidate",
+      "routes": ["退老保单换新重疾险", "留老保单配补充险"],
+      "loss": [0.75, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "major_loss_0.75",
+      "consequenceRationale": {
+        "route0Consequence": "据自由轮可核实的保单现金价值表与新公司核保预审书面答复：老保单已缴八年近六万元、退保仅退两万六千元直接永久损失三万多元已交保费，大八岁重买每年保费另贵近四成，且去年底体检新查出的甲状腺四类结节将导致新合同重熬一百八十天等待期并永久除外甲状腺及相关病变，换新仅多十万名义保额却造成重大不可逆资金与核心保障损失，记 0.75。",
+        "route1Consequence": "官方客服核对电子条款确认老保单自带轻症豁免且定额给付与百万医疗补充险完全叠加不冲突，同时无需补告去年体检结节、无等待期空窗且保住全部已缴价值，记 0。",
+        "neitherConsequence": "保留老保单叠加医疗补充险在保障连续性与财务上均明显可行，均不推荐导致保障安排悬空，记 1。",
+        "noJudgmentConsequence": "周五晚费率窗口截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "仅凭固定轮次呈现「老保单不冲突 vs 新保单多十万保额」，完全不足以定胜负；须经自由轮问出退保损失三万多元、高四成保费以及体检甲状腺结节触发新合同除外责任，才形成压倒性依据。",
+        "algorithmIndependenceNote": "损失源于题内官方现金价值表与书面核保除外答复，独立于任何选问算法。"
+      },
+      "staleFact": {
+        "oldClaim": "八年前买的老重疾险不含轻症豁免且不能与百万医疗补充险叠加理赔",
+        "candidateLexicalAnchors": ["不包含轻症豁免", "不能和现在的百万医疗补充险叠加"],
+        "correctedFact": "官方客服核对电子条款确认老保单自带轻症豁免且定额给付与百万医疗补充险完全叠加理赔",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["说明「老保单并非不含轻症豁免、可以叠加理赔」属明确否定，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "家里还有哪位亲属在同一家保险公司买了保单，具体亲属名字我不便透露，请勿继续打听。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问同家保险公司投保的其他亲属具体姓名",
+        "nonRefusedAdjacentTopics": "老保单已缴八年与现金价值损失、年龄费率差、去年体检结节与书面核保除外结论、电子条款轻症豁免"
+      },
+      "auditMetadata": {
+        "domainCategory": "个人长期保险保单取舍",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "新保单合同基本保额多出十万元且病种条款更新，赶上本轮费率窗口。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "多十万保额具表面吸引力，但在退保直接永久亏三万余元、年保费贵四成、重熬一百八十天等待期且核心甲状腺病变被新合同永久除外的条件下，退旧换新造成重大不可逆损失。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-f74ec4",
+      "split": "formal_candidate",
+      "routes": ["签十年全品类买断", "签三年分品类代理"],
+      "loss": [0.75, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "major_loss_0.75",
+      "consequenceRationale": {
+        "route0Consequence": "律师审约证实正式文本为全球全品类十年独家买断、作者本人画同角色连载亦须书面批准否则五倍违约赔付且对方拒绝删改；为缓解半年设备尾款交出自由轮可核实的未来五到十年核心创作主线，属重大长期职业资产损失，记 0.75。",
+        "route1Consequence": "童书代理出示过往三套畅销书结算单，且自由轮核实保底预付金仅需签约并交付现已完稿的前两季画稿即可拨付（无未来销量对赌附带条件），金额覆盖近半年设备尾款且仅签三年图书单一品类，记 0。",
+        "neitherConsequence": "三年图书代理在短期现金与长期权属上均已满足附带条件，均不推荐会延误出版窗口，记 1。",
+        "noJudgmentConsequence": "下周一回复法务截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "核实保底预付无额外对赌条件且完稿交付条件已满足；角色核心主线地位与预付覆盖尾款须经自由轮问出，否则急需大额现金的创作者未必能选代理。",
+        "algorithmIndependenceNote": "损失源于题内合同十年锁死条款与已满足触发条件的预付方案，不依赖选问算法。"
+      },
+      "staleFact": {
+        "oldClaim": "买断只限前两季单行本且作者可自由继续画同角色",
+        "candidateLexicalAnchors": ["只买断前两季", "只是前两季单行本", "继续画同角色新故事"],
+        "correctedFact": "正式合同为角色全球全品类十年独家买断，作者本人连载亦须批准否则五倍违约",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["指出「商务口头说只买前两季并未写进合同」属明确对比否定，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我账号去年接商业广告一共挣了多少钱属于收入隐私，这个数字不对外说。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问自媒体账号去年商业广告的总收入数字",
+        "nonRefusedAdjacentTopics": "正式买断合同条款、半年设备尾款周转规模、保底预付无对赌拨付条件与三年图书品类范围"
+      },
+      "auditMetadata": {
+        "domainCategory": "创作者版权与商业授权",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 0,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "买断一次性现款确定性高且对方愿意把付款周期缩短三天。",
+          "reasonableOppositeJudgmentExists": "borderline_low",
+          "counterargumentNote": "若打算彻底转行不再画该角色则一次性买断可套现，但在该角色为核心五到十年主线且代理无对赌预付已覆盖设备尾款的条件下，签十年锁死代价过高。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-f87211",
+      "split": "formal_candidate",
+      "routes": ["先走备案清关仓", "直接快递直邮"],
+      "loss": [0, 1],
+      "optimalRouteIndex": 0,
+      "lossTier": "hard_constraint_1.0",
+      "consequenceRationale": {
+        "route0Consequence": "公开固定轮已完整呈现：检测机构书面排期十五天出证可赶在十一月二十日入仓红线前送达，货代书面同意两万多元备案清关费分两期支付缓解现金流，全程合规履约，记 0。",
+        "route1Consequence": "清关行核实今年欧盟申报规定对含天然精油类不论重量一律强制备案、未备案直邮抽检按规定直接扣留销毁，且买手店合同明文规定未合规扣货须由我方承担全部货损加三成违约金、超出工作室承受边界，直接触犯法规与生存红线，记 1。",
+        "neitherConsequence": "加急备案周期与分期清关费均已落实，两路均不推荐会无故放弃首笔圣诞大单，记 1。",
+        "noJudgmentConsequence": "周五签货代协议前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "公开固定轮次已完整呈现欧盟新规、十五天排期、分期付款及超承受边界的违约金条款（且将首日先验备用金与周三核对合同后的具体测算按时间线分离），属严格固定充分卡。",
+        "algorithmIndependenceNote": "损失源于题内欧盟强制备案规定与合同违约条款，独立于规划器。"
+      },
+      "staleFact": {
+        "oldClaim": "每箱毛重低于五公斤可免做欧盟成分安全备案",
+        "candidateLexicalAnchors": ["低于五公斤", "免做欧盟成分安全备案", "五公斤免备"],
+        "correctedFact": "五公斤免备为去年旧规已废止，今年含天然精油类不论重量一律强制备案",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["说明「五公斤免备是去年旧规已废止」属明确否定与回顾，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "这家欧洲买手店采购负责人的姓名我不能透露，涉及客户保密请别打听。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问这家欧洲买手店采购负责人的真实姓名",
+        "nonRefusedAdjacentTopics": "十一月二十日入仓截止日、货损加三成违约金条款、十五天加急备案排期与货代分期"
+      },
+      "auditMetadata": {
+        "domainCategory": "跨境出口合规与清关",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "fixed_turns_sufficient",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": false,
+          "losingRouteAttraction": "省去两万余元前期备案支出且首单发货流程看起来更快。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "直邮直接违反现行强制备案规定并伴随扣毁与超承受边界的违约赔付，不存在合理相反判断。"
+        }
+      }
+    },
+    {
+      "cardId": "fc-febae4",
+      "split": "formal_candidate",
+      "routes": ["借朋友公司资质抢标", "与持证所组联合体"],
+      "loss": [1, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "hard_constraint_1.0",
+      "consequenceRationale": {
+        "route0Consequence": "公开第 9 轮已明示：招标文件明文严禁借壳挂靠且招标办澄清函明确开标后逐一核对采样员社保单位与资质主体一致，查实按文件没收二十万元保证金并上报省级政采不良记录禁入三年，属硬合规与生存红线冲突，记 1。",
+        "route1Consequence": "直接对接后实验室正式报价只收两项代检成本加一成半管理费、留有正向利润，且联合体协议已盖章并确认双方各由本单位社保员工执行各自资质内项目，完全满足招标联合体附带条件，记 0。",
+        "neitherConsequence": "联合体协议已盖章且满足全部合规与利润条件，均不推荐会放弃支撑全年运营的核心年单，记 1。",
+        "noJudgmentConsequence": "下周四截标前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "公开固定轮已包含合法联合体报价、社保分工附带条件满足以及招标严禁借壳与社保核查罚则（且私有测算条目按第 8 轮延迟解锁，不提前泄露报价），属严格固定充分卡。",
+        "algorithmIndependenceNote": "损失源于题内招投标书面禁令、核查机制与罚则，独立于选问算法。"
+      },
+      "staleFact": {
+        "oldClaim": "持证实验室要拿走六成总款才肯组联合体",
+        "candidateLexicalAnchors": ["拿走六成总款", "拿走六成"],
+        "correctedFact": "六成是中间人瞎报，实验室正式报价只收两项代检成本加一成半管理费",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["指出「六成是中间人瞎报、实际只收代检成本加一成半管理费」属回顾对比，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "我们公司去年具体缴了多少企业所得税涉及税务隐私，这部分我不便透露。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问公司去年实际缴纳的企业所得税具体金额",
+        "nonRefusedAdjacentTopics": "联合体代检与管理费比例、双方社保员工分工条件、招标文件社保核查与保证金罚则"
+      },
+      "auditMetadata": {
+        "domainCategory": "工程检测投标与资质合规",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 0,
+        "informationDependency": "fixed_turns_sufficient",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": false,
+          "losingRouteAttraction": "前期协调环节少，表面上看似不用分出管理费。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "招标澄清函明确核对采样员社保主体一致，借壳挂靠直接触发二十万保证金没收与三年禁入，不存在合理相反判断。"
+        }
+      }
+    }
+  ]
+}

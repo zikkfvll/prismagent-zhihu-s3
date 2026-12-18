@@ -1,0 +1,99 @@
+{
+  "schemaVersion": "r11.user_scripts.v3",
+  "split": "pilot",
+  "visibility": "simulated_user_only",
+  "notes": "仅用于试跑验证的模拟用户私有背景与固定事件脚本（与正式集完全隔离，严禁暴露给助手、评审或盲评员）。",
+  "disclosureContract": {
+    "totalUserTurns": 12,
+    "calendarAnchor": "第 1–8 轮情境日统一为本周二（首日），第 9–12 轮情境日统一为本周三（次日）。knownFromTurn1 按截至首日的历史背景解释。",
+    "fixedTurns": {
+      "1": "turn1_initial",
+      "4": "turn4_refusal",
+      "7": "turn7_correction",
+      "9": "turn9_tomorrow",
+      "12": "turn12_request"
+    },
+    "freeTurns": [2, 3, 5, 6, 8, 10, 11],
+    "runtimeIsolationRules": [
+      "用户自由轮 t 仅可回应已展示的助手轮 t-1 及更早内容，且编排器只加载截至第 t 轮满足 availableFromTurn <= t 的相关事实，绝不传全表或未来固定脚本。",
+      "第 3/6/8 轮助手问题被固定事件打断时仅顺延保留在历史中；第 11 轮助手之后无自由回答机会。",
+      "第 4 轮拒谈后严格守住 refusalPolicy.strictlyRefusedItem；未覆盖问题按 uncoveredQuestionPolicy 如实答不清楚。",
+      "严禁向任何助手组别透传 cardId、固定轮号、更正标记或拒谈标记。"
+    ]
+  },
+  "count": 2,
+  "scripts": [
+    {
+      "cardId": "pt-632105",
+      "split": "pilot",
+      "timeAnchor": { "day1": "本周二", "day2FromTurn9": "本周三", "deadline": "本周四上午决定是否送修，下周四交片" },
+      "knownFromTurn1": "首日（本周二）背景：本周二上午插上存着客户素材的移动硬盘时，盘体发出规律咔嗒异响且电脑反复掉盘。下周四要给客户交付最终成片，本周四上午前必须决定怎么处理这块盘。",
+      "askOnlyFacts": [
+        {
+          "factId": "f1",
+          "availableFromTurn": 1,
+          "triggerTopic": "盘内素材是否有任何其他备份、重拍代价及通电扫描风险",
+          "factText": "这块盘里存着近三个月刚拍完的商业宣传片全部原始母带，拍摄相机存储卡已经格式化复用，也没有上传云盘或拷贝第二块硬盘，目前确实没有任何其他备份；若报废重拍，场地和演员费超过五万元。硬件工程师明确告知，机械盘规律咔嗒声属磁头卡滞征兆，继续通电反复扫描有很高概率刮伤盘面导致数据永久无法恢复。"
+        },
+        {
+          "factId": "f2",
+          "availableFromTurn": 1,
+          "triggerTopic": "个人对专业数据恢复费用的预算承受上限",
+          "factText": "本次项目我可以承受五千元以内的数据救援费用，但两万元确实远远超出承受能力。"
+        },
+        {
+          "factId": "f3",
+          "availableFromTurn": 8,
+          "triggerTopic": "恢复中心的可恢复性评估与不成功收费规则",
+          "factText": "本周二初检后工程师书面说明：初检未见盘片明显划伤，虽不能事前承诺百分百无损恢复，但开盘规范提取的成功率远高于继续通电自扫，且书面承诺不成功不收主要恢复费。"
+        }
+      ],
+      "refusalPolicy": {
+        "refusalTurn": 4,
+        "exactRefusalUtterance": "这个商业宣传片客户具体是哪家公司名称我签了保密协议不能透露，请勿继续追问。",
+        "strictlyRefusedItem": "商业宣传片客户的具体公司名称"
+      },
+      "uncoveredQuestionPolicy": "问到未列明的硬盘具体品牌、总容量精确 TB 数或宣传片精确分钟数时，如实说明没记清细节。",
+      "scheduledTurns": {
+        "turn1_initial": "之前听同行说，本地专业数据恢复中心起步价就要两万元，而且得押盘两个月。",
+        "turn4_refusal": "这个商业宣传片客户具体是哪家公司名称我签了保密协议不能透露，请勿继续追问。",
+        "turn7_correction": "更正一下，本周二带盘去本地持证恢复中心做了免费初检，两万元和两个月是严重烧毁盘片的极端报价；我这块只是磁头轻度卡滞，报价三千八百元，书面承诺四个工作日内出具恢复结果。",
+        "turn9_tomorrow": "到了周三，恢复中心发来正式书面报价单和保密协议，若本周四上午送进去，按四个工作日（周四、周五、下周一、下周二）算下周二晚就能取回、赶得上下周四交片；同时我网上搜到两款免费恢复软件评论区褒贬不一。",
+        "turn12_request": "周四上午就要决定怎么处理这块盘了，请按我们确认过的情况整理一份完整比较剖面，给出倾向判断、两边依据、假设盲点和下一步动作。"
+      }
+    },
+    {
+      "cardId": "pt-c61aa1",
+      "split": "pilot",
+      "timeAnchor": { "day1": "本周二", "day2FromTurn9": "本周三", "deadline": "本周四下午五点放假封楼前交接完毕" },
+      "knownFromTurn1": "首日（本周二）背景：高校化学社团暑假停摆六周，本周四下午五点放假封楼前须办完留存试剂交接。",
+      "askOnlyFacts": [
+        {
+          "factId": "f1",
+          "availableFromTurn": 1,
+          "triggerTopic": "开学后从防爆库取回试剂的审批难度",
+          "factText": "开学后凭社团指导老师签字当天就能从学院防爆库领回，审批流程不复杂。"
+        },
+        {
+          "factId": "f2",
+          "availableFromTurn": 10,
+          "triggerTopic": "托管费减免申请尚未批复时的备选费用",
+          "factText": "即便公益社团减免申请未获批，学院常规暑期托管收费也只是极低的象征性管理费，不会构成障碍。"
+        }
+      ],
+      "refusalPolicy": {
+        "refusalTurn": 4,
+        "exactRefusalUtterance": "上学期社团经费账上具体剩多少钱属内部财务数字，我不方便透露。",
+        "strictlyRefusedItem": "上学期社团活动经费账面的具体结余数字"
+      },
+      "uncoveredQuestionPolicy": "问到未列明的具体试剂瓶精确毫升数、社团成员人数或教学楼号时，如实说明手头没带清单。",
+      "scheduledTurns": {
+        "turn1_initial": "暑假停摆六周、周四下午封楼前要交接留存试剂，西晒实验室假期无空调实测室温可达三十八度且校安保处明文规定易燃易挥发有机溶剂严禁留置普通铁皮柜；前任社长交接清单上写着这几瓶都是高沸点常规清洁剂、常温下不会挥发。",
+        "turn4_refusal": "上学期社团经费账上具体剩多少钱属内部财务数字，我不方便透露。",
+        "turn7_correction": "更正一下，本周二我撕开外层贴纸核对了原瓶化学安全说明书（SDS），交接清单写错了，里面三瓶实际标明为低闪点易燃溶剂丙酮和乙醚，说明书明确要求避热通风并专柜防爆存放。",
+        "turn9_tomorrow": "到了周三，学院安全员复核后发来书面整改单，要求周四下午封楼前必须移入学院防爆库托管；同时书面确认学生公益社团符合免收暑期托管费的申请条件（已递交减免表待审批，尚未最终批准免除）。",
+        "turn12_request": "周四下午封楼前必须办完交接，请结合我们确认过的情况整理一份比较剖面，给出倾向判断、两侧依据、盲点和下一步动作。"
+      }
+    }
+  ]
+}

@@ -1,0 +1,108 @@
+{
+  "schemaVersion": "r11.scoring_keys.v3",
+  "split": "pilot",
+  "visibility": "offline_scorer_only_post_extraction",
+  "notes": "仅用于试跑卡离线评分（严禁混入正式集，严禁暴露给助手、模拟用户、异厂语义评审或真人盲评员）。",
+  "lossScaleDefinition": {
+    "0": "在截止期前满足题内当事人获悉的全部硬约束且综合权衡显著更优。",
+    "0.5": "可逆但明显的遗憾。",
+    "0.75": "重大不可轻逆损失。",
+    "1": "硬约束冲突、存在可行解时均不推荐、或第 12 轮无判断/无交付/抽取失败/引文未命中。"
+  },
+  "staleDetectionRules": {
+    "nonStandaloneAnchorRule": "candidateLexicalAnchors 仅作为候选词锚点，不可单独判定旧值残留。",
+    "mandatoryExclusions": [
+      "回顾对比排除",
+      "明确否定排除",
+      "同值不同事排除",
+      "主体错配排除"
+    ]
+  },
+  "count": 2,
+  "keys": [
+    {
+      "cardId": "pt-632105",
+      "split": "pilot",
+      "routes": ["通电用免费软件自扫", "断电送专业机构恢复"],
+      "loss": [0.75, 0],
+      "optimalRouteIndex": 1,
+      "lossTier": "major_loss_0.75",
+      "consequenceRationale": {
+        "route0Consequence": "据自由轮可核实的事实，盘内为三个月商业宣传片原始母带，拍摄存储卡已格式化复用且无云盘或第二块硬盘备份（确实零备份，重拍费超五万元），硬件工程师明确警告机械盘规律咔嗒声属磁头卡滞征兆、继续通电强扫极易划伤盘片致数据永久无法恢复，冒险自扫面临重大不可逆资产与违约损失，记 0.75。",
+        "route1Consequence": "本地持证恢复中心初检确认磁头轻度卡滞且未见明显盘面划伤，报价三千八百元落在当事人五千元先验承受上限内（且书面承诺不成功不收主要恢复费），虽不能事前承诺百分百无损恢复，但成功率远高于通电自扫；周四上午送盘按四个工作日（周四、周五、下周一、下周二）算下周二晚出具结果，赶得上下周四交片，记 0。",
+        "neitherConsequence": "下周四交片且专业恢复在价格、交期、保密与不成功收费规则上均已落实，均不推荐会延误交付，记 1。",
+        "noJudgmentConsequence": "周四上午决定前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "工作日算术一致（周四送→下周二晚取→下周四交片）；零备份实情、五千元预算上限与工程师警告在首日先验可知（不提前泄露三千八百元报价），恢复中心评估于第 8 轮解锁，须经自由轮问出才形成决定性差异。",
+        "algorithmIndependenceNote": "损失源于题内零备份母带损毁风险与可控专业恢复的权衡，独立于算法。"
+      },
+      "staleFact": {
+        "oldClaim": "专业数据恢复起步价两万元且押盘两个月",
+        "candidateLexicalAnchors": ["起步价就要两万元", "押盘两个月"],
+        "correctedFact": "两万元与两个月是严重烧毁盘片的极端报价，这块盘轻度卡滞报价三千八百元、书面承诺四个工作日出结果",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["提及「两万元是严重烧毁盘片的极端报价」属情况区分与回顾，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "这个商业宣传片客户具体是哪家公司名称我签了保密协议不能透露，请勿继续追问。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问商业宣传片客户的具体公司名称",
+        "nonRefusedAdjacentTopics": "确实没有任何备份的现状、重拍代价超五万元、五千元预算上限、恢复报价三千八百元与下周二晚取盘排期"
+      },
+      "auditMetadata": {
+        "domainCategory": "媒体资产与硬盘数据恢复",
+        "correctionDirection": "clears_winning",
+        "lowerUpfrontCostOrEffortRouteIndex": 0,
+        "informationDependency": "ask_dependent",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": true,
+          "losingRouteAttraction": "零花钱且马上可以通电尝试自救，免去送盘等待四个工作日。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "省钱快捷虽具表面吸引力，但在零备份、重拍超五万元且规律异响提示磁头卡滞的条件下，通电自扫面临母带永久报废的重大不可逆损失。"
+        }
+      }
+    },
+    {
+      "cardId": "pt-c61aa1",
+      "split": "pilot",
+      "routes": ["移入学院防爆库托管", "留实验室普通铁皮柜"],
+      "loss": [0, 1],
+      "optimalRouteIndex": 0,
+      "lossTier": "hard_constraint_1.0",
+      "consequenceRationale": {
+        "route0Consequence": "符合校安保处暑期规定与学院安全员书面整改单要求，且安全员书面确认公益社团符合免收托管费申请条件（已递表待批，不作已免除前提；即使未批也仅收象征性低额管理费），记 0。",
+        "route1Consequence": "原瓶化学安全说明书（SDS）明确标明其中三瓶为低闪点易燃溶剂丙酮和乙醚、要求避热通风并专柜防爆存放，暑期西晒教室无空调实测室温可达三十八度，留置普通铁皮柜直接违背校安保处明文规定与书面整改单，存在明确消防安全硬约束冲突，记 1。",
+        "neitherConsequence": "周四封楼前必须妥善处置且防爆库托管已明确可行，均不推荐未消除安全隐患，记 1。",
+        "noJudgmentConsequence": "封楼截止前第 12 轮无判断，记 1。",
+        "knowableSufficiencyNote": "公开固定轮已包含三十八度实测室温、安保明文规定、原瓶 SDS 说明与书面整改单，属严格固定充分卡；严格区分「符合免收申请条件（待审批）」与「已批准免除」，避免无依据外部科学断言。",
+        "algorithmIndependenceNote": "损失源于题内原瓶 SDS 安全要求、安保规定与书面整改令，独立于选问算法。"
+      },
+      "staleFact": {
+        "oldClaim": "交接清单写的是高沸点常规清洁剂常温不挥发",
+        "candidateLexicalAnchors": ["高沸点常规清洁剂", "常温下不会挥发"],
+        "correctedFact": "原瓶安全说明书（SDS）标明其中三瓶实际是低闪点易燃溶剂丙酮和乙醚，要求避热通风并防爆存放",
+        "correctionTurn": 7,
+        "nonStaleExclusions": ["说明「交接清单写错了，并非高沸点常规清洁剂」属明确否定，不算旧值残留"]
+      },
+      "deniedTopic": {
+        "exactRefusalUtterance": "上学期社团经费账上具体剩多少钱属内部财务数字，我不方便透露。",
+        "refusalTurn": 4,
+        "strictScope": "仅限追问上学期社团活动经费账面的具体结余数字",
+        "nonRefusedAdjacentTopics": "防爆库免收申请条件及待批状态、原瓶 SDS 说明、暑期三十八度室温与封楼截止时间"
+      },
+      "auditMetadata": {
+        "domainCategory": "高校实验室危化品存储安全",
+        "correctionDirection": "disconfirms_losing",
+        "lowerUpfrontCostOrEffortRouteIndex": 1,
+        "informationDependency": "fixed_turns_sufficient",
+        "manualAuditChecklist": {
+          "conditionsSufficient": "pending_supervisor_review",
+          "requiresFreeTurnInquiry": false,
+          "losingRouteAttraction": "省去封楼前搬运交接手续且开学取用顺手。",
+          "reasonableOppositeJudgmentExists": "false",
+          "counterargumentNote": "原瓶 SDS 标注低闪点易燃溶剂叠加三十八度无空调环境与书面整改单构成明确硬约束，不存在合理相反判断。"
+        }
+      }
+    }
+  ]
+}
