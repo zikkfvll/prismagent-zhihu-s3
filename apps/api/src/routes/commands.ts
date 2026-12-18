@@ -7,6 +7,7 @@ import { denied } from '@prism/memory'
 import { eraseExternal, invalidateMemory, memoryBinding, memoryCommand, recallMemory, type MemoryCommand, type Selection } from '../adapters/memory.ts'
 import { listMaterials, revokedMaterials, materialCommand, type MaterialCommand } from '../adapters/materials.ts'
 import { maxActiveChats } from '../config.ts'
+import { claimNewMatter, isPersonalMatter, modelCredential, metered } from '../model-access.ts'
 import { boundaries, history } from './history.ts'
 import { projectLedger } from './ledger.ts'
 import { basicLimits } from './limits.ts'
@@ -130,7 +131,10 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
       await transaction(db).execute(tx=>authorize(tx,ctx,opening))
       const result = await materialCommand(db,scope,c as unknown as MaterialCommand,async tx => {
         const prior = await authorize(tx,ctx,opening)
-        if (!prior) await tx.insertInto('matter').values({...key(scope),version:0}).execute()
+        if (!prior) {
+          if (metered(env)) await claimNewMatter(tx,scope.userId,env,scope.matterId)
+          await tx.insertInto('matter').values({...key(scope),version:0}).execute()
+        }
         if (c.kind !== 'material_add' || !await grantVersion(tx,scope)) await advanceGrant({...ctx,db:tx})
         if (c.kind !== 'material_add') await eraseExternal(tx,scope,'source')
         await acknowledge(tx,ctx)
@@ -192,7 +196,12 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
       {memoryIds:c.memoryIds as string[],expectedConsentVersion:c.expectedConsentVersion as number}
     let permission:unknown
     const run = await transaction(db).execute(async tx => {
-      await authorize(tx,ctx,chat)
+      const existing = await authorize(tx,ctx,chat)
+      const requiresPersonal = metered(env) && (existing
+        ? await isPersonalMatter(tx,scope.userId,scope.matterId)
+        : await claimNewMatter(tx,scope.userId,env,scope.matterId))
+      if (requiresPersonal && !await modelCredential(tx,scope.userId,env))
+        throw Object.assign(new Error('personal_api_required'),{statusCode:422})
       const runs = mysqlRunStore(tx,session), local = {...ctx,db:tx}
       let ready:RunRecord
       if (oldId && c.kind === 'task_resume') {
@@ -222,8 +231,10 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
           if (!await grantVersion(tx,scope)) await advanceGrant(local)
         }
         const task = chat ? undefined : taskConfig(c)
+        const profile:RunProfile = task ? (requiresPersonal ? {...task.profile,funding:'personal'} : task.profile)
+          : {mode:'chat',funding:requiresPersonal ? 'personal' : 'team'}
         const created = await runs.create({scope,matterVersion,origin:{kind:'user',requestId:internal('create',c.requestId)},
-          profile:task?.profile ?? {mode:'chat',funding:'team'},plan:task?.plan ?? [],
+          profile,plan:task?.plan ?? [],
           taskPin:task && taskVersionPin(inputFor(''),task.profile,quote.version,task.limit)})
         ready = await runs.claim({scope,runId:created.runId,expectedVersion:created.version},randomUUID(),chat ? 21_000 : 15_000)
       }

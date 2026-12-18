@@ -81,7 +81,7 @@ export async function purge(tx: Db, database: string, key: Matter) {
   }
   await sql`delete b from budget_bucket b join agent_run r on b.subject_key=r.run_id and b.layer='run'
     where r.owner_id=${owner} and r.matter_id=${matter}`.execute(tx)
-  for (const child of ['agent_run','agent_grant','request_receipt','matter_message','matter']) {
+  for (const child of ['model_personal_matter','agent_run','agent_grant','request_receipt','matter_message','matter']) {
     await sql`delete from ${sql.table(child)} where ${where}`.execute(tx)
   }
   await sql`delete from ${evaluation(database)} where target=${targetKey(owner,matter)}`.execute(tx)
@@ -118,7 +118,7 @@ export async function verifyDeletion(db: Db, database: string, target: string) {
     'matter','matter_message','candidate','ledger_entry','ledger_revision','ledger_head','op_source',
     'matter_op','request_receipt','agent_grant','agent_run','active_task','memory_fact','memory_decision',
     'memory_effect_dependency','decision_state','decision_version','decision_receipt','decision_reference',
-    'isolation_trace','isolation_activity','retrieval_scope',
+    'isolation_trace','isolation_activity','retrieval_scope','model_personal_matter',
   ]
   const joined = [
     ...['run_step','run_request','run_attempt','attempt_hold','attempt_receipt','attempt_conflict','budget_event',

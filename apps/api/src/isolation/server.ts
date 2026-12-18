@@ -139,6 +139,10 @@ export async function isolate(db: Db, env: NodeJS.ProcessEnv, config: BetaConfig
     return 'handled'
   }
 
+  async function modelAccessAllowed(owner:string,write:boolean) {
+    if (!permitted(owner,write)) deny(403,write?'access_revoked':'permission')
+  }
+
   async function observeDirectory(owner:string) {
     // 先确认此前的局部删除已经提交，避免旧的 pending 在读目录期间被其他请求清掉。
     const revision = await life.directoryRevision(owner)
@@ -190,7 +194,7 @@ export async function isolate(db: Db, env: NodeJS.ProcessEnv, config: BetaConfig
       },
     },
   }
-  return { options:beta,open,observe,observeDirectory,canPublish,context:life.context,
+  return { options:beta,open,observe,observeDirectory,modelAccessAllowed,canPublish,context:life.context,
     status: () => ({ activeChats: admission.activeChats, ...admission.occupancy }),
     close() {
     stopped = true

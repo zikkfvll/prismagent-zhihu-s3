@@ -32,8 +32,12 @@ export function liveQuote(nowMs = Date.now()): Quote {
 }
 
 // D3/R 内测档：主答与辅助车道均关闭思考，派生模型沿用相同的派发检查。
-export function liveModel(ctx: ModelContext, options: ApiOptions, disabled: () => boolean): Model {
-  return guarded(options.modelFor?.(ctx) ?? deepSeekModel({ thinking: false }), ctx, options, disabled)
+export function liveModel(ctx: ModelContext, options: ApiOptions, disabled: () => boolean,
+  personalKey?:()=>Promise<string|undefined>): Model {
+  const source = ctx.profile.funding === 'personal'
+    ? deepSeekModel({thinking:false,apiKey:personalKey ?? (async () => undefined)})
+    : options.modelFor?.(ctx) ?? deepSeekModel({thinking:false})
+  return guarded(source, ctx, options, disabled)
 }
 
 function guarded(source: Model, ctx: ModelContext, options: ApiOptions, disabled: () => boolean): Model {

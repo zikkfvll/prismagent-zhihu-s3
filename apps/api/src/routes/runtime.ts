@@ -6,6 +6,7 @@ import {
 import { digest } from '@prism/agent-core/run-store'
 import { DataError, mysqlRunStore } from '@prism/db'
 import { chatWiring } from '../adapters/chat-wiring.ts'
+import { modelCredential } from '../model-access.ts'
 import { liveBilling, liveModel, liveModelId, liveQuote, liveTokenCount } from '../adapters/live-model.ts'
 import { localModel } from '../adapters/local-model.ts'
 import { listMaterials, readMaterial, withMaterials, type Materials, type Original } from '../adapters/materials.ts'
@@ -116,6 +117,7 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
     const {dialogue} = await history(ctx,matter,flags)
     const liveMode = isLive()
     const input = inputFor(current.id,liveMode)
+    if (liveMode && profile.funding === 'personal') input.billing = { provider:'deepseek', billingAccountRef:'personal-' + digest(scope.userId).slice(0,32) }
     const publish = (event:Event) => {
       if (!signal.aborted || event.type === 'reset') ctx.publish({...event,runId,requestId})
     }
@@ -139,7 +141,8 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
         return !!(task && !now.taskMode || memory && !now.memory || (materials?.count || task?.local) && !now.retrieval)
       }
       const make = (lane:'body'|'guard'|'side'|'rewrite'|'task') => liveMode
-        ? liveModel({scope,profile,runId,lane,signal},options,disabled)
+        ? liveModel({scope,profile,runId,lane,signal},options,disabled,
+          profile.funding === 'personal' ? () => modelCredential(db,scope.userId,env) : undefined)
         : localModel({scope,profile,runId,lane,signal},options,current!.text,run.step,flags.retrieval,disabled,
           'excerpt' in data ? data.excerpt : undefined)
       const model = make(task ? 'task' : 'body')
@@ -209,7 +212,7 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
       const event = (e:ChatEvent) => {
         if (e.type !== 'reply') publish(e)
       }
-      const result = await runChat(run,ports,{...input,signal,materialCount:materials?.count,taskMode:flags.taskMode,
+      const result = await runChat(run,ports,{...input,signal,batchDelivery:liveMode,materialCount:materials?.count,taskMode:flags.taskMode,
         claimChecker:options.claimChecker,publish:event,countTokens:liveMode ? liveTokenCount : s => Buffer.byteLength(s)})
       if (denied) throw denied
       if (!('reply' in result)) return {requestId,runId,source:result.source}

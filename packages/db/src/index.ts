@@ -4,6 +4,7 @@ import { createPool } from 'mysql2'
 import * as baseline from '../migrations/000.ts'
 import * as visitors from '../migrations/001.ts'
 import * as runs from '../migrations/002.ts'
+import * as modelAccess from '../migrations/003.ts'
 import type { Database } from './schema.ts'
 
 export type { Database } from './schema.ts'
@@ -12,7 +13,7 @@ export { changeMatter, type Change } from './matter/write.ts'
 export { readMatter } from './matter/read.ts'
 export { mysqlRunStore } from './run/store.ts'
 
-const migrations = { '000': baseline, '001': visitors, '002': runs }
+const migrations = { '000': baseline, '001': visitors, '002': runs, '003': modelAccess }
 export type Db = Kysely<Database>
 
 export function connect(env = process.env, acquire?: (elapsedMs: number) => void): Db {

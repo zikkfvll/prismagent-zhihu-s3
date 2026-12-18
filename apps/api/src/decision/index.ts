@@ -4,6 +4,7 @@ import { withDecision, type DecisionRecord, type DecisionRepository } from '@pri
 import { blank, boardView, calculate, canExplain, gate, parseDecision, requireState, typedBoard } from '@prism/decision'
 import { claimChecker } from '@prism/verify'
 import { readMaterial } from '../adapters/materials.ts'
+import { claimNewMatter, metered } from '../model-access.ts'
 import { manual } from './manual.ts'
 import { materialsCurrent } from './research.ts'
 import { enabled, jobView, manualEnabled, ownsTask, preflight, start, tasks, type Work } from './tasks.ts'
@@ -73,6 +74,15 @@ export function decisionOptions(env:NodeJS.ProcessEnv,options:Options={}) {
         if (!(needsModel ? enabled(env) : manualEnabled(env))) throw Object.assign(new Error('disabled'),{statusCode:503})
         await r.writable()
         requireState(r.version===c.expectedVersion)
+        if (c.kind === 'decision_init' && metered(env)) {
+          const { userId, matterId } = ctx.scope
+          await r.read(async tx => {
+            // 上传材料时可能已经创建并计过一次 v0 事项。
+            const existing = await tx.selectFrom('matter').select('version').where('owner_id','=',userId)
+              .where('matter_id','=',matterId).forUpdate().executeTakeFirst()
+            if (!existing) await claimNewMatter(tx,userId,env,matterId)
+          })
+        }
       }
       const s:DecisionRecord=r.state ?? blank()
       const active=ongoing(s.job && await r.runs.get(ctx.scope,s.job.runId))

@@ -29,6 +29,9 @@ test('invitations are private, initially closed and preserved by toggles; both o
   }
   assert.equal(betaConfig(env).origin,'https://beta.prism.dayjufen.top')
   assert.doesNotMatch(site(env),/tls internal|8788|api\/internal/)
+  env.P2_ORIGIN='https://next.dayjufen.top'
+  assert.match(site(env),/https:\/\/next\.dayjufen\.top \{/)
+  assert.doesNotMatch(site(env),/tls internal/)
   env.P2_ORIGIN='https://192.0.2.1:9443'
   assert.throws(() => site(env))
   env.P2_TEMPORARY_IP='true'

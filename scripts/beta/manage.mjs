@@ -24,9 +24,10 @@ export function toggle(path, enabled) {
 }
 export function site(env) {
   const origin = betaConfig(env)?.origin
-  if (!origin || env.P2_TEMPORARY_IP !== 'true' && origin !== domain) throw Error('unexpected beta origin')
+  const temporary = env.P2_TEMPORARY_IP === 'true'
+  if (!origin || !temporary && origin !== domain && origin !== 'https://next.dayjufen.top') throw Error('unexpected beta origin')
   return readFileSync(new URL('./Caddyfile.beta', import.meta.url),'utf8').replace(domain,origin)
-    .replace('# TEMPORARY_IP_TLS',origin === domain ? '' : 'tls internal')
+    .replace('# TEMPORARY_IP_TLS',temporary ? 'tls internal' : '')
 }
 async function get(path) {
   const res = await fetch('http://127.0.0.1:8790' + path, {signal:AbortSignal.timeout(1500), redirect:'error'})
