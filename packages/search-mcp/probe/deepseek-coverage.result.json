@@ -1,0 +1,1557 @@
+{
+  "ranAt": "2026-12-18T14:58:33.017Z",
+  "questionsSha256": "631bb1bca567cb6dac0071e4287bbf169b95e3518807c07ffe19c972e1f7ae87",
+  "requests": 36,
+  "stoppedBy": null,
+  "costBasis": "local（响应不含用量，按 200 且非空 × 5000 微元推算）",
+  "billedMicros": 135000,
+  "serviceLedger": {
+    "limit": 180000,
+    "settled": 135000,
+    "reserved": 0,
+    "pending": 0
+  },
+  "bySite": [
+    {
+      "site": "zhihu.com",
+      "sent": 12,
+      "nonEmpty": 12,
+      "nonEmptyRate": 1,
+      "avgHits": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 60000
+    },
+    {
+      "site": "xiaohongshu.com",
+      "sent": 12,
+      "nonEmpty": 3,
+      "nonEmptyRate": 0.25,
+      "avgHits": 1.75,
+      "onSiteRatio": 1,
+      "billedMicros": 15000
+    },
+    {
+      "site": "douyin.com",
+      "sent": 12,
+      "nonEmpty": 12,
+      "nonEmptyRate": 1,
+      "avgHits": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 60000
+    }
+  ],
+  "rows": [
+    {
+      "id": "Q01",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 528
+    },
+    {
+      "id": "Q01",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 334
+    },
+    {
+      "id": "Q01",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 454
+    },
+    {
+      "id": "Q02",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 448
+    },
+    {
+      "id": "Q02",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 280
+    },
+    {
+      "id": "Q02",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        }
+      ],
+      "latencyMs": 472
+    },
+    {
+      "id": "Q03",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 442
+    },
+    {
+      "id": "Q03",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 321
+    },
+    {
+      "id": "Q03",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 411
+    },
+    {
+      "id": "Q04",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 424
+    },
+    {
+      "id": "Q04",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 1,
+      "onSite": 1,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "job.xiaohongshu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 406
+    },
+    {
+      "id": "Q04",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        }
+      ],
+      "latencyMs": 419
+    },
+    {
+      "id": "Q05",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 495
+    },
+    {
+      "id": "Q05",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 249
+    },
+    {
+      "id": "Q05",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        }
+      ],
+      "latencyMs": 449
+    },
+    {
+      "id": "Q06",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 420
+    },
+    {
+      "id": "Q06",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 295
+    },
+    {
+      "id": "Q06",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        }
+      ],
+      "latencyMs": 488
+    },
+    {
+      "id": "Q07",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 454
+    },
+    {
+      "id": "Q07",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "hr.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 362
+    },
+    {
+      "id": "Q07",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        }
+      ],
+      "latencyMs": 396
+    },
+    {
+      "id": "Q08",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 443
+    },
+    {
+      "id": "Q08",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 336
+    },
+    {
+      "id": "Q08",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        }
+      ],
+      "latencyMs": 404
+    },
+    {
+      "id": "Q09",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 419
+    },
+    {
+      "id": "Q09",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "job.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "hr.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "job.xiaohongshu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 566
+    },
+    {
+      "id": "Q09",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        }
+      ],
+      "latencyMs": 501
+    },
+    {
+      "id": "Q10",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 472
+    },
+    {
+      "id": "Q10",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 274
+    },
+    {
+      "id": "Q10",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        }
+      ],
+      "latencyMs": 432
+    },
+    {
+      "id": "Q11",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 530
+    },
+    {
+      "id": "Q11",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 281
+    },
+    {
+      "id": "Q11",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "m.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 471
+    },
+    {
+      "id": "Q12",
+      "site": "zhihu.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.zhihu.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "zhuanlan.zhihu.com",
+          "templateTitle": false
+        }
+      ],
+      "latencyMs": 456
+    },
+    {
+      "id": "Q12",
+      "site": "xiaohongshu.com",
+      "http": 200,
+      "nonEmpty": false,
+      "hits": 0,
+      "onSite": 0,
+      "onSiteRatio": null,
+      "billedMicros": 0,
+      "top": [],
+      "error": "UPSTREAM_EMPTY",
+      "latencyMs": 291
+    },
+    {
+      "id": "Q12",
+      "site": "douyin.com",
+      "http": 200,
+      "nonEmpty": true,
+      "hits": 10,
+      "onSite": 10,
+      "onSiteRatio": 1,
+      "billedMicros": 5000,
+      "top": [
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "so.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": false
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        },
+        {
+          "domain": "www.douyin.com",
+          "templateTitle": true
+        }
+      ],
+      "latencyMs": 528
+    }
+  ]
+}

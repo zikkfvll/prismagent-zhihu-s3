@@ -3,8 +3,9 @@ import {
   type SearchResult, type ReadResult, type Source,
 } from './contract.ts'
 import { balance } from './ledger.ts'
+import type { Fixture } from './providers.ts'
 
-interface Snapshot { source: Source, sourceId:string, stamp:string, expiresAt:number }
+interface Snapshot { source: Source, sourceId:string, stamp:string, expiresAt:number, row?:Fixture }
 interface Replay {
   digest:string
   active?:Promise<SearchResult | ReadResult>

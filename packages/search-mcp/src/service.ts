@@ -7,7 +7,7 @@ import {
   type Search, type SearchResult, type Source, type Status,
 } from './contract.ts'
 import { createLedger, dayOf, worst, type Limits, type Usage } from './ledger.ts'
-import { normalize, readable, type Provider, type Outbound } from './providers.ts'
+import { normalize, readable, type Provider, type Outbound, type Sent } from './providers.ts'
 
 interface Options {
   providers: readonly Provider[]
@@ -85,20 +85,20 @@ export function createOfflineSearch(options: Options) {
     const sources = [signal,session.abort.signal]
     for (const source of sources) source.addEventListener('abort',onAbort,{once:true})
     const stopped = new Promise<null>(resolve => abort.signal.addEventListener('abort',() => resolve(null),{once:true}))
-    const settle = (usage?: Usage) => ledger.settle(scope,p.id,requestId,usage)
+    const settle = (usage?: Usage, local?: boolean) => ledger.settle(scope,p.id,requestId,usage,local)
     let outcome:Status = 'unknown', outage = false
     try {
       const outbound: Outbound = {
         user_id:createHmac('sha256',secret).update(JSON.stringify([p.account,scope.userId])).digest('hex'),
         request_id:requestId,deadline_ms:deadline,signal:abort.signal,args:structuredClone(args),
       }
-      const task = p.send(outbound,items).catch(() => ({status:'unknown',error:'UPSTREAM_TIMEOUT',usage:undefined} as const))
+      const task: Promise<Sent> = p.send(outbound,items).catch(() => ({status:'unknown',error:'UPSTREAM_TIMEOUT'}))
       const result = await Promise.race([stopped,task])
       if (!result) {
         settle()
         void task.then(r => {
           if (r.usage) {
-            settle(r.usage)
+            settle(r.usage,r.local)
             return options.lateSettlement?.(c.meta.request_id)
           }
         }).catch(() => { /* 冲突票已冻结，宿主无法入账时仍按待核处理 */ })
@@ -106,11 +106,11 @@ export function createOfflineSearch(options: Options) {
         c.verify()
         deny('DEADLINE')
       }
-      const bill = settle(result.usage)
+      const bill = settle(result.usage,result.local)
       outcome = result.status
       outage = result.error === 'UPSTREAM_TIMEOUT' || result.error === 'UPSTREAM_FAILED'
       c.verify()
-      return { requestId,provider:p.id,status:outcome,error:result.error,cost:bill.amount ?? bill.held }
+      return { requestId,provider:p.id,status:outcome,error:result.error,cost:bill.amount ?? bill.held,rows:result.rows }
     } catch (error) {
       settle()
       throw error
@@ -125,7 +125,7 @@ export function createOfflineSearch(options: Options) {
     const snapshot = c.session.refs.get(ref)
     if (!snapshot || snapshot.expiresAt <= now()) deny('INVALID_SOURCE')
     const {source,sourceId,stamp} = snapshot, p = resolve(source)
-    const rows = p.records(c.session.scope).filter(r => r.sourceId === sourceId)
+    const rows = 'live' in p ? [snapshot.row!] : p.records(c.session.scope).filter(r => r.sourceId === sourceId)
     if (!rows.length || rows.some(row => hash(row) !== stamp)) deny('INVALID_SOURCE')
     return { row:rows[0],p,source }
   }
@@ -150,7 +150,8 @@ export function createOfflineSearch(options: Options) {
     for (const source of sources) {
       const p = resolve(source)
       c.verify()
-      const matches = p.records(session.scope).filter(row => {
+      const live = 'live' in p
+      const stored = live ? [] : p.records(session.scope).filter(row => {
         if ((row.expiresAt ?? Infinity) <= now() || source.sourceIds && !source.sourceIds.includes(row.sourceId)) return false
         const range = source.original
         const text = p.platform !== 'personal' ? row.text : range &&
@@ -158,7 +159,7 @@ export function createOfflineSearch(options: Options) {
         return [row.title,row.snippet,text].some(v => v?.includes(args.query))
       }).slice(0,args.count)
       let attempt
-      try { attempt = await dispatch(c,p,args,cap,matches.length) }
+      try { attempt = await dispatch(c,p,args,cap,stored.length) }
       catch (e) {
         if (!(e instanceof SearchError) || !['BUDGET_EXCEEDED','RATE_LIMITED','CIRCUIT_OPEN'].includes(e.code)) throw e
         if (source === sources.at(-1) && !result.attempts.length) throw e
@@ -166,14 +167,15 @@ export function createOfflineSearch(options: Options) {
         result.error = e.code
         continue
       }
-      const {cost,...trace} = attempt
+      const {cost,rows,...trace} = attempt
+      const matches = live ? (rows ?? []).slice(0,args.count) : stored
       result.attempts.push(trace)
       cap -= cost
       if (trace.status === 'unknown') result.pending_micros += cost
       else result.settled_micros += cost
       result.status = trace.status
       result.error = trace.error
-      if (trace.error === 'TERMS_DENIED') break
+      if (trace.error === 'TERMS_DENIED' || trace.error === 'PROVIDER_STOPPED') break
       if (trace.status !== 'ok') continue
       const ids = new Set<string>(), keys = new Set<string>()
       for (const row of matches) {
@@ -183,7 +185,7 @@ export function createOfflineSearch(options: Options) {
         if (ids.has(hit.sourceId) || keys.has(hit.canonicalKey)) { result.excluded.duplicate++; continue }
         ids.add(hit.sourceId)
         keys.add(hit.canonicalKey)
-        session.refs.set(ref,{ source,sourceId:hit.sourceId,stamp:hash(row),expiresAt:hit.expiresAt })
+        session.refs.set(ref,{ source,sourceId:hit.sourceId,stamp:hash(row),expiresAt:hit.expiresAt,...(live && {row}) })
         result.hits.push(hit)
       }
       if (!result.hits.length) { result.status = 'empty'; result.error = 'UPSTREAM_EMPTY'; continue }

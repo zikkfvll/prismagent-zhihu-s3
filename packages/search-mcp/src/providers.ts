@@ -1,6 +1,7 @@
 import { isIP } from 'node:net'
 import { z } from 'zod'
-import { deny, hash, type ErrorCode, type Hit, type Scope, type Search, type Source } from './contract.ts'
+import { deny, hash, type ErrorCode, type Hit, type Scope, type Search, type Source, type Status } from './contract.ts'
+import type { deepseekProvider } from './deepseek.ts'
 import { type Price, type Usage } from './ledger.ts'
 
 export interface Fixture {
@@ -35,6 +36,8 @@ export interface Outbound {
   signal: AbortSignal
   args: Search | { sourceId: string, version:number, start_index:number, max_length:number }
 }
+// local：用量由本地按价表推算，回执保持 estimated。rows：真实来源本次返回的线索。
+export interface Sent { status:Status, error?:ErrorCode, usage?:Usage, local?:boolean, rows?:Fixture[] }
 type Behaviour = 'ok' | 'empty' | 'failed' | 'unknown' | 'denied'
 export interface FakeOptions {
   provider: string
@@ -88,7 +91,7 @@ export function personalProvider(current: (scope: Readonly<Scope>) => readonly P
     },
   }
 }
-export type Provider = ReturnType<typeof fakeProvider> | ReturnType<typeof personalProvider>
+export type Provider = ReturnType<typeof fakeProvider> | ReturnType<typeof personalProvider> | ReturnType<typeof deepseekProvider>
 
 export function withinSite(raw: string, site: string) {
   if (raw !== raw.trim() || /[\\\p{Cc}\p{Cf}]/u.test(raw)) return null
