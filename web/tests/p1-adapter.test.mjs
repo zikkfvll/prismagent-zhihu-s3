@@ -409,6 +409,65 @@ test('联网同意：带授权卡 runId 发 chat（searchApproval），文本固
   assert.equal(chat.body.text, '同意，请搜索')
 })
 
+const modelReply = (requestId, text) => ({
+  requestId, runId: 'run-' + requestId, source: 'model', citations: [], reply: { name: 'answer', args: { text, cites: [] } },
+})
+
+test('重试只替换点中的失败卡，在途、连续失败、成功和刷新均不把动作当成原话', async () => {
+  const server = betaServer()
+  const client = createP1AdapterClient({ fetch: server.fetch })
+  const user = { id: 'u1', version: 1, text: RESEND_TEXT }
+  const other = { id: 'u2', version: 1, text: '还有一条没回答' }
+  const snap = snapshot({ messages: [user, other], answers: [], ledger: undefined })
+  await client.beta.retryTurn('m1', user.id)
+  const retry = server.calls.find(c => c.body?.kind === 'chat').body
+  assert.equal(retry.text, RESEND_TEXT)
+  assert.match(retry.requestId, /^[A-Za-z0-9_-]{1,64}$/)
+  const pending = { ...retry, streamingText: '正在回答', startedAt: 0 }
+  const live = snapshotToMatter(snap, 1, { pending })
+  assert.equal(live.messages.at(-1).done, false)
+  assert.equal(live.messages.at(-1).text, '正在回答')
+  assert.deepEqual(live.messages.filter(m => m.role === 'user').map(m => m.id), [user.id, other.id])
+  assert.deepEqual(Object.keys(live.p1Beta.failures), [other.id])
+  snap.messages.push({ id: retry.requestId, text: retry.text, version: 1 })
+  const failed = snapshotToMatter(snap, 2)
+  assert.deepEqual(Object.keys(failed.p1Beta.failures), [other.id, retry.requestId])
+  assert.deepEqual(failed.p1Recall.messages, [user, other])
+  snap.answers.push(modelReply(retry.requestId, '重新生成的回答'))
+  const reload = snapshotToMatter(structuredClone(snap), 3)
+  assert.deepEqual(Object.keys(reload.p1Beta.failures), [other.id])
+  assert.equal(reload.messages.filter(m => m.retry).length, 1)
+  assert.equal(reload.messages.at(-1).text, '重新生成的回答')
+  assert.deepEqual(reload.messages.filter(m => m.role === 'user').map(m => m.text), [user.text, other.text])
+  assert.deepEqual(reload.p1Recall.messages, [user, other])
+  assert.deepEqual(reload.dialogue.map(d => d.answer), [other.text])
+  snap.messages[0] = { ...user, version: 2, text: '我改了原话' }
+  snap.answers = []
+  assert.equal(snapshotToMatter(snap, 4).p1Beta.failures[user.id].kind, 'edited')
+})
+
+test('联网同意只隐藏按钮请求，保留手打同文、授权回答和出处，刷新后不再申请', async () => {
+  const server = betaServer()
+  const client = createP1AdapterClient({ fetch: server.fetch })
+  await client.beta.approveSearch('m1', 'run-perm')
+  const approval = server.calls.find(c => c.body?.kind === 'chat').body
+  const typed = { id: 'typed', text: approval.text, version: 1 }
+  const permission = { ...modelReply(typed.id, ''), runId: 'run-perm', reply: { name: 'request_permission', args: { purpose: 'search', reason: '要查资料' } } }
+  const snap = snapshot({ messages: [typed], answers: [permission], ledger: undefined })
+  const live = snapshotToMatter(snap, 1, { pending: { ...approval, streamingText: '', startedAt: 0 } })
+  assert.deepEqual(live.messages.map(m => m.role), ['user', 'ai', 'ai'])
+  assert.equal(live.messages.at(-1).done, false)
+  const result = { ...modelReply(approval.requestId, '已核实'), search: { requestId: approval.requestId, state: 'done', sources: [{ id: 's1' }] } }
+  snap.messages.push({ id: approval.requestId, text: approval.text, version: 1 })
+  snap.answers.push(result)
+  const reloaded = snapshotToMatter(structuredClone(snap), 2)
+  assert.equal(reloaded.p1Beta.permission, undefined)
+  assert.deepEqual(reloaded.p1Recall.messages, [typed])
+  assert.deepEqual(reloaded.p1Recall.answers, [permission, result])
+  assert.deepEqual(reloaded.messages.map(m => m.text), [typed.text, '要查资料', '已核实'])
+  assert.deepEqual(reloaded.dialogue, [])
+})
+
 test('记住原话：规则抽不出槽位时，用本人点选的整句作值重发一次；其他 NOOP 原样报给页面', async () => {
   const server = betaServer({ memory_save: [
     { action: 'NOOP', reason: 'select-exact-quote', ids: [] },

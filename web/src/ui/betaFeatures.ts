@@ -59,7 +59,7 @@ export function BetaTurnStatus({ React, H, matter, message, beta }: Props & { me
   return H('div', { className: 'prism-turn-status', 'data-kind': failure.kind },
     H('span', { className: 'prism-turn-tag' }, failureLabels[failure.kind] ?? '没有拿到回答'),
     beta && H('button', { type: 'button', className: 'text-link prism-turn-retry', disabled: live || !!busy || getBetaFlags().readonly,
-      onClick: () => run('retry', () => beta.retryTurn(matter.id)) }, busy ? '正在重试…' : '重试本轮'),
+      onClick: () => run('retry', () => beta.retryTurn(matter.id, userId)) }, busy ? '正在重试…' : '重试本轮'),
     error && H('small', { role: 'alert' }, error))
 }
 
@@ -405,7 +405,7 @@ export function BetaMemoryPanel({ React, H, matter, beta }: Props) {
   if (!beta || !state || (!flags.memory && !flags.retrieval)) return null
   const rights = state.rights
   const allowed = rights.excerpt && rights.retain && rights.cite
-  const blocked = !!busy || flags.readonly
+  const blocked = !!busy || flags.readonly || matter.messages.some(m => m.role === 'ai' && !m.done)
   const own = (matter.p1Recall?.messages ?? []).slice(-6).reverse()
   const remembered = new Set(state.memories.map(m => m.sourceId))
   return H('div', { className: 'prism-memory-panel' },

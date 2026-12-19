@@ -25,8 +25,28 @@ import type {
 } from '@prism/shared/domain/types'
 import type { LedgerRoute } from '@prism/shared/domain/ledger'
 
-/** 「重试本轮」发出的固定原话。 */
+/** 后端仍需要 chat 文本。用请求号标记按钮动作，不能按这两句话过滤本人输入。 */
 export const RESEND_TEXT = '请根据我刚才的回答继续。'
+const SEARCH_APPROVAL_TEXT = '同意，请搜索'
+
+/** 快照按固定 position 返回，改答只增加 version。重试指向点击的那一轮，连续失败只留最后一张卡。 */
+function chatActions(turns: P1Snapshot['messages'], answers: Map<string, P1Answer>) {
+  const automatic = new Set<string>()
+  const replaced = new Set<string>()
+  for (const [index, turn] of turns.entries()) {
+    if (turn.version !== 1) continue
+    if (turn.text === SEARCH_APPROVAL_TEXT && (turn.id.startsWith('ui_search_') || answers.get(turn.id)?.search?.requestId === turn.id)) {
+      automatic.add(turn.id)
+    }
+    const retry = turn.text === RESEND_TEXT && /^ui_retry_(\d+)_(\d+)_/.exec(turn.id)
+    if (!retry) continue
+    automatic.add(turn.id)
+    const target = turns[Number(retry[1])]
+    if (Number(retry[1]) < index && target?.version === Number(retry[2])) replaced.add(target.id)
+    else replaced.add(turn.id) // 目标已改答，不能再给旧重试单独挂一张失败卡。
+  }
+  return { automatic, replaced }
+}
 
 /** 联网搜索来源（收口_搜索接口.md §3）：时间是毫秒时间戳。 */
 export interface P1WebOrigin {
@@ -287,7 +307,7 @@ export interface P1RecallPayload {
   boundaries: P1Snapshot['boundaries']
 }
 
-/** 没拿到回答的一轮：区分模型失败、服务重启中断、超时与原因未知（刷新后只知道没有回答）。 */
+/** 没拿到回答的一轮，按失败原因显示可操作的提示。 */
 export type P1TurnFailure = { kind: 'model' | 'restart' | 'timeout' | 'network' | 'rejected' | 'unknown' | 'edited' | 'stale' | 'lab'; message: string }
 
 /** 收口批次新能力在页面上的投影：组件只读这里，写入走 client.beta。 */
@@ -488,7 +508,7 @@ export function snapshotToMatter(
     updatedAt?: number
     topic?: string
     stagedRoutes?: LedgerRoute[]
-    /** 本页内存里记下的失败原因（按用户原话 id）。 */
+    /** 当前标签页里记下的失败原因（按请求号）。 */
     failures?: Map<string, P1TurnFailure>
     /** 只随第一次响应交付、不进历史的回答（联网搜索）。 */
     ephemeral?: Map<string, P1Answer>
@@ -508,20 +528,15 @@ export function snapshotToMatter(
     allUserMsgs.push({ id: options.pending.requestId, version: 1, text: options.pending.text })
   }
 
+  const { automatic, replaced } = chatActions(allUserMsgs, answersByReq)
+  const originals = snap.messages.filter(m => !automatic.has(m.id))
   let lastQuestion = '请说说你正在考虑的决定。'
   for (let i = 0; i < allUserMsgs.length; i++) {
     const m = allUserMsgs[i]
-    const skipped = m.text === '这题先跳过'
-    messages.push({
-      id: m.id,
-      role: 'user',
-      kind: skipped ? 'skip' : 'answer',
-      text: m.text,
-      done: true,
-      version: m.version,
-    })
-    if (i > 0) {
-      dialogue.push({ slot: 'reason', question: lastQuestion, answer: m.text, ...(skipped && { skip: true }) })
+    if (!automatic.has(m.id)) {
+      const skipped = m.text === '这题先跳过'
+      messages.push({ id: m.id, role: 'user', kind: skipped ? 'skip' : 'answer', text: m.text, done: true, version: m.version })
+      if (i > 0) dialogue.push({ slot: 'reason', question: lastQuestion, answer: m.text, ...(skipped && { skip: true }) })
     }
     const ans = answersByReq.get(m.id)
     if (ans && ans.source !== 'program') {
@@ -546,10 +561,10 @@ export function snapshotToMatter(
         text: options.pending.streamingText,
         done: false,
       })
-    } else {
-      // 每条没拿到回答的原话下都保留状态与「重试本轮」，后面继续发消息也不消失（UX-03）。
+    } else if (!replaced.has(m.id)) {
+      // 只收起被重试的失败卡，继续补充或重试其他轮次不能让这张卡消失。
       const isLabInit = dec?.initialQuestionId === m.id && m.version === 1
-      const known = options.failures?.get(m.id)
+      const known = m.version === 1 ? options.failures?.get(m.id) : undefined
       const isLast = i === allUserMsgs.length - 1
       const failure: P1TurnFailure = isLabInit ? { kind: 'lab', message: failureText('lab') }
         : ans?.source === 'program' ? { kind: 'model', message: failureText('model') }
@@ -664,7 +679,7 @@ export function snapshotToMatter(
   const clues = dec?.board && dec.config ? boardClues(dec.board, dec.config as unknown as DecisionConfig, {
     sources: snap.answers.flatMap(x => x.search?.state === 'done' ? x.search.sources : [])
       .filter((x, i, all) => !x.revoked && all.findIndex(y => y.url === x.url) === i),
-    materials: snap.materials, messages: snap.messages,
+    materials: snap.materials, messages: originals,
   }, options.board ?? blankLocal()) : []
   // 等待层按原站三步显示：材料在对话里已经查过；先整理主张与假设，再由独立反方核对。
   const step = boardRunning && boardTask?.status === 'running' && (dec?.board || (boardTask.steps ?? 0) >= 1)
@@ -730,7 +745,7 @@ export function snapshotToMatter(
     p1Version: snap.version,
     p1Topic: snap.topic,
     p1Recall: {
-      messages: snap.messages,
+      messages: originals,
       answers: [...answersByReq.values()].filter(a => a.source !== 'program'),
       ledger: snap.ledger,
       boundaries: snap.boundaries,
@@ -800,17 +815,36 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
   const cachedFresh = (matterId: string) => freshEpochs.get(matterId) === (writeEpochs.get(matterId) ?? 0) ? snapshots.get(matterId) : undefined
   let inflightSession: Promise<void> | undefined
   let inflightDirectory: Promise<View> | undefined
-  const recordFailure = (matterId: string, requestId: string, failure: P1TurnFailure) => {
-    const map = turnFailures.get(matterId) ?? new Map<string, P1TurnFailure>()
-    map.set(requestId, failure)
+  // 历史快照不含生成失败原因。同一标签页只留请求号和原因码，不保存原话、回答或服务端错误文本。
+  const failureKey = (matterId: string) => 'prism.turnFailures.' + matterId
+  function failuresFor(matterId: string) {
+    const cached = turnFailures.get(matterId)
+    if (cached) return cached
+    const map = new Map<string, P1TurnFailure>()
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(failureKey(matterId)) ?? '{}')
+      for (const [id, kind] of Object.entries(saved)) {
+        if (kind === 'model' || kind === 'restart' || kind === 'timeout' || kind === 'network') {
+          map.set(id, { kind, message: failureText(kind, Math.round(chatTimeoutMs / 1000)) })
+        }
+      }
+    } catch { /* 禁用存储时沿用页内状态。 */ }
     turnFailures.set(matterId, map)
+    return map
+  }
+  const recordFailure = (matterId: string, requestId: string, failure: P1TurnFailure) => {
+    const map = failuresFor(matterId)
+    map.set(requestId, failure)
+    try {
+      sessionStorage.setItem(failureKey(matterId), JSON.stringify(Object.fromEntries([...map].map(([id, f]) => [id, f.kind]))))
+    } catch { /* 不影响对话。 */ }
   }
   const matterOptions = (matterId: string) => ({
     scenario: scenarios.get(matterId),
     pending: pendingChats.get(matterId),
     interrupted: interruptedTurns.get(matterId),
     stagedRoutes: stagedRoutes.get(matterId),
-    failures: turnFailures.get(matterId),
+    failures: failuresFor(matterId),
     ephemeral: ephemeralAnswers.get(matterId),
     board: readLocal(matterId, snapshots.get(matterId)?.extensions?.decision?.board?.id),
     generating: boardRuns.get(matterId),
@@ -1087,12 +1121,11 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
   }
 
   /** 对话命令：原话先上屏，正文靠 SSE；POST 遇 502/503/网络中断时用同一 requestId 有限重放。 */
-  async function launchChat(matterId: string, text: string, opening: boolean, extra: Record<string, unknown> = {}): Promise<string> {
+  async function launchChat(matterId: string, text: string, opening: boolean, extra: Record<string, unknown> = {}, requestId = newId()): Promise<string> {
     if (pendingChats.has(matterId)) throw new ApiError(409, { code: 'REVISION_CONFLICT', message: '请等待本轮对话结束。' })
     const snap = opening ? undefined : (snapshots.get(matterId) ?? await fetchSnapshot(matterId))
     const topic = snap?.topic ?? 1
     const expectedVersion = opening ? 0 : (snap?.version ?? 0)
-    const requestId = newId()
     const payload = { kind: 'chat', requestId, topic, expectedVersion, text, ...extra }
     const pending: PendingChat = { requestId, text, streamingText: '', startedAt: Date.now() }
     pendingChats.set(matterId, pending)
@@ -1286,6 +1319,8 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       }),
     })
     snapshots.delete(matterId)
+    turnFailures.delete(matterId)
+    try { sessionStorage.removeItem(failureKey(matterId)) } catch { /* 存储不可用 */ }
     pendingChats.delete(matterId)
     interruptedTurns.delete(matterId)
     optimisticMatters.delete(matterId)
@@ -1354,7 +1389,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     }))
   }
 
-  async function execute(command: Command, matterId: string | null): Promise<Reply<Workspace>> {
+  async function execute(command: Command | { type: 'continueChat'; target: string }, matterId: string | null): Promise<Reply<Workspace>> {
     await ensureSession()
     const beforeSeq = matterId ? (matterSeqs.get(matterId) ?? 0) : 0
     let mutatedMatter = false
@@ -1437,9 +1472,11 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
           await postCommand(matterId, { kind: 'chat_cancel', requestId: newId(), targetRequestId: active.requestId }).catch(() => {})
           pendingChats.delete(matterId)
         }
-        // 新后端没有「按原话重新生成」命令：改答或中断后，用一句固定原话开新一轮（新请求号），不复制用户原文。
-        await fetchSnapshot(matterId).catch(() => snapshots.get(matterId))
-        await launchChat(matterId, RESEND_TEXT, false)
+        const snap = await fetchSnapshot(matterId).catch(() => snapshots.get(matterId))
+        const index = snap ? ('target' in command ? snap.messages.findIndex(m => m.id === command.target) : snap.messages.length - 1) : -1
+        const target = snap?.messages[index]
+        if (!target) throw new ApiError(409, { code: 'REVISION_CONFLICT', message: '这轮对话已更新，请刷新后再试。' })
+        await launchChat(matterId, RESEND_TEXT, false, {}, `ui_retry_${index}_${target.version}_${newId()}`)
         break
       }
       // ---------- W5：实验室与时间机器（映射到 /api/p1 手动 decision_* 命令） ----------
@@ -2298,7 +2335,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       return data as { id: string; version: number; text: string }
     },
     /** 同意授权卡上的搜索词：新请求号，带批准号；服务端按授权卡记录外发，客户端改不了词。 */
-    approveSearch: (matterId: string, runId: string) => launchChat(matterId, '同意，请搜索', false, { searchApproval: runId }),
+    approveSearch: (matterId: string, runId: string) => launchChat(matterId, SEARCH_APPROVAL_TEXT, false, { searchApproval: runId }, 'ui_search_' + newId()),
     async stopChat(matterId: string) {
       const active = pendingChats.get(matterId)
       if (!active) return
@@ -2335,7 +2372,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     cancelProfile: (matterId: string, runId: string) => betaCommand(matterId, () => ({ kind: 'decision_cancel', runId })),
     nodeAction: (matterId: string, boardId: string, nodeId: string, action: 'seen' | 'accept' | 'reject' | 'supplement' | 'select', text?: string) =>
       betaCommand(matterId, () => ({ kind: 'decision_node', boardId, nodeId, action, ...(text && { text }) })),
-    retryTurn: (matterId: string) => execute({ type: 'continueChat' } as Command, matterId),
+    retryTurn: (matterId: string, target?: string) => execute(target ? { type: 'continueChat', target } : { type: 'continueChat' }, matterId),
     pendingSince: (matterId: string) => pendingChats.get(matterId)?.startedAt,
   }
 

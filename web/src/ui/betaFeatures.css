@@ -12,7 +12,7 @@
   min-height: 32px; padding: 4px 2px; font: 600 13px/1.4 var(--font-sans, system-ui); color: var(--primary, #1f5a43);
 }
 
-.prism-answer-extras { display: grid; gap: 8px; margin: 6px 0 4px; font-family: var(--font-sans, system-ui); }
+.prism-answer-extras { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; gap: 8px; margin: 6px 0 4px; font-family: var(--font-sans, system-ui); }
 .prism-claim { display: grid; gap: 4px; }
 .prism-claim-badge {
   justify-self: start; display: inline-flex; align-items: center; min-height: 22px; padding: 1px 9px; border-radius: 999px;
@@ -65,6 +65,9 @@ details.prism-claim > summary:focus-visible { outline: 2px solid var(--primary, 
   border: 1px solid var(--line, #dcd6c6); border-radius: 8px; background: var(--surface, #fcfbf8);
   font: 13px/1.5 var(--font-sans, system-ui); color: var(--ink-2, #3c4640); text-align: left; cursor: pointer; overflow-wrap: anywhere;
 }
+#root .prism-source-cite { min-width: 0; box-sizing: border-box; white-space: normal; }
+.prism-source-cite span { flex: none; }
+.prism-source-cite q { min-width: 0; overflow-wrap: anywhere; }
 .prism-source-cite span, .prism-basis { font-weight: 600; color: var(--primary, #1f5a43); }
 .prism-source-cite q, .prism-basis q { font-weight: 400; color: var(--ink-2, #3c4640); font-style: normal; }
 span.prism-basis { cursor: default; }
