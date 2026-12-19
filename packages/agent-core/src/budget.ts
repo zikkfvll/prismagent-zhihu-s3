@@ -81,10 +81,11 @@ type Reservation =
   | { kind: 'replay', charge: AttemptCharge }
   | { kind: 'started', accounts: Accounts, charge: AttemptCharge }
 
-export function effectiveCallCap(profile: RunProfile, committedReads = 0) {
+// 主回答重试占用的一次单独计入，否则“重答、首审、改写、复审”必然差一次。任何情况仍不超过 8 次。
+export function effectiveCallCap(profile: RunProfile, committedReads = 0, bodyRetried = false) {
   if (profile.mode !== 'chat') return limitsFor(profile).calls
   const r = Math.min(4, Math.max(0, integer(committedReads)))
-  return r === 4 ? 7 : Math.min(5 + r, 8)
+  return r === 4 ? 7 : Math.min(5 + r + Number(bodyRetried), 8)
 }
 export function chatRoleLimit(step: number) {
   return step >= 1 && step <= 5 ? { inputLimit: 8_000, maxTokens: 2_000 }
@@ -107,16 +108,17 @@ export function reserve(
   if (latest?.attempt === key.attempt) return { kind: 'replay', charge: latest }
   if (latest?.retry !== undefined && (typeof latest.retry === 'string' || latest.retry.atMs > nowMs)) return { kind: 'denied', reason: 'conflict' }
   if (run.frozen) return { kind: 'denied', reason: 'frozen' }
-  const remaining = limit.deadlineMs - integer(activeMs)
+  const remaining = limit.deadlineMs - integer(activeMs), cap = effectiveCallCap(profile, snapshot.committedReads, snapshot.extraUsed)
   if (remaining <= 0 || (!isChat && key.attempt === 2 && remaining < 5_000)) return { kind: 'denied', reason: 'time' }
-  if (!call.tool && integer(run.calls) >= effectiveCallCap(profile, snapshot.committedReads ?? 0)) return { kind: 'denied', reason: 'calls' }
+  if (!call.tool && integer(run.calls) >= cap) return { kind: 'denied', reason: 'calls' }
   if (integer(run.actions) >= limit.actions) return { kind: 'denied', reason: 'actions' }
   const role = isChat ? chatRoleLimit(key.step) : null
   const isAux = isChat && key.step >= 101
   const inFlight = snapshot.inFlight ?? (run.money.reserved > 0 ? 1 : 0)
-  const consumesExtra = key.attempt === 2 || key.step === 103 || !!snapshot.logicalKey?.startsWith('chat-direct-')
+  // 重答与改写各限一次。改写每轮只有 103 这一个尝试号，重复申请只会重放。
+  const consumesExtra = key.attempt === 2 || !!snapshot.logicalKey?.startsWith('chat-direct-')
   if (isChat && (!role || snapshot.hasMissingReceipt || run.money.pending > 0 || inFlight >= 2
-    || (key.step === 5 && !consumesExtra) || (key.step === 103 && run.calls + 2 > effectiveCallCap(profile, snapshot.committedReads))
+    || (key.step === 5 && !consumesExtra) || (key.step === 103 && run.calls + 2 > cap)
     || (isAux && key.attempt !== 1) || (consumesExtra && snapshot.extraUsed) || (key.step === 103 && (snapshot.committedReads ?? 0) >= 4))) {
     return { kind: 'denied', reason: 'conflict' }
   }

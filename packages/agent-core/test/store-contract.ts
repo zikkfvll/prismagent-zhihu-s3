@@ -575,7 +575,7 @@ export function storeContract(name: string, setup: Setup) {
       [26_400, 46_000, 0, 1])
   })
 
-  check('C1 并发预留、按已提交读步扩容，重启后全轮共用一次额外机会',async t=>{
+  check('C1 并发预留、按已提交读步扩容，重启后重答与改写各限一次',async t=>{
     const {left,peer,a,dailyHolds,restart}=await setup(t)
     let r=await chatRun(left,a,'caps')
     const [body,side]=await Promise.all([reserveLane(left,lane(r)),reserveLane(peer,lane(r,101))])
@@ -605,7 +605,21 @@ export function storeContract(name: string, setup: Setup) {
     await seal(fresh,await reserveLane(fresh,lane(other)),'invalid')
     await seal(fresh,await reserveLane(fresh,lane(other,1,2)),'body_ready')
     await seal(peer,await reserveLane(peer,lane(other,102)),'guard_reject')
-    assert.equal((await peer.beginAttempt(lane(other,103))).kind,'denied')
+    assert.equal((await peer.get(a,other.runId)).budget.calls,3)
+    await seal(peer,await reserveLane(peer,lane(other,103)),'rewrite_ready',digest('draft'))
+    assert.equal((await fresh.beginAttempt(lane(other,1,2))).kind,'replay')
+    assert.equal((await peer.beginAttempt(lane(other,103))).kind,'replay')
+    await seal(peer,await reserveLane(peer,lane(other,104)),'guard_reject')
+    assert.equal((await peer.beginAttempt(lane(other,105))).kind,'denied')
+    assert.deepEqual([0,1,2,3,4].map(n=>effectiveCallCap(r.budget.profile,n,true)),[6,7,8,8,7])
+    // 读过三步再重答，剩余次数放不下改写加复审，仍拒绝。
+    let full=await chatRun(fresh,a,'retry-full')
+    await seal(fresh,await reserveLane(fresh,lane(full,101)),'side_valid')
+    for(let i=0;i<3;i++) full=await readStep(fresh,full)
+    await seal(fresh,await reserveLane(fresh,lane(full)),'invalid')
+    await seal(fresh,await reserveLane(fresh,lane(full,full.step,2)),'body_ready')
+    await seal(fresh,await reserveLane(fresh,lane(full,102)),'guard_reject')
+    assert.deepEqual(await fresh.beginAttempt(lane(full,103)),{kind:'denied',reason:'conflict'})
   })
   check('C2 真实终答位于读步之后，跨代接管和失败尝试不得冒充，终态游标越过 winner',async t=>{
     const {left,peer,a,advance}=await setup(t)

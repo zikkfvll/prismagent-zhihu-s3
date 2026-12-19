@@ -63,7 +63,7 @@ export function summarizeRun(steps: Iterable<StoredStep>, attempts: Iterable<Sto
   return {
     runSteps: new Map(entries.map(s => [s.step, s])), runAttempts: new Map(calls.map(a => [a.charge.step + ':' + a.charge.attempt, a])),
     committedReads: entries.filter(s => s.step <= 4 && s.winner !== null).length,
-    extraUsed: entries.some(s => s.logicalKey.startsWith('chat-direct-') || s.attempts > 1 || s.step === 103),
+    extraUsed: entries.some(s => s.logicalKey.startsWith('chat-direct-') || s.attempts > 1),
     inFlight: calls.filter(a => a.charge.state === 'started').length,
     runHasMissingReceipt: calls.some(a => a.missingReceipt || a.charge.state === 'pending'),
   }

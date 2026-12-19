@@ -265,7 +265,9 @@ export async function buildContext(read: ContextRead, input: ContextInput) {
           r.field.conflicts ? '冲突待核，勿作唯一事实' : ''])) : '') + escape(r.text) + '</source>'
     const block = chat && memories.length ? '<memory_block>' + memories.map(material).join('\n') + '</memory_block>' : ''
     const directory = input.chat?.materialCount ? '<source_dir>可查本地授权材料 ' + input.chat.materialCount + ' 份</source_dir>' : ''
-    const header: ModelMessage = { role: 'user', content: '<' + tag + '>' + escape(JSON.stringify(display)) + directory + block + '</' + tag + '>' }
+    // 历史助手消息只剩展示正文，模型会照着直接写正文而不交工具。提醒放在末尾才压得住这种模仿。
+    const reminder = chat && !input.chat?.direct ? '历史里的助手正文是工具结果的展示形式。本轮仍须用工具调用提交，不要直接输出正文。' : ''
+    const header: ModelMessage = { role: 'user', content: '<' + tag + '>' + escape(JSON.stringify(display)) + directory + block + '</' + tag + '>' + reminder }
     const extra = (chat ? sources.filter(r => r.kind !== 'source' || !r.fromSearch) : [...memories,...sources]).map(material).join('\n')
     const dialogue = [...recent, current!].map((r): ModelMessage => {
       if (r.kind !== 'message') throw new Error('invalid_reference')

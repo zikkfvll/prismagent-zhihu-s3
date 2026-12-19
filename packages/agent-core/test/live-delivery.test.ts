@@ -217,3 +217,39 @@ test('问号只在给第三方拟写的完整示例里时，仍经语义审核�
     assert.equal(g.displayed,'')
   }
 })
+
+// 线上失败回放：主路首次未交工具，补答可用但首审被拒，旧逻辑直接结束。
+const retried = [plain('先试听。再问一句？'),plain('先按旧安排报名。')]
+test('主回答重试过，首审被拒仍改写一次并复审，合计六次，不合格的稿件不可见',async()=>{
+  const f=await play(rows,retried,{input,guard:verdict((v,_,n)=>{if(n===1) Object.assign(v.s[0],stale)}),
+    rewrite:json({segments:[seg('先去试听。')]})})
+  assert.equal(f.out.source,'model')
+  assert.equal(f.body,'先去试听。')
+  assert.equal(f.displayed,f.body)
+  assert.deepEqual([f.sent.body.length,f.sent.guard.length,f.sent.rewrite.length],[2,2,1])
+  assert.equal(f.final.budget.calls,6)
+  assert.equal(f.final.budget.money.reserved,0)
+  assert.ok(f.timeline.indexOf('settled:104')<f.timeline.indexOf('answer_delta'))
+})
+test('重试后的改写复审仍被拒、时间不足或权限已撤时不交付，也不再有第二次改写',async()=>{
+  for(const mode of ['reject','time','permission']){
+    const f=await play(rows,retried,{input,guard:verdict(v=>Object.assign(v.s[0],stale)),
+      rewrite:json({segments:[seg('仍是旧安排。')]}),setup(h){h.frame=(lane,e)=>{
+        if(lane!=='guard'||e.type!=='done') return
+        if(mode==='time') h.advance(17_000)
+        if(mode==='permission') Object.assign(h.access,{grantVersion:2})
+      }}})
+    assert.equal(f.out.source,mode==='permission'?'stale':'program',mode)
+    assert.equal(f.displayed,'')
+    assert.equal(f.sent.rewrite.length,mode==='reject'?1:0,mode)
+    assert.equal(f.sent.guard.length,mode==='reject'?2:1,mode)
+    assert.equal(f.final.budget.money.reserved,0)
+  }
+})
+
+test('需要交工具的请求末尾提醒按工具提交，禁用工具的补答不带这句',async()=>{
+  const f=await play(rows,retried,{input})
+  const tail=f.sent.body.map(r=>r.messages.at(-1)!.content)
+  assert.match(tail[0],/<\/turn_state>历史里的助手正文.*须用工具调用提交/)
+  assert.doesNotMatch(tail[1],/须用工具调用提交/)
+})
