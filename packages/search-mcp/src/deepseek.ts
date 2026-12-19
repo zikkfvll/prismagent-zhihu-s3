@@ -6,8 +6,11 @@ import type { Fixture, Outbound, Sent } from './providers.ts'
 // 接口与计费以 https://api-docs.deepseek.com/zh-cn/guides/search 为准（核对日 2026-12-18）。
 export const deepseekSearchUrl = 'https://api.deepseek.com/v1/tools/search'
 const maxBody = 2 * 1024 * 1024
+// 2026-12-19 实测：真实响应每条含 title、url、summary（长摘要，约 500–1500 字）、site_name、date、authority 等，
+// 限站查询另带空的 snippet 与 content。没有 snippet 时用 summary。
 const row = z.object({
-  url:z.string().max(2048), title:z.string(), snippet:z.string().nullish(), date:z.string().nullish(),
+  url:z.string().max(2048), title:z.string(), snippet:z.string().nullish(), summary:z.string().nullish(),
+  date:z.string().nullish(), site_name:z.string().nullish(),
 })
 const body = z.object({ results:z.array(z.unknown()) })
 
@@ -41,14 +44,15 @@ export function deepseekProvider(options: DeepseekOptions = {}) {
     async send(out: Outbound, _items: number): Promise<Sent> {
       const args = out.args
       if (stopped) return local(out,'failed','PROVIDER_STOPPED',false)
-      // 只发已批准的词、站点和条数。词里自带 site: 会改写站点范围，直接拒绝。
+      // 只发已批准的词、站点和条数。词里自带 site: 会改写站点范围，直接拒绝。'*' 不加站点限定。
       if (!('query' in args) || /site:/i.test(args.query)) return local(out,'failed','INVALID_INPUT',false)
+      const text = args.site === '*' ? args.query : `${args.query} site:${args.site}`
       let res: Response
       try {
         res = await request(deepseekSearchUrl,{
           method:'POST', redirect:'error', signal:out.signal,
           headers:{ authorization:'Bearer ' + apiKey,'content-type':'application/json' },
-          body:JSON.stringify({ query:`${args.query} site:${args.site}`,count:args.count,need_content:false }),
+          body:JSON.stringify({ query:text,count:args.count,need_content:false }),
         })
       } catch { return { status:'unknown',error:'UPSTREAM_TIMEOUT' } }
       if (res.status !== 200) {
@@ -71,7 +75,11 @@ export function deepseekProvider(options: DeepseekOptions = {}) {
         if (!r) return []
         const published = r.date ? Date.parse(r.date) : NaN
         // 标题和片段只是线索。不请求正文，没有 text 时 read_source 只回 SUMMARY_ONLY。
-        return [{ sourceId:'ds_' + hash(r.url).slice(0,32),url:r.url,title:r.title,snippet:r.snippet ?? undefined,
+        // 链接去掉搜索引擎追加的 #1 之类片段，展示和去重都用干净链接。
+        const link = r.url.replace(/#.*$/,'')
+        return [{ sourceId:'ds_' + hash(link).slice(0,32),url:link,title:r.title,
+          snippet:(r.snippet?.trim() || r.summary?.trim()) || undefined,
+          ...(r.site_name?.trim() && {siteName:r.site_name.trim()}),
           ...(Number.isSafeInteger(published) && {publishedAt:published}) }]
       })
       return results.length ? local(out,'ok',undefined,true,rows) : local(out,'empty','UPSTREAM_EMPTY',false,[])

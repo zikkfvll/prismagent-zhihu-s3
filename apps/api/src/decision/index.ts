@@ -3,10 +3,12 @@ import type { Decision, DecisionCommand, DecisionReceipt, Source } from '@prism/
 import { withDecision, type DecisionRecord, type DecisionRepository } from '@prism/db'
 import { blank, boardView, calculate, canExplain, gate, parseDecision, requireState, typedBoard } from '@prism/decision'
 import { claimChecker } from '@prism/verify'
+import { checkBoardClaims } from '../adapters/claim-check.ts'
 import { readMaterial } from '../adapters/materials.ts'
+import { claimNewMatter, metered } from '../model-access.ts'
 import { manual } from './manual.ts'
 import { materialsCurrent } from './research.ts'
-import { enabled, jobView, ownsTask, preflight, start, tasks, type Work } from './tasks.ts'
+import { enabled, jobView, manualEnabled, ownsTask, preflight, start, tasks, type Work } from './tasks.ts'
 import type { CommandContext, Context, Options } from './types.ts'
 
 function parse(ctx:CommandContext) {
@@ -41,14 +43,20 @@ async function snapshot(env:NodeJS.ProcessEnv,ctx:Context,r:DecisionRepository):
   const staleBoard=readiness.stale || s.boardGrant!==undefined && (s.boardGrant!==r.grantVersion ||
     !research?.some(x=>x.runId===s.board?.runId) ||
     research.some(x=>x.runId===s.board?.runId && x.provider==='personal' && x.status==='expired'))
-  const board=!staleBoard && s.board?boardView(s.board):undefined
+  const rawBoard=!staleBoard && s.board?boardView(s.board):undefined
+  const board=rawBoard && env.FEATURE_CLAIM_CHECK==='true' ? checkBoardClaims(rawBoard,{
+    claimMessage:r.latest,
+    assumption:config?.assumption,
+    reasons:config?.reasons ?? [],
+    research,
+  }) : rawBoard
   const run=job && await r.runs.get(ctx.scope,job.runId)
   const task=run && job ? jobView(run,job):undefined
   if (run && task && ['running','paused'].includes(task.status) && (run.matterVersion!==r.version ||
     run.grantVersion!==r.grantVersion || (staleBoard || board?.readOnly) && s.board?.runId===run.runId))
     task.status='stale'
   return {
-    enabled:enabled(env),config,gate:readiness,values,corrections,draft,comparison,research,task,
+    enabled:manualEnabled(env),initialQuestionId:s.initialQuestionId,config,gate:readiness,values,corrections,draft,comparison,research,task,
     scenarios:scenarios.map(x=>canExplain(x)?x:{...x,readOnly:true,explanation:undefined}),
     board,result:config && !readiness.stale?calculate(config,values):[],
     versions:await r.versions(),...await r.directory(),
@@ -69,9 +77,19 @@ export function decisionOptions(env:NodeJS.ProcessEnv,options:Options={}) {
       if (old) return old
       const cancel=c.kind==='decision_cancel'
       if (!cancel) {
-        if (!enabled(env)) throw Object.assign(new Error('disabled'),{statusCode:503})
+        const needsModel = c.kind==='decision_run' || c.kind==='decision_resume'
+        if (!(needsModel ? enabled(env) : manualEnabled(env))) throw Object.assign(new Error('disabled'),{statusCode:503})
         await r.writable()
         requireState(r.version===c.expectedVersion)
+        if (c.kind === 'decision_init' && metered(env)) {
+          const { userId, matterId } = ctx.scope
+          await r.read(async tx => {
+            // 上传材料时可能已经创建并计过一次 v0 事项。
+            const existing = await tx.selectFrom('matter').select('version').where('owner_id','=',userId)
+              .where('matter_id','=',matterId).forUpdate().executeTakeFirst()
+            if (!existing) await claimNewMatter(tx,userId,env,matterId)
+          })
+        }
       }
       const s:DecisionRecord=r.state ?? blank()
       const active=ongoing(s.job && await r.runs.get(ctx.scope,s.job.runId))
@@ -86,7 +104,7 @@ export function decisionOptions(env:NodeJS.ProcessEnv,options:Options={}) {
             (active.matterVersion!==r.version || active.grantVersion!==r.grantVersion ||
             s.board?.runId===active.runId && !typedBoard(s.board) ||
             !await materialsCurrent(r,ctx.scope,active.runId))) await cancelRun(active)
-        work=await start(env,ctx.scope,r,s,c)
+        work=await start(env,ctx,r,s,c)
         out.runId=work.run.runId
         out.status='running'
         await r.save(s)
@@ -122,7 +140,7 @@ export function decisionOptions(env:NodeJS.ProcessEnv,options:Options={}) {
     command,ownsTask,recoverTask:worker.recover,abort:worker.abort,
     replay:(ctx:CommandContext)=>access(ctx,async r=>{
       const c=parse(ctx), old=await previous(r,c,ctx)
-      if (!old && c.kind==='decision_run') preflight(env,ctx.scope,r,c)
+      if (!old && c.kind==='decision_run') await preflight(env,ctx,r,c)
       return old
     }),
     snapshot:(ctx:Context)=>access(ctx,async r=>({decision:await snapshot(env,ctx,r)})),

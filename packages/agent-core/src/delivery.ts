@@ -94,6 +94,21 @@ function scanQuotations(text: string) {
   return { groups, broken: broken || stack.some(q => attributed(text.slice(0, q.from - 1), '')), unclosed: stack.length > 0 }
 }
 
+// 仅豁免明确给第三方拟写的完整引号。引号外的问号仍要拦截。
+export function hasBodyQuestion(text:string) {
+  if (!/[?？]/.test(text)) return false
+  const {groups} = scanQuotations(text)
+  let end = 0
+  for (const group of groups) {
+    const left = text.slice(end,group.from)
+    if (/[?？]/.test(left)) return true
+    if (/[?？]/.test(text.slice(group.from,group.end)) &&
+      !/(?:可以|不妨|建议|试着|可)(?:这样|直接)?(?:问|发给|询问|回复)(?!你|您|我)[^，。！？；“”]{1,12}[:：]\s*$/.test(left)) return true
+    end = group.end
+  }
+  return /[?？]/.test(text.slice(end))
+}
+
 export function quotations(text: string) {
   const {groups,broken,unclosed} = scanQuotations(text)
   const values = groups.flatMap(g => attributed(text.slice(0,g.from),text.slice(g.end)) ? g.spans.map(q => q.value) : [])
@@ -167,8 +182,11 @@ export function closedSegments(raw: string, offset: number, target?: string) {
 }
 
 export function stripMessageRefs(text: string, refs: ReadonlySet<string>): string {
+  // 模型偶尔把工具参数名写进正文，如 [cites:m3]。
+  text = text.replace(/[ \t]*[\[【(（]cites?\s*[:：][^\]】)）\n]{0,40}[\]】)）]/gi,'')
   if (!refs.size) return text
-  return text.replace(/([ \t]*)\[([mus]\d+)\]([ \t]*)/g, (match, before: string, ref: string, after: string, offset: number, whole: string) => {
+  return text.replace(/（([mus]\d+)）/g,(match,ref:string) => refs.has(ref) ? '' : match)
+    .replace(/([ \t]*)\[([mus]\d+)\]([ \t]*)/g, (match, before: string, ref: string, after: string, offset: number, whole: string) => {
     if (!refs.has(ref)) return match
     const atStart = offset === 0 || whole[offset - 1] === '\n'
     const atEnd = offset + match.length === whole.length || whole[offset + match.length] === '\n'

@@ -101,7 +101,9 @@ function ledgerDialogueEdits(mobile) {
 function recallEdits(ui) {
   const edits = [
     ['message.reflection&&H("p",{className:"ai-text reflection"},message.reflection),',
-     'H(RecallAnswer,{React:y,H,matter,message}),'],
+     'H(RecallAnswer,{React:y,H,matter,message,beta:competition?.beta},'],
+    ['generating&&H("span",{className:"caret","aria-hidden":true})),',
+     'generating&&H("span",{className:"caret","aria-hidden":true}))),'],
     ['function PrismChatMessage({message,live,phase,reveal,openEvidence,children}) {',
      'function PrismChatMessage({matter,message,live,phase,reveal,openEvidence,children}) {'],
     ['return H(PrismChatMessage,{key:message.id,message:',
@@ -122,7 +124,7 @@ function recallEdits(ui) {
   return ui
 }
 
-export function connect(ui, adapter, mobile = false, p1) {
+export function connect(ui, adapter, mobile = false, p1, backend = 'legacy') {
   ui = wireEvidenceComparison(ui)
   if (!mobile) {
     const emptyJourney = 'if(!matches.length)return H("p",{className:"phase5-empty",role:"status"},query.trim()?"没有匹配的已保存判断。":"还没有保存的判断。");'
@@ -442,7 +444,7 @@ export function connect(ui, adapter, mobile = false, p1) {
       ? 'w=ni(e,t?(s.id??s.timeOrigin?.id??null):null),T=s.id?w.m:undefined'
       : 'w=ni(e,t?s.id:null),T=w.m'],
     ['E=s.page??(T?xi(T):`chat`)',
-     'E=T&&s.page==="board"&&!hasCurrentBoard(T)&&!T.topicBasis?.boardBasedOnOldTopic?"chat":s.page??(T?xi(T):"chat")'],
+     'E=T&&s.page==="board"&&!canOpenBoard(T)&&!T.topicBasis?.boardBasedOnOldTopic?"chat":s.page??(T?xi(T):"chat")'],
     ['await n({type:`carryToExplore`})&&i(e.cursor||e.generating?`board`:`chat`)',
      'await n({type:`carryToExplore`})&&i(hasCurrentBoard(e)?`board`:`chat`)'],
     ['let r=await e.execute(t,n)', `const revision=commandRevision(t,g.current.matter?.id===n?g.current.matter:${mobile ? '(T??timeMatter)' : 'T'},viewState());let r=await e.execute(t,n,revision);if(["geoVisit","labAdd","labEdit","labRemove","labReset","labSaveScenario","labValue","route","configure","setup","labRoutes","condition","conditionEffect"].includes(t.type)&&r.seq)await waitForMatterSeq(()=>g.current.matter,n,r.seq);if(t.type==="geoAnnotate"&&t.key==="decision-review")await waitForReview(()=>g.current.matter,n,revision+1)`],
@@ -511,7 +513,7 @@ export function connect(ui, adapter, mobile = false, p1) {
     ['matter.cursor?"认知剖面已经生成，可以随时回去看。"', 'existingBoard?"认知剖面已经生成，可以随时回去看。"'],
     ['!matter.cursor&&missing.length>0', '!existingBoard&&missing.length>0'],
     ['function Le(e){let t=Ie(e);return Object.keys(Fe).reduce((e,n)=>e+(t[n]?Fe[n]:0),0)}', 'function Le(e){return progress(e)}'],
-    ['eligible&&(!limit||milestone!==null)&&H("div"', 'matter.messages.slice().reverse().find(message=>!message.via)?.retry&&H("button",{className:"pill",onClick:()=>run({type:"continueChat"})},"重试本轮"),ready&&active?.kind==="complete"&&!eligible&&H("button",{className:"pill",onClick:()=>run({type:"askSlot",slot:missing[0]?.slot??"reason"})},"继续补充"),eligible&&!limit&&H("div"'],
+    ['eligible&&(!limit||milestone!==null)&&H("div"', '!matter.p1Beta&&matter.messages.slice().reverse().find(message=>!message.via)?.retry&&H("button",{type:"button",className:"pill prism-retry-turn",onClick:()=>run({type:"continueChat"})},"重试本轮"),ready&&active?.kind==="complete"&&!eligible&&H("button",{type:"button",className:"pill prism-retry-turn",onClick:()=>run({type:"askSlot",slot:missing[0]?.slot??"reason"})},"继续补充"),eligible&&!limit&&H("div"'],
     ['scenario.questions.filter(question=>!known[question.slot])', 'missingCoreSlots(known).map(slot=>({slot}))'],
     ['if(!ready||score<60||matter.cursor||matter.generating', 'if(revising||!canGenerate||limit||existingBoard){setMilestone(null);return}\n    if(!ready||matter.generating'],
     ['[matter.id,matter.cursor,matter.generating,ready,score]', '[matter.id,existingBoard,matter.generating,ready,canGenerate,limit,score]'],
@@ -720,7 +722,7 @@ export function connect(ui, adapter, mobile = false, p1) {
   ui = replaceOnce(ui, '      results,\n      H("button",{type:"button",className:"lab-other-toggle"',
     '      routeConditions.length>0&&H("section",{className:"lab-route-inputs","aria-label":"这条路的条件"},routeConditions.map(row)),\n      inline&&other.length>0&&H("section",{className:"lab-route-inputs","aria-label":"其余实验变量"},other.map(row)),\n      results,\n      hasOther&&H("button",{type:"button",className:"lab-other-toggle"')
   ui = replaceOnce(ui, '      H("div",{id:title,hidden:!othersOpen},\n      H("header",{className:"phase4-console-head"},',
-    '      !hasOther&&H("div",{className:"lab-console-actions"},H("button",{type:"button",className:"v2-secondary lab-add-empty",onClick:()=>setAdding(true)},"＋ 添加变量"),\n        onInspectRoute&&H("button",{type:"button",className:"lab-adjust","aria-haspopup":"dialog",onClick:onInspectRoute,"aria-label":suggestions?"检验这条路的条件，"+suggestions:undefined},"检验这条路的条件",suggestions&&H("small",null,"· "+suggestions))),\n      !inline&&H("div",{id:title,hidden:!othersOpen},\n      H("header",{className:"phase4-console-head"},')
+    '      inline&&!hasOther&&H("div",{className:"lab-console-actions"},H("button",{type:"button",className:"v2-secondary lab-add-empty",onClick:()=>setAdding(true)},"＋ 添加变量"),\n        onInspectRoute&&H("button",{type:"button",className:"lab-adjust","aria-haspopup":"dialog",onClick:onInspectRoute,"aria-label":suggestions?"检验这条路的条件，"+suggestions:undefined},"检验这条路的条件",suggestions&&H("small",null,"· "+suggestions))),\n      !inline&&H("div",{id:title,hidden:!othersOpen},\n      H("header",{className:"phase4-console-head"},')
   ui = replaceOnce(ui, 'const [othersOpen,setOthersOpen]=y.useState(()=>variables.some(variable=>variable.custom));',
     'const [othersOpen,setOthersOpen]=y.useState(()=>inline||variables.some(variable=>variable.custom));')
   ui = replaceOnce(ui, '  const effect=affected.length?affected.length+" 条路径推演有变化":changes.length?"当前推演结果尚无变化":"拖动滑块或选择取值查看变化";',
@@ -728,7 +730,7 @@ export function connect(ui, adapter, mobile = false, p1) {
   ui = replaceOnce(ui, '    H("span",{className:"phase4-status-result"},effect),',
     '    H("span",{className:"phase4-status-result"},effect),\n    affected.length&&H("ul",{className:"phase4-status-routes","aria-label":"受影响路线"},affected.map(plan=>H("li",{key:plan.route.id},H("strong",null,plan.route.text),changedReasons(plan).slice(0,3).map(reason=>H("span",{key:reason.id},reason.text+"（"+reason.state+"）"))))),')
   ui = replaceOnce(ui, 'H("aside",{className:"v2-lab-controls phase4-console","aria-label":"实验条件"},',
-    'H("aside",{className:"v2-lab-controls phase4-console","aria-label":"实验条件"},inline&&H("h2",null,"变量控制台（"+variables.length+" 项）"),')
+    'H(inline?"div":"aside",{className:"v2-lab-controls phase4-console","aria-label":inline?undefined:"实验条件"},inline&&H("h2",null,"变量控制台（"+variables.length+" 项）"),')
   const consoleActions = 'onAdd:async spec=>!!await n({type:"labAdd",spec}),onRemove:id=>n({type:"labRemove",id}),onReset:N,'
   ui = replaceOnce(ui, consoleActions, consoleActions+'onEdit:command=>n(command),')
   const conditionDrawer = '          conditionsOpen&&H(Gt,{title:adjustLabel,mode:"drawer",close:()=>setConditionsOpen(false)},'
@@ -753,13 +755,57 @@ export function connect(ui, adapter, mobile = false, p1) {
   // 新接口只在独立入口加载。旧页不发新会话请求，内测页不初始化旧访客。
   if (p1) ui = replaceOnce(ui, '(0,w.jsx)(Ti,{api:competition})',
     `p1Entry ? (await import("./${p1.script}")).mount(y) : (0,w.jsx)(Ti,{api:competition})`)
+  // 内测构建：主界面先过邀请门禁（/api/p1/access），未领凭证时不初始化工作区。
+  if (backend === 'p1') ui = replaceOnce(ui, '(0,w.jsx)(Ti,{api:competition})',
+    'y.createElement(BetaAccessGate,{React:y,H:y.createElement},(0,w.jsx)(Ti,{api:competition}))')
+  if (backend === 'p1') {
+    ui = replaceOnce(ui, 'const timeFullDate = time => timeDateFormatter.format(new Date(time));',
+      'const timeFullDate = time => time ? timeDateFormatter.format(new Date(time)) : "日期未记录";')
+    ui = replaceOnce(ui, 'Vr=e=>new Date(e).toLocaleDateString', 'Vr=e=>!e?"日期未记录":new Date(e).toLocaleDateString')
+    if (!mobile) ui = replaceOnce(ui, 'date:dateFormat.format(new Date(v.time))', 'date:!v.time?"日期未记录":dateFormat.format(new Date(v.time))')
+    ui = ui.replaceAll('new Date(e.time).toLocaleDateString(`zh-CN`)', '(e.time?new Date(e.time).toLocaleDateString(`zh-CN`):"日期未记录")')
+      .replace(/dateTime:new Date\((e|record)\.time\)\.toISOString\(\)/g, 'dateTime:$1.time?new Date($1.time).toISOString():undefined')
+    ui = replaceOnce(ui, 'H("div",{className:"screen chat pdf-chat"}', 'H("main",{className:"screen chat pdf-chat"}')
+    ui = replaceOnce(ui, '(0,w.jsx)(`h1`,{className:`sr-only`,children:`PrismAgent`})', 'H("section",{"aria-label":"站点标题"},H("h1",{className:"sr-only"},"PrismAgent"))')
+    ui = replaceOnce(ui, 'H(ModelSettings,', 'false&&H(ModelSettings,')
+    ui = replaceOnce(ui, 'H("h2",null,"我记住了什么"),',
+      'open&&H(BetaProgressHost,{matter,score,close:()=>setOpen(false)}),H("h2",null,"我记住了什么"),open&&H(BetaDecision,{React:y,H,matter,commit:competition.decisionStep}),open&&H(BetaMemoryPanel,{React:y,H,matter,beta:competition.beta}),')
+    // 收口批次：输入框旁的「＋」（材料、任务），对话底部的读材料 / 联网授权 / 任务进度，剖面页沿用原站，只换数据。
+    ui = replaceOnce(ui, 'H("div",{className:"answer-actions"},', 'H("div",{className:"answer-actions"},H(BetaComposerTools,{React:y,H,matter,beta:competition.beta}),')
+    ui = replaceOnce(ui, 'H("button",{type:"button",className:"answer-submit",', 'H("button",{type:"button",className:"answer-submit","aria-label":sendState==="sending"?"发送中":"' + (mobile ? '发送' : '提交') + '",')
+    ui = replaceOnce(ui, 'H("div",{className:"answer-paper",', 'H(BetaDockStatus,{React:y,H,matter,beta:competition.beta}),H(BetaMemoryHint,{React:y,H}),H("div",{className:"answer-paper",')
+    // 原站没有「为什么」这一栏：盲区、前提和候选变量各补一行，其余版式不动。
+    ui = mobile ? replaceOnce(ui, "item.howToVerify&&H('p',null,'建议核实：'+item.howToVerify)", "item.why&&H('p',null,'为什么要紧：'+item.why),item.howToVerify&&H('p',null,'建议核实：'+item.howToVerify)")
+      : replaceOnce(ui, "item.howToVerify&&H('p',{className:'prism-blind-relevance'},", "item.why&&H('p',{className:'prism-blind-relevance'},H('strong',null,'为什么要紧：'),item.why),item.howToVerify&&H('p',{className:'prism-blind-relevance'},")
+    ui = replaceOnce(ui, 'selected&&(basis?.quote||basis?.howToVerify)&&H("dl",{className:"premise-basis"},', '(selected||original?.why)&&(basis?.quote||basis?.howToVerify||basis?.why)&&H("dl",{className:"premise-basis"},basis.why&&H(y.Fragment,null,H("dt",null,"为什么要紧"),H("dd",null,basis.why)),')
+    ui = replaceOnce(ui, "row.clue&&row.clue.text!==row.label&&H('p',null,row.clue.text),", "row.clue&&row.clue.text!==row.label&&H('p',null,row.clue.text),row.clue?.why&&H('p',{className:'review-help'},row.clue.why),row.clue?.howToVerify&&H('p',{className:'review-help'},'建议核实：'+row.clue.howToVerify),")
+    ui = replaceOnce(ui, 'slot!=="routes"&&slot!=="reason"', 'slot!=="routes"')
+    // UX-11：页面已有 h1（sr-only），顶栏重复的「PrismAgent」/「认知勘探」只做视觉，不再让读屏读两遍。
+    if (mobile) {
+      ui = replaceOnce(ui, 'H("span",{className:"mobile-wordmark"},"PrismAgent")', 'H("span",{className:"mobile-wordmark","aria-hidden":true},"PrismAgent")')
+      ui = replaceOnce(ui, 'H("span",{className:"mobile-bar-title"+(homeModules===true?" mobile-wordmark":"")},heading)', 'H("span",{className:"mobile-bar-title"+(homeModules===true?" mobile-wordmark":""),"aria-hidden":chatLayout?true:undefined},heading)')
+    } else {
+      ui = replaceOnce(ui, 'moduleName&&H("span",{className:"module module-"+moduleName},', 'moduleName&&H("span",{className:"module module-"+moduleName,"aria-hidden":chatLayout?true:undefined},')
+    }
+    // UX-09：自定义变量只填名称 + 选方案即可创建——阈值默认取范围中点、选项默认第一个，步长/单位/初始值/说明收进「高级规则」。
+    ui = replaceOnce(ui, 'let n=Number(S);if(!S.trim()||!Number.isFinite(n)', 'let n=S.trim()?Number(S):_r((e+t)/2,e,t,Number(m));if(!Number.isFinite(n)')
+    ui = replaceOnce(ui, 'let e=Number(g),t=Number(S);if(r.options=w', 'let e=Number(g),t=S===``?0:Number(S);if(r.options=w')
+    ui = replaceOnce(ui, 'if(S===``||!Number.isInteger(t)||t<0||t>=w.length){c(`请选择关联方案所需的选项。`)', 'if(!Number.isInteger(t)||t<0||t>=w.length){c(`请选择关联方案所需的选项。`)')
+    ui = replaceOnce(ui, 'choices:``,operator', 'choices:`乐观\n一般\n悲观`,operator')
+    ui = replaceOnce(ui, 'D(`step`,`步长`,{type:`number`,step:`any`}),D(`unit`,`单位`,{placeholder:`例如，小时`}),D(`initial`,`初始值`,{type:`number`,step:`any`,placeholder:`可留空`})',
+      'V(`details`,{className:`prism-var-advanced`},V(`summary`,null,`高级规则（可不填）`),V(`div`,{className:`prism-var-advanced-body`},D(`step`,`步长`,{type:`number`,step:`any`}),D(`unit`,`单位`,{placeholder:`例如，小时`}),D(`initial`,`初始值`,{type:`number`,step:`any`,placeholder:`可留空`})))')
+    ui = replaceOnce(ui, 'V(`label`,null,`条件说明`,V(`textarea`,{name:`hint`,value:d,onChange:E,rows:2,"aria-label":`条件说明`,placeholder:`它代表什么，或为什么可能影响方案？`}))',
+      'V(`details`,{className:`prism-var-advanced`},V(`summary`,null,`条件说明（可不填）`),V(`label`,null,`条件说明`,V(`textarea`,{name:`hint`,value:d,onChange:E,rows:2,"aria-label":`条件说明`,placeholder:`它代表什么，或为什么可能影响方案？`})))')
+    ui = replaceOnce(ui, 'D(`target`,`阈值`,{type:`number`,step:`any`})', 'D(`target`,`阈值`,{type:`number`,step:`any`,placeholder:`默认取中点`})')
+    ui = replaceOnce(ui, 'T&&(l===`binary`||l===`select`)?O(`target`,`方案所需选项`,`选择成立时的取值`)', 'T&&(l===`binary`||l===`select`)?O(`target`,`方案所需选项`,`默认：第一个选项`)')
+  }
   const boot = p1 ? `
 const p1Route=()=>location.hash==="#/p1"||location.hash.startsWith("#/p1/");
 const p1Entry=p1Route();
 window.addEventListener("hashchange",()=>{if(p1Entry!==p1Route())location.reload()});
 if(p1Entry)document.head.append(Object.assign(document.createElement("link"),{rel:"stylesheet",href:"./v21/${p1.css}"}));
 const competition=p1Entry?null:createCompetitionClient();` : 'const competition=createCompetitionClient();'
-  return `import {blindReviewKey,blindVerificationLimit,labVerificationNotes,readBlindVerification,writeBlindVerification,recordedLeaning,savedJudgmentTitle,defaultLabConditionIds,routeConditionSuggestions,routeLabVariables,LabScenarioWorkspace,LabVariableMetadata,ModelSettings,setCompetitionReact,ExplanationDetails,LabResultExplanation,ChangeComparison,createCompetitionClient,observeWorkspace,commandRevision,labGuide,uid,onlineDataPanel,useExperimentRecords,waitForReview,waitForMatterSeq,exampleWeeks,filterQuestionOptions,boardLimitText,canGenerateBoard,hasCurrentBoard,missingCoreSlots,progress,isPending,layerOf,pendingSlotOf,evidenceRelation,evidenceLimitation,EVIDENCE_FOLD,EvidenceComparison,savedEvidenceComparison,BoardWaitLayer,lockedLayers,LOCK_HINT,presentLabConditions,RouteLedger,ConditionLedger,LedgerCompareTable,LedgerNotebookReasons,LedgerReasonEdit,TopicBasisBanner,TopicChangeChoices,duplicateScenarioNotice,ReviseAnswer,withThinking,V2LabVariables,V2LabFillValues,V2LabPlans,RecallAnswer,RecallMissing,RecallText,RecallValue,canRevise,recordRevision} from "./${adapter}";\nsetCompetitionReact(()=>y);${boot}
+  return `import {blindReviewKey,blindVerificationLimit,labVerificationNotes,readBlindVerification,writeBlindVerification,recordedLeaning,savedJudgmentTitle,defaultLabConditionIds,routeConditionSuggestions,routeLabVariables,LabScenarioWorkspace,LabVariableMetadata,ModelSettings,setCompetitionReact,ExplanationDetails,LabResultExplanation,ChangeComparison,createCompetitionClient,observeWorkspace,commandRevision,labGuide,uid,onlineDataPanel,useExperimentRecords,waitForReview,waitForMatterSeq,exampleWeeks,filterQuestionOptions,boardLimitText,canGenerateBoard,hasCurrentBoard,canOpenBoard,missingCoreSlots,progress,isPending,layerOf,pendingSlotOf,evidenceRelation,evidenceLimitation,EVIDENCE_FOLD,EvidenceComparison,savedEvidenceComparison,BoardWaitLayer,lockedLayers,LOCK_HINT,presentLabConditions,RouteLedger,ConditionLedger,LedgerCompareTable,LedgerNotebookReasons,LedgerReasonEdit,TopicBasisBanner,TopicChangeChoices,duplicateScenarioNotice,ReviseAnswer,withThinking,V2LabVariables,V2LabFillValues,V2LabPlans,RecallAnswer,RecallMissing,RecallText,RecallValue,canRevise,recordRevision${backend === 'p1' ? ',BetaAccessGate,BetaDecision,BetaComposerTools,BetaDockStatus,BetaMemoryPanel,BetaProgress,BetaMemoryHint' : ''}} from "./${adapter}";\nsetCompetitionReact(()=>y);${boot}
 function filteredReviewData(matter) {
   const data=matter.geoV2?.annotations?.[reviewKey]?.review ?? {};
   if(!data.premises?.length) return data;
@@ -767,6 +813,7 @@ function filteredReviewData(matter) {
   return {...data,premises:data.premises.filter(row=>!pending.has(row.id)&&!isPending(row))};
 }
 const exampleNotice="本事项使用预先生成的示例回答";
+${backend === 'p1' ? 'function BetaProgressHost(props){const c=S();return y.createElement(BetaProgress,{React:y,H:y.createElement,...props,go:c.go,run:c.run})}\n' : ''}
 ${mobile ? '' : `function UnassociatedReasons({reasons}) {
   const {m:matter,run}=x();
   if (!reasons.length) return null;
@@ -815,13 +862,16 @@ function CompetitionFacts({matter,run}){
       .replaceAll('粘贴一段原文或一个来源链接','粘贴一段原文或一个知乎来源链接').replaceAll('模拟对话 · 当前事项','当前事项对话').replaceAll('无法读取本地演示','无法读取访客工作区')
 }
 
-export async function buildCompetitionPages(root, output) {
+/** backend='p1' 产出内测构建：数据走 /api/p1 适配层，缺口功能按开关隐藏；默认仍是旧接口构建。 */
+export async function buildCompetitionPages(root, output, { backend = 'legacy' } = {}) {
+  if (backend !== 'legacy' && backend !== 'p1') throw Error('Unknown backend: ' + backend)
   const original = await readFile(join(root,'web/artwork/PrismAgent-电脑版-V2.1.html'))
   if (digest(original) !== approved) throw Error('Unrecognized competition design')
   const dir = join(output,'v21')
   await mkdir(dir,{recursive:true})
   const compile = async entry => {
-    const bundle = await build({configFile:false,define:{'process.env.NODE_ENV':JSON.stringify('production')},plugins:[{
+    const bundle = await build({configFile:false,define:{'process.env.NODE_ENV':JSON.stringify('production'),
+      __PRISM_BACKEND__:JSON.stringify(backend)},plugins:[{
       name:'artwork-react-hooks',
       enforce:'pre',
       transform(code,id) {
@@ -847,7 +897,13 @@ export async function buildCompetitionPages(root, output) {
     css: put(workspace.find(chunk => chunk.type === 'asset' && chunk.fileName.endsWith('.css')).source, 'css'),
   }
   const adapter = put(chunks.find(chunk=>chunk.type==='chunk'&&chunk.isEntry).code,'js')
-  const river = await readFile(join(root, 'web/artwork/river-voyage.html'), 'utf8')
+  const riverSource = await readFile(join(root, 'web/artwork/river-voyage.html'), 'utf8')
+  // srcdoc 继承父页面的 CSP，时间河的两个运行脚本也必须来自本站。
+  // GLTF 的内嵌贴图使用原有 Image 加载分支，避免 fetch(blob:) 被 connect-src 拦截。
+  const river = backend === 'p1' ? replaceOnce(riverSource,
+    'typeof createImageBitmap>"u"||n&&s<17||r&&a<98?', 'true?')
+    .replace(/<script>([\s\S]*?)<\/script>/g,
+      (_, code) => `<script src="./v21/${put(code, 'js')}"></script>`) : riverSource
   const desktopArtwork = original.toString()
   const embeddedRiver = desktopArtwork.match(/^const painting=.*;$/m)?.[0]
   if (!embeddedRiver) throw Error('Missing embedded river artwork')
@@ -872,8 +928,10 @@ export async function buildCompetitionPages(root, output) {
   const desktopReviewCss = put(await readFile(join(root, 'web/src/ui/desktopReview.css')), 'css')
   const labScenarioCss = put(await readFile(join(root, 'web/src/ui/labScenario.css')), 'css')
   const recallCss = put(await readFile(join(root, 'web/src/ui/recall.css')), 'css')
+  const betaCss = backend === 'p1' ? put(Buffer.concat([await readFile(join(root, 'web/src/ui/betaAccess.css')),
+    await readFile(join(root, 'web/src/ui/betaFeatures.css'))]), 'css') : undefined
   const template = (name, design) => {
-    const source = connect(design.ui, adapter, name === 'mobile', p1)
+    const source = connect(design.ui, adapter, name === 'mobile', p1, backend)
     const checked = spawnSync(process.execPath, ['--input-type=module','--check'],
       { input:source, encoding:'utf8', windowsHide:true })
     if (checked.error) throw checked.error
@@ -887,9 +945,12 @@ export async function buildCompetitionPages(root, output) {
       '<link rel="stylesheet" href="./v21/'+conditionLedgerCss+'">'+
       '<link rel="stylesheet" href="./v21/'+thinkingCss+'">'+
       '<link rel="stylesheet" href="./v21/'+labScenarioCss+'">'+
-      '<link rel="stylesheet" href="./v21/'+recallCss+'"></template>'+
+      '<link rel="stylesheet" href="./v21/'+recallCss+'">'+(betaCss?'<link rel="stylesheet" href="./v21/'+betaCss+'">':'')+'</template>'+
       '<template id="'+name+'-body">'+body+'</template>'
   }
+  const startupTag = js => backend === 'p1'
+    ? `<script src="./v21/${put(js, 'js')}"></script>`
+    : `<script>${js}</script>`
   const home = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <title>PrismAgent · 认知勘探</title>
@@ -907,7 +968,7 @@ export async function buildCompetitionPages(root, output) {
 </div>
 ${template('desktop', desktop)}
 ${template('mobile', mobile)}
-<script>
+${startupTag(`
 (() => {
   const startup = document.getElementById('prism-startup')
   const message = startup.querySelector('p')
@@ -935,7 +996,7 @@ ${template('mobile', mobile)}
   loader.onerror = fail
   document.body.append(loader)
 })()
-</script>
+`)}
 </body></html>`
   await writeFile(join(output, 'index.html'), home)
   for(const [name,bytes] of assets){

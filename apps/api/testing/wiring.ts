@@ -3,14 +3,14 @@ import { randomUUID } from 'node:crypto'
 import type { TestContext } from 'node:test'
 import { migrateMemory } from '@prism/memory/mysql'
 import { migrateRetrieval } from '@prism/retrieval'
-import { connect } from '@prism/db'
+import { connect, migrateSearch } from '@prism/db'
 import { startApi } from '../src/start.ts'
 import type { ApiOptions } from '../src/routes/types.ts'
 
 let setup:Promise<void>|undefined
 async function migrate() {
   const db = connect()
-  try { await migrateMemory(db); await migrateRetrieval(db) } finally { await db.destroy() }
+  try { await migrateMemory(db); await migrateRetrieval(db); await migrateSearch(db) } finally { await db.destroy() }
 }
 
 export async function fixture(t:TestContext,options:ApiOptions={},enabled=true) {

@@ -5,6 +5,8 @@ import {
   canRevise, citeState, fold, kindLabels, memoryOf, recallFocus, recordConfirm, recordRevision, slotLabels, slotOf, statusLabels,
   turnEvents, version, type Cite, type MemoryItem, type RecallMatter, type RecallMessage,
 } from '../api/recall'
+import type { P1BetaClient, P1OnlineMatter } from '../api/p1Adapter.ts'
+import { BetaAnswerExtras, BetaTurnStatus } from './betaFeatures.ts'
 
 type Rt = { React: typeof import('react'); H: typeof createElement }
 type Run = (command: { type: 'reviseAnswer'; target: string; text: string }) => Promise<unknown>
@@ -20,11 +22,16 @@ function goBack(origin: HTMLElement) {
   origin.focus({ preventScroll: true })
 }
 
-/** AI 提问前的分段：复述与「已记下」回执，每个引用是一个可点的角标。 */
-export function RecallAnswer({ H, matter, message }: Rt & { matter: RecallMatter; message: RecallMessage }) {
+/** 两端共用同一顺序：复述和回执、原站正文、核查与出处。 */
+export function RecallAnswer(props: Rt & { matter: RecallMatter; message: RecallMessage; beta?: P1BetaClient; children?: ReactNode }) {
+  const { React, H, matter, message, beta, children } = props
+  const p1 = (matter as P1OnlineMatter).p1Beta ? matter as P1OnlineMatter : undefined
   const { segments, end } = fold(turnEvents(matter, message))
-  if (end?.type === 'fallback') return H('p', { className: 'prism-recall-system' }, '系统提示 · 程序生成，不是 AI 的回答')
-  if (!segments.length) return null
+  if (end?.type === 'fallback') return H(React.Fragment, null,
+    H('p', { className: 'prism-recall-system' }, p1 ? '系统提示 · 不是 AI 的回答' : '系统提示 · 程序生成，不是 AI 的回答'),
+    p1 && H(BetaTurnStatus, { React, H, matter: p1, message, beta }), children)
+  const extras = p1 && H(BetaAnswerExtras, { key: 'extras', React, H, matter: p1, message, beta })
+  if (!segments.length) return H(React.Fragment, null, children, extras)
   let n = 0
   const parts = segments.map(segment => {
     const states = segment.cites.map(cite => citeState(matter, cite))
@@ -47,9 +54,10 @@ export function RecallAnswer({ H, matter, message }: Rt & { matter: RecallMatter
       : H('span', { key: segment.idx, className: 'prism-recall-seg', 'data-stale': old ? '' : undefined }, ...body)
   })
   const items = parts.filter((_, i) => segments[i].text !== message.reflection)
-  return H('div', { className: 'prism-recall-answer' }, parts.filter((_, i) => segments[i].text === message.reflection),
+  const lead = H('div', { className: 'prism-recall-answer' }, parts.filter((_, i) => segments[i].text === message.reflection),
     items.length > 0 && H('p', { className: 'prism-recall-receipt' }, '已记下：',
       items.flatMap((part, i) => i ? ['、', part] : [part])))
+  return H(React.Fragment, null, lead, children, extras)
 }
 
 /** 用户气泡里的原话：被引用时滚到视野中、精确标出引用的那一段，并能回到引用处。 */
@@ -65,7 +73,7 @@ export function RecallText({ React, H, message }: Rt & { message: RecallMessage 
   }, [hit?.n])
   if (!hit) return H('span', null, message.text)
   const { start, end } = hit.cite
-  const exact = version(message.text) === hit.cite.version
+  const exact = (message.version ?? version(message.text)) === hit.cite.version
   const origin = hit.origin?.isConnected ? hit.origin : null
   const keys = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && origin) { event.preventDefault(); goBack(origin) }
@@ -140,7 +148,7 @@ export function RecallValue({ React, H, matter, slot, text, run, close, update }
     H('div', { key: 'meta', className: 'prism-recall-meta' },
       H(Source, { H, matter, cite: item.source, close, latest: !!item.latestPart,
         profile: matter.profiles?.some(p => p.slot === slot && p.text === item.text) }),
-      item.status === 'pending' && H('button', { type: 'button', className: 'text-link',
+      item.status === 'pending' && !(matter as { p1Recall?: unknown }).p1Recall && H('button', { type: 'button', className: 'text-link',
         onClick: () => { recordConfirm(matter, item); refresh(n => n + 1) } }, '确认'),
       revisable && draft === null && H('button', { type: 'button', className: 'text-link prism-recall-edit',
         'aria-label': item.latestPart ? '更正最近一条回答「' + source!.text + '」' : '更正「' + item.text + '」',

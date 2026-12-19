@@ -1,6 +1,8 @@
+import { statesLean, statesNoLean } from './stance.ts'
 import { locateQuote } from '@prism/tools/registry'
 import { planDecision, plausibleOutcomes, sensitivity, type Criterion, type Problem } from './decision.ts'
 import type { ContextRow, FactRow, RowBase } from './context.ts'
+import { COVERAGE_WEIGHT, DIMENSIONS, coverageGain, readinessGain, type DimensionKey, type DimensionView } from './understanding.ts'
 
 export type GapStatus = 'open' | 'resolved' | 'declined' | 'dismissed' | 'pending' | 'unsure'
 export interface GapRecord extends RowBase {
@@ -21,14 +23,34 @@ export interface Gap {
   action: 'ask' | 'search' | 'local' | 'assume'
   impact: number
   blocking: boolean
+  /** 有可计算的决策模型时优先使用其信息价值，否则取 impact。 */
+  evsi?: number
+  /** 提供理解状态时：回答该问题对进度 P 的预期增益，选问按它排序。 */
+  gain?: number
 }
-interface ReviewOptions {
+export interface ReviewOptions {
   continueRequested?: boolean
   remaining?: number
   previousImpact?: number
   counters?: { fallbacks: number }
   joint?: Problem['joint']
   suppressed?: readonly string[] // 仅暂停本轮重复提问，不把原话推断当作已确认事实。
+  /** 对话理解状态。提供时把维度缺口加入候选，按预期进度增益选问，并跳过已讲清楚的规则问题。 */
+  understanding?: { dimensions: readonly DimensionView[], initialValue: number | null }
+}
+
+// 规则问题所属的理解维度，维度已讲具体时不再追问同一件事。
+function coveredBy(key: string): { dim: DimensionKey, evidence: number } | undefined {
+  if (key === 'lean') return { dim: 'lean', evidence: 0.7 }
+  if (key === 'limit' || key === 'deadline' || key === 'experience') return { dim: 'constraints', evidence: 1 }
+}
+// 规则问题回答后主要补充的维度，用于估计覆盖增益。
+function targetDim(key: string): DimensionKey | undefined {
+  if (key === 'routes') return 'problem'
+  if (key === 'lean') return 'lean'
+  if (key.startsWith('reason:') || key.startsWith('evidence:')) return 'values'
+  if (key === 'limit' || key === 'deadline' || key === 'experience') return 'constraints'
+  if (key.startsWith('condition:')) return 'unknowns'
 }
 
 // 在尚未生成候选的第一句话也要拦住 E07 / E08。只识别明确陈述，保留疑问原状态。
@@ -37,7 +59,10 @@ export function statedSlots(rows: readonly ContextRow[]) {
   for (const r of rows) {
     if (r.kind !== 'message' || r.role !== 'user' || r.material) continue
     if (/[^，。！？、\s]+还是[^，。！？、\s]+/.test(r.text)) slots.add('routes')
-    if (/(?:我|本人)(?:目前|现在|暂时|确实)?(?:更|比较|没有|没什么|并无|不想说|不愿说|暂时没有)?(?:倾向|偏好|偏向)|(?:没有|暂无|没什么|无)倾向/.test(r.text)) slots.add('lean')
+    // 这里只做提问前的预筛，不提前消费需要 mark 操作核对的状态，也不改变提问代号。
+    const named = /倾向|偏好|宁可|宁愿|更愿意|(?<!不)偏向/.test(r.text)
+    if (/(?:我|本人)(?:不想说|不愿说)(?:倾向|偏好|偏向)/.test(r.text) ||
+      named && (statesLean(r.text,0,r.text.length) || statesNoLean(r.text,0,r.text.length))) slots.add('lean')
   }
   return [...slots]
 }
@@ -109,9 +134,14 @@ export function assess(rows: readonly ContextRow[], options: ReviewOptions = {})
     if (fact) return fact.state === 'known' || fact.state === 'none' ? 'resolved' : fact.state
     return stored.find(g => g.key === key)?.status ?? (options.suppressed?.includes(key) ? 'pending' : 'open')
   }
+  const u = options.understanding
+  const dims = new Map(u?.dimensions.map(d => [d.key, d]))
   const rule = (key: string, question: string, blocking = false, about: string[] = []) => {
     if (blocking) blockers.push(key)
-    all.push({ key, question, about, source: 'rule', kind: 'missing', status: statusOf(key),
+    const covered = coveredBy(key), dim = covered && dims.get(covered.dim)
+    const original = statusOf(key)
+    const status = dim && dim.evidence >= covered.evidence && original === 'open' ? 'resolved' : original
+    all.push({ key, question, about, source: 'rule', kind: 'missing', status,
       blocking, impact: blocking ? 1 : 0, action: 'ask' })
   }
   if (routes.length < 2) rule('routes', '你正在比较哪些选择？', true)
@@ -124,6 +154,19 @@ export function assess(rows: readonly ContextRow[], options: ReviewOptions = {})
   rule('limit', '有哪些不能突破的限制？')
   rule('deadline', '最迟什么时候要做决定？')
   rule('experience', '你有过哪些相关经历？')
+
+  // 维度缺口只影响选问，不进入 blockers / missing，也不改变决策门槛。
+  if (u) for (const d of DIMENSIONS) {
+    const view = dims.get(d.key)
+    // 增益不足 0.5 个百分点的维度已接近饱和，不再专门追问。
+    // 已有两条路线时决策问题已经清楚，不再回头问「要定什么」。
+    if (!view || view.level >= 2 || coverageGain(view) < 0.005) continue
+    if (d.key === 'problem' && routes.length >= 2) continue
+    if (d.key === 'lean' && (lean || options.suppressed?.includes('lean'))) continue
+    const key = 'dim:' + d.key
+    all.push({ key, question: d.question, about: [], source: 'rule', kind: 'missing', status: statusOf(key),
+      blocking: false, impact: 0, action: 'ask' })
+  }
 
   for (const g of stored) {
     if (g.gapKind === 'missing') continue
@@ -171,11 +214,36 @@ export function assess(rows: readonly ContextRow[], options: ReviewOptions = {})
     if (impact === 1) gap.kind = 'crux'
   }
   const net = (g: Gap) => decision?.ranked.find(a => a.id === g.key)?.forwardNet ?? 0
-  const sorted = all.filter(g => g.status === 'open').sort((a, b) =>
+  // 各维度都提过、但证据仍薄时，换一个具体角度。每个细问只用一次，不重问原题。
+  if (u && !all.some(g => g.action === 'ask' && g.status === 'open')) {
+    const details = {
+      values: '如果只能优先保住一件事，你最不愿牺牲什么？',
+      constraints: '万一事情不顺，你手头还有什么可以缓冲的资源？',
+      assumptions: '哪个前提一旦不成立，会让你重新考虑这个选择？',
+      unknowns: '哪条还没核实的信息最可能改变你的判断？',
+    }
+    for (const [dim, question] of Object.entries(details)) {
+      const view = dims.get(dim as DimensionKey), key = 'detail:' + dim
+      if (!view || view.level < 2 || view.evidence >= 1.7 || options.suppressed?.includes('dim:' + dim)) continue
+      all.push({key, question, about: [], source: 'rule', kind: 'missing', status: statusOf(key), blocking: false, impact: 0, action: 'ask'})
+    }
+  }
+  for (const g of all) {
+    const evsi = decision?.ranked.find(a => a.id === g.key)?.evsi
+    if (evsi !== undefined) g.evsi = evsi
+    if (!u) continue
+    const dimension = /^(?:dim|detail):/.test(g.key)
+    const key = dimension ? g.key.split(':')[1] as DimensionKey : targetDim(g.key)
+    const dim = key && dims.get(key)
+    // 维度缺口只算覆盖增益；决策缺口另加对 R 的贡献，与原有影响值同源。
+    g.gain = (dim ? coverageGain(dim) / (u.initialValue === null ? COVERAGE_WEIGHT : 1) : 0) +
+      (dimension ? 0 : readinessGain(evsi ?? g.impact, u.initialValue))
+  }
+  const sorted = all.filter(g => g.status === 'open').sort((a, b) => u ? (b.gain ?? 0) - (a.gain ?? 0) || b.impact - a.impact :
     Number(b.blocking) - Number(a.blocking) || net(b) - net(a) || b.impact - a.impact)
   const open = sorted.slice(0, 8)
   const askable = open.filter(g => g.action === 'ask').slice(0, 3)
-  const maxImpact = Math.max(0, ...sorted.filter(g => g.action !== 'assume').map(g => g.impact))
+  const maxImpact = Math.max(0, ...sorted.filter(g => g.action !== 'assume' && !g.key.startsWith('dim:')).map(g => g.impact))
   const stop = ready && !options.continueRequested && (decision ? decision.stop : maxImpact < 0.3)
   const progress = Math.round(40 * (1 - Math.min(1, blockers.length / (routes.length + 2)))
     + 40 * (1 - missing.length / 4) + 20 * (1 - maxImpact))
@@ -183,7 +251,7 @@ export function assess(rows: readonly ContextRow[], options: ReviewOptions = {})
     ? '发现了一个可能改变结论的问题' : undefined
   const risks = all.filter(g => g.status !== 'resolved' && (g.status !== 'open' || g.action === 'assume'))
   return { blockers, missing, ready, open, askable, risks, maxImpact, progress, reason,
-    strategy: decision?.strategy ?? 'heuristic', next: sorted.find(g => g.blocking) ??
+    strategy: decision?.strategy ?? (u ? 'coverage' : 'heuristic'), next: u ? sorted.find(g => g.action === 'ask') ?? sorted[0] : sorted.find(g => g.blocking) ??
       (stop ? undefined : sorted.find(g => g.key === decision?.next?.id) ?? open[0]),
     stop, unstable, fallbacks: decision?.fallbacks ?? 0 }
 }

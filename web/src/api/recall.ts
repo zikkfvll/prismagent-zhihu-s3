@@ -9,8 +9,9 @@
  *   分段在提问完成时冻结进本机存储，之后原话被更正，旧回执会显示「已被更正」。
  * - 问句：消息 done 之前不发 question 事件（现有接口里 done 即服务端校验完成）。
  * - 更正：走现有的 reviseAnswer 命令；旧值、旧原话和本机确认只记在本机（localStorage），换设备会丢。
- * 后端就绪后，用真实事件替换 turnEvents / memoryOf 即可，界面不用改。
+ * 新后端（/api/p1）的事项带 p1Recall，走 recallP1.ts 的真实数据，不读写本机存储；旧接口事项仍按上面推算。
  */
+import { isP1Matter, p1CiteState, p1MemoryOf, p1TurnEvents } from './recallP1.ts'
 
 export type Cite = { ref: string; messageId: string; version: number; start: number; end: number }
 export type Segment = { idx: number; text: string; cites: Cite[] }
@@ -32,7 +33,7 @@ export type MemoryItem = {
 
 export type RecallMessage = {
   id: string; role: string; kind: string; text: string; done?: boolean
-  via?: string; slot?: string; reflection?: string; retry?: boolean
+  via?: string; slot?: string; reflection?: string; retry?: boolean; version?: number
 }
 export type RecallMatter = {
   id: string
@@ -139,6 +140,7 @@ export function recordCorrection(matterId: string, correction: Correction) {
 }
 /** 气泡「修改回答」和面板「更正」共用，按改前快照冻结原话及对应条目。 */
 export function recordRevision(matter: RecallMatter, messageId: string) {
+  if (isP1Matter(matter)) return // 服务端保留改前原文，本机不记。
   const before = matter.messages.find(m => m.id === messageId && m.role === 'user')?.text
   if (!before) return
   const revision = matter.topicBasis?.revision ?? 1
@@ -152,6 +154,7 @@ export function recordRevision(matter: RecallMatter, messageId: string) {
 const confirmation = (matter: RecallMatter, item: MemoryItem) =>
   [item.id, matter.topicBasis?.revision ?? 1, item.source.messageId, item.source.version, version(item.text)].join(':')
 export function recordConfirm(matter: RecallMatter, item: MemoryItem) {
+  if (isP1Matter(matter)) return // 新后端还没有本人确认命令，不在本机伪造确认。
   save(matter.id, value => {
     value.confirmed = value.confirmed.filter(stamp => !stamp.startsWith(item.id + ':'))
     value.confirmed.push(confirmation(matter, item))
@@ -191,6 +194,11 @@ export function sourceOf(matter: RecallMatter, slot: string, value: string) {
 export function memoryOf(matter: RecallMatter): MemoryItem[] {
   const hit = derived.get(matter)
   if (hit) return hit
+  if (isP1Matter(matter)) {
+    const items = p1MemoryOf(matter)
+    derived.set(matter, items)
+    return items
+  }
   const { corrections, confirmed } = saved(matter.id)
   const items: MemoryItem[] = []
   for (const [slot, value] of Object.entries(matter.known)) {
@@ -248,6 +256,7 @@ export type CiteState = { state: 'current' | 'corrected' | 'missing'; now?: Memo
 
 /** 引用当前是否仍是现行依据。原话被更正（摘要对不上且本机有更正记录）或落在已更正条目上，都算「已被更正」。 */
 export function citeState(matter: RecallMatter, cite: Cite): CiteState {
+  if (isP1Matter(matter)) return p1CiteState(matter, cite, memoryOf(matter))
   const message = matter.messages.find(m => m.id === cite.messageId)
   if (!message || !Number.isInteger(cite.start) || !Number.isInteger(cite.end) || cite.start < 0 || cite.start >= cite.end) return { state: 'missing' }
   const memory = memoryOf(matter)
@@ -284,6 +293,7 @@ function receipts(matter: RecallMatter, message: RecallMessage): Segment[] {
 
 /** 把一条 AI 消息翻译成新协议的事件序列。分段在提问完成时冻结。 */
 export function turnEvents(matter: RecallMatter, message: RecallMessage): TurnEvent[] {
+  if (isP1Matter(matter)) return p1TurnEvents(matter, message, memoryOf(matter), labelOf)
   if (message.role !== 'ai' || message.via) return []
   if (message.retry) return [{ type: 'fallback', text: message.text }]
   const asks = ['question', 'limit', 'complete'].includes(message.kind)

@@ -10,6 +10,7 @@ import type { ApiOptions } from '../src/routes/types.ts'
 import { base, command, enter, http, pathFor, stream, task } from '../testing/beta-http.ts'
 import { invite, isolated, origin } from '../testing/isolation.ts'
 import { plan } from '../testing/pressure.ts'
+import { seededUnderstandingModel } from '../testing/decisions.ts'
 import { linkedDecisions, scenes } from '../testing/linked-decisions.ts'
 
 const [first,second] = plan.erase.messages
@@ -40,6 +41,47 @@ async function fixture(t: TestContext, options: ApiOptions = {}) {
   return {...core,matter,server,host,owner,root,get,post,send,flags}
 }
 
+test('公开入口无需邀请，每位访客独立，暂停和切回受限模式后不能继续写入',async t=>{
+  const {host,control,owner,tokens} = await fixture(t)
+  const path = base+'/session', address=ip()
+  const settings = {stage:'public' as const,invites:[hash(tokens[0])],operators:[]}
+  const start = () => http(host,path,{method:'POST',ip:address})
+  assert.equal((await start()).status,403)
+  control(settings)
+  assert.equal((await http(host,base+'/access')).body.mode,'open')
+  assert.equal((await http(host,base+'/matters')).status,401)
+  assert.equal((await http(host,path,{method:'POST',headers:{Origin:'https://example.test'}})).status,403)
+  assert.equal((await http(host,path,{token:tokens[1]})).status,400)
+  assert.equal((await http(host,base+'/access',owner)).body.mode,'open')
+  const [one,two]=await Promise.all([start(),start()])
+  const guests=[one,two].map(res=>{
+    assert.equal(res.status,204)
+    const value=res.headers['set-cookie']?.[0] ?? ''
+    assert.match(value,/^__Host-prism_beta=.*; Path=\/; Secure; HttpOnly; SameSite=Strict/)
+    return {ip:address,cookie:value.split(';')[0]}
+  })
+  const [a,b]=guests
+  assert.ok(a.cookie!==b.cookie)
+  assert.equal((await http(host,path,{...a,method:'POST'})).headers['set-cookie'],undefined)
+  const matter=randomUUID(), root=pathFor(matter)
+  const chat=()=>http(host,root+'/commands',{...a,body:command('chat',0,{text:first})})
+  assert.equal((await chat()).status,200)
+  assert.equal((await http(host,root,a)).status,200)
+  assert.equal((await http(host,root,b)).status,404)
+  assert.equal((await http(host,base+'/internal/traces?matterId='+matter,a)).status,403)
+  control({...settings,enabled:false})
+  assert.equal((await start()).status,503)
+  assert.equal((await http(host,base+'/access')).body.mode,'paused')
+  assert.equal((await http(host,base+'/access',a)).body.mode,'readonly')
+  assert.equal((await http(host,root,a)).status,200)
+  assert.notEqual((await chat()).status,200)
+  control()
+  assert.equal((await http(host,root,a)).status,403)
+  control({stage:'public',invites:[],operators:[]})
+  assert.equal((await http(host,base+'/access',owner)).status,403)
+  assert.equal((await http(host,root,a)).status,200)
+})
+
 test('isolated HTTP requires a trusted origin, one invitation and a host-only cookie, including repeated visits',async t=>{
   const {tokens,control,host,owner,env,root} = await fixture(t)
   const session = base+'/session'
@@ -53,7 +95,7 @@ test('isolated HTTP requires a trusted origin, one invitation and a host-only co
   assert.equal((await http(host,session,{token,headers:{'X-Forwarded-For':'192.0.2.1, 192.0.2.2'}})).status,403)
   const invited = await http(host,base+'/access')
   assert.equal(invited.body.mode,'invite')
-  assert.deepEqual(invited.body.features,{memory:true,retrieval:true,taskMode:true,decisions:true})
+  assert.deepEqual(invited.body.features,{memory:true,retrieval:true,taskMode:true,webSearch:false,decisions:true})
   const response = await http(host,session,{token,ip:source})
   assert.equal(response.status,204)
   const cookie = response.headers['set-cookie']![0]
@@ -295,12 +337,14 @@ test('hot close settles an actual in-flight task receipt without projecting the 
 
 test('duplicate and cancellation can pass an occupied visitor slot, then task starts share one persistent hourly cap',async t=>{
   const entered=latch(), release=latch()
+  const secondId=randomUUID()
   let calls=0
   const {post,send,server,env,flags,host,owner,root,get}=await fixture(t,{
     async beforeModel({lane}) {
       if (lane==='body') { entered.resolve(); await release.promise }
     },
-    modelFor({lane}) {
+    modelFor({lane,scope}) {
+      if (scope.matterId===secondId) return lane==='side' ? seededUnderstandingModel() : undefined
       if (lane==='body') return {
         async *generate() { calls++; throw new Error('unexpected_dispatch') },
         discardReasoning(){},
@@ -320,17 +364,23 @@ test('duplicate and cancellation can pass an occupied visitor slot, then task st
   } finally { release.resolve() }
   assert.deepEqual((await running).body,(await duplicate).body)
   assert.equal(calls,0)
-  const init=command('decision_init',0,{text:scenes[0].text,config:scenes[0].config})
-  const second=pathFor(randomUUID())
+  const second=pathFor(secondId)
   const sendAt=(host:string,body:unknown)=>http(host,second+'/commands',{...owner,body})
-  assert.equal((await sendAt(host,init)).status,200)
+  const latest=command('chat',1,{text:scenes[0].text})
+  const basis={messageId:latest.requestId,version:1}
+  for (const cmd of [command('chat',0,{text:'我只有七周，担心导师反馈不及时。'}),latest,
+    command('decision_configure',2,{config:{...scenes[0].config,basis}})]) {
+    assert.equal((await sendAt(host,cmd)).status,200)
+  }
   const job=task()
   const start=await send(job)
   assert.equal(start.status,'paused')
-  const decision=command('decision_run',1,{purpose:'profile',tier:'quick',funding:'team',approvedCostLimit:300_000})
+  const decision=command('decision_run',3,{purpose:'profile',tier:'quick',funding:'team',approvedCostLimit:300_000})
   const result=await sendAt(host,decision)
   assert.equal(result.status,200)
-  const denied=await sendAt(host,task())
+  // 每小时 6 次，剖面与任务合计。前面已用 2 次，受理与否都计入。
+  for (let i=0;i<4;i++) assert.notEqual((await sendAt(host,task(3))).status,429)
+  const denied=await sendAt(host,task(3))
   assert.equal(denied.status,429)
   assert.ok(Number(denied.headers['retry-after'])>3500)
   assert.equal((await sendAt(host,decision)).status,200)
@@ -340,7 +390,7 @@ test('duplicate and cancellation can pass an occupied visitor slot, then task st
   await server.close()
   const restarted=await startApi({...env,...flags},0)
   try {
-    assert.equal((await sendAt(restarted.origin,task())).status,429)
+    assert.equal((await sendAt(restarted.origin,task(3))).status,429)
     assert.equal((await sendAt(restarted.origin,decision)).status,200)
     assert.equal((await http(restarted.origin,root,owner)).body.messages[0].text,'仍然可以手动修订')
   } finally { await restarted.close() }

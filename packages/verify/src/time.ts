@@ -447,9 +447,10 @@ export function checkTimeAndScope(
       // Allow deadline paraphrase via date token with before boundary, or start via after boundary.
       if (kind === 'deadline' && extractDates(claimText).some(d => d.boundary === 'before')) continue
       if (kind === 'start' && extractDates(claimText).some(d => d.boundary === 'after')) continue
+      // 只是省略限定词、没有主动放宽（全部/任何/随时等）时，说法不完整但不构成冲突，拿不准判 insufficient。
       findings.push({
         code: 'scope_weakened',
-        verdict: 'contradicted',
+        verdict: claimBroadens.length ? 'contradicted' : 'insufficient',
         claimSpan: { start: 0, end: claimText.length, text: claimText },
         evidenceSpan: toEvSpan(evR.ev, evR.t.span),
       })

@@ -51,7 +51,12 @@ test('两臂出站的材料、旁路、非选问指令和读工具逐字节相�
   assert.deepEqual(a.messages.slice(0,-1), b.messages.slice(0,-1))
   assert.deepEqual(sideRequests[0].messages,sideRequests[1].messages)
   assert.equal(a.system.split('\n').slice(0,-1).join('\n'),b.system.split('\n').slice(0,-1).join('\n'))
-  const ledgerData = (r: ModelRequest) => JSON.parse(r.messages.at(-1)!.content.slice('<turn_state>'.length, -'</turn_state>'.length))
+  const ledgerData = (r: ModelRequest) => {
+    const header = /^<turn_state>(.*)<\/turn_state>(.*)$/s.exec(r.messages.at(-1)!.content)
+    assert.ok(header)
+    assert.equal(header[2], '历史里的助手正文是工具结果的展示形式。本轮仍须用工具调用提交，不要直接输出正文。')
+    return JSON.parse(header[1])
+  }
   const { 本轮提问事项: topic, ...common } = ledgerData(a)
   assert.deepEqual(common, ledgerData(b))
   assert.match(topic, /准点走/)
@@ -63,7 +68,7 @@ test('两臂出站的材料、旁路、非选问指令和读工具逐字节相�
   const target = (a.tools.find(t=>t.function.name==='ask_user')!.function.parameters.properties as {target:{enum:string[]}}).target
   assert.equal(target.enum.length,1)
   assert.ok(a.tools.some(t => t.function.name === 'locate_quote'))
-  assert.match(a.system, /就本轮提问事项/)
+  assert.match(a.system, /必须调用 ask_user.*只在 question 提一次本轮指定的问题.*不自行换题/)
   assert.match(b.system, /同条件决策助手/)
   assert.match(b.system, /自行调用/)
   for (const req of requests) {
@@ -533,12 +538,26 @@ test('试跑两臂发现重复编号即停，B1 截断即使补答成功也不�
   checkRemovalReview(samples, { pMistaken: 0, pPartial: [] })
 })
 
+// 测试编号和路线引用时，需要由本人原话指定路线，不能只靠模型填入 r1。
+const reasonMessage = story.draft.routes[0] + '的好处是周末有空'
+
+test('只有理由、没有路线依据时，不能按模型给的代号挂到第一条路线', async () => {
+  const rows: ContextRow[] = []
+  const text = '周末有空'
+  const proposal = { op: 'add_reason', text, route: 'r1', from: { ref: 'm1', quote: text } }
+  const t = await respond('B1', story.draft, [], text, chatScript(['保留。'],{sides:[side([proposal])]}), rows)
+  assert.equal(t.answer, '保留。')
+  assert.ok(rows.some(r => r.kind === 'candidate' && r.text === text))
+  assert.ok(!rows.some(r => r.kind === 'candidate' && r.slot === 'reason:route0'))
+  assert.ok(!rows.some(r => r.kind === 'note'))
+})
+
 test('同一理由的直接内容和待确认归属有各自编号。历史撞号时隔离两项，下一轮仍派发', async () => {
   for (const arm of ['P', 'B1'] as const) {
     const rows: ContextRow[] = [], calls: ModelRequest[] = []
     const proposal = { op: 'add_reason', text: '周末有空', route: 'r1', from: { ref: 'm1', quote: '周末有空' } }
     const model = chatScript(['已记下。','可以。','继续。'],{body:calls,sides:[side([proposal])]})
-    const first = await respond(arm, story.draft, [], '周末有空', model, rows)
+    const first = await respond(arm, story.draft, [], reasonMessage, model, rows)
     const candidate = rows.find(r => r.kind === 'candidate')!, note = rows.find(r => r.kind === 'note')!
     assert.ok(candidate && note)
     assert.notEqual(candidate.id, note.id)
@@ -558,7 +577,7 @@ test('同一句真实原话，目标未分配、类型错误和正确绑定的�
   const rows: ContextRow[] = []
   const op = { op: 'add_reason', text: '周末有空', from: { ref: 'm1', quote: '周末有空' } }
   const ops = ['r99', 'm1', 'r1'].map(route => ({ ...op, route }))
-  const t = await respond('B1', story.draft, [], '周末有空', chatScript(['保留。'],{sides:[side(ops)]}), rows)
+  const t = await respond('B1', story.draft, [], reasonMessage, chatScript(['保留。'],{sides:[side(ops)]}), rows)
   assert.deepEqual(t.cuts?.map(c => [c.detail, c.referenceIssue]),
     [['unknown_reference', 'missing'], ['unknown_reference', 'wrong_kind']])
   assert.equal(rows.filter(r => r.kind === 'note').length, 1)
@@ -569,7 +588,7 @@ test('同批先撤销路线再引用时单列 invalidated，撤销候选保留�
   const rows: ContextRow[] = []
   const from = { ref: 'm1', quote: '周末有空' }
   const ops = [{ op: 'withdraw_route', route: 'r1', from }, { op: 'add_reason', text: from.quote, route: 'r1', from }]
-  const t = await respond('B1', story.draft, [], from.quote, chatScript(['等待确认。'],{sides:[side(ops)]}), rows)
+  const t = await respond('B1', story.draft, [], reasonMessage, chatScript(['等待确认。'],{sides:[side(ops)]}), rows)
   assert.deepEqual(t.cuts?.map(c => [c.detail, c.referenceIssue]), [['unknown_reference', 'invalidated']])
   assert.equal(rows.filter(r => r.kind === 'candidate' && r.slot === 'routes').length, 1)
   assert.equal(rows.filter(r => r.kind === 'note').length, 0)

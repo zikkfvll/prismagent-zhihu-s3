@@ -5,6 +5,8 @@ import type { Db } from '@prism/db'
 import type { Boundary } from '../isolation/server.ts'
 import { sessionFor } from '../session/index.ts'
 import { commands } from './commands.ts'
+import { listMatters } from './ledger.ts'
+import { modelAccess, setModelAccess } from '../model-access.ts'
 import { userId } from './store.ts'
 import { fail, features, type ApiOptions, type Command, type Context, type Event } from './types.ts'
 
@@ -33,6 +35,21 @@ async function body(req:IncomingMessage,turn:boolean) {
 }
 function json(res:ServerResponse,status:number,result:unknown) {
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(result))
+}
+async function accessBody(req:IncomingMessage) {
+  if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') fail(400,'invalid')
+  const parts:Buffer[] = []
+  for await (const part of req.iterator({destroyOnReturn:false})) {
+    if ((parts.reduce((n,p)=>n+p.length,0) + part.length) > 4096) { req.resume(); fail(413,'too_large') }
+    parts.push(part)
+  }
+  try {
+    const raw = new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts)); uniqueKeys(raw)
+    const value = JSON.parse(raw)
+    if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value,'key') ||
+      Object.keys(value).length !== 1 || (value.key !== null && typeof value.key !== 'string')) fail(400,'invalid')
+    return value.key as string|null
+  } catch (e) { if (e instanceof Error && e.message === 'invalid') throw e; fail(400,'invalid') }
 }
 function rejected(res:ServerResponse,err:unknown) {
   const e = (err instanceof Error ? err : new Error('unavailable')) as Error & {statusCode?:number,retryAfter?:number,task?:unknown}
@@ -98,16 +115,37 @@ export function routes(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,boundary?:
         res.writeHead(204).end()
         return
       }
-      const match = /^\/api\/p1\/matters\/([\w-]{1,64})(?:\/(commands|turns|events|task\/([\w-]{1,64})))?$/.exec(req.url ?? '')
-      const flags = req.url === '/api/p1/features'
-      if (!match && !flags) fail(404,'not_found')
-      const [,matterId,action,task] = match ?? []
+      const [pathname,queryString] = (req.url ?? '').split('?',2)
+      const match = /^\/api\/p1\/matters\/([\w-]{1,64})(?:\/(commands|turns|events|task\/([\w-]{1,64})|materials\/([\w-]{1,64})))?$/.exec(pathname)
+      const flags = pathname === '/api/p1/features'
+      const modelAccessPath = pathname === '/api/p1/model-access'
+      const directory = pathname === '/api/p1/matters'
+      if (!match && !flags && !directory && !modelAccessPath) fail(404,'not_found')
+      const [,matterId,action,task,materialId] = match ?? []
       const post = action === 'commands' || action === 'turns'
-      if (req.method !== (post ? 'POST' : 'GET')) fail(404,'not_found')
+      if (req.method !== (post || modelAccessPath && req.method === 'POST' ? 'POST' : 'GET')) fail(404,'not_found')
       const session = verified ?? (await sessionFor(db,req.headers.cookie,false,false)).session
       if (options.safety?.allow && !await options.safety.allow(req,session)) fail(403,'permission')
       if (flags) return json(res,200,features(env))
       const owner = await userId(db,session)
+      if (modelAccessPath) {
+        if (!boundary || (env.MODEL_MODE ?? 'fake') !== 'live') fail(404,'not_found')
+        await boundary.modelAccessAllowed(owner,req.method === 'POST')
+        const value = req.method === 'POST' ? await accessBody(req) : undefined
+        await boundary.modelAccessAllowed(owner,req.method === 'POST')
+        const result = req.method === 'POST' ? await setModelAccess(db,owner,env,value!) : await modelAccess(db,owner,env)
+        await boundary.modelAccessAllowed(owner,req.method === 'POST')
+        return json(res,200,result)
+      }
+      if (directory) {
+        const validate = await boundary?.observeDirectory(owner)
+        const result = await listMatters(db,session,options,env)
+        if (boundary) for (const {matterId,topic} of result.matters) {
+          await options.safety?.check?.(db,{userId:owner,matterId,topicRevision:topic})
+        }
+        validate?.(result.matters)
+        return json(res,200,result)
+      }
       const command = post && await body(req,action === 'turns')
       const current = await db.selectFrom('matter').select('topic').where('owner_id','=',owner).where('matter_id','=',matterId).executeTakeFirst()
       const scope = {userId:owner,matterId,topicRevision:current?.topic ?? 1}
@@ -116,8 +154,11 @@ export function routes(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,boundary?:
       if (command && command.topic !== undefined && command.topic !== scope.topicRevision) fail(409,'conflict')
       const valid = boundary?.observe(scope,res,action === 'events',service.abort)
       if (action === 'events') return subscribe(ctx,req,res,valid)
+      const versionParam = materialId && queryString ? new URLSearchParams(queryString).get('version') : null
+      const materialVersion = versionParam !== null ? (/^[1-9]\d{0,8}$/.test(versionParam) ? Number(versionParam) : fail(400,'invalid')) : undefined
       const result = command ? await service.submit(ctx,req,command) : task ?
-        await service.inspect(ctx,task) : await service.snapshot(ctx)
+        await service.inspect(ctx,task) : materialId ?
+        await service.material(ctx,materialId,materialVersion) : await service.snapshot(ctx)
       if (boundary) await options.safety?.check?.(db,scope)
       if (valid && !valid()) fail(404,'not_found')
       json(res,200,result)
@@ -135,7 +176,7 @@ export function routes(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,boundary?:
     void sweep().catch(()=>console.error('任务回收失败，下次扫描重试'))
   },options.sweepMs ?? 60_000).unref()
   return {handle:boundary ? (req:IncomingMessage,res:ServerResponse)=>boundary.context(()=>handle(req,res)) : handle,
-    sweep,session:createSession,async close() {
+    sweep,session:createSession,status:()=>({ ...service.status(), ...(boundary?.status() ?? {}) }),async close() {
       stopped = true
       clearInterval(interval)
       for (const set of clients.values()) for (const res of set) res.end()

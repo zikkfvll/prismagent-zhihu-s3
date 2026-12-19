@@ -14,16 +14,22 @@ export function hash(input: string) {
   return createHash('sha256').update(input).digest('hex')
 }
 export type Control = {
-  enabled: boolean, version: string, stage: 'team' | 'five' | 'pilot', invites: string[], operators?: string[]
+  enabled: boolean, version: string, stage: 'team' | 'five' | 'pilot' | 'public', invites: string[], operators?: string[]
 }
 export type Membership = { session: Session, ownerId: string, invite: string, version: string }
 export type BetaConfig = {
   origin: string, legacy: string, proxy: string, database: string, controlFile: string, journalDir: string
 }
 
-function https(origin?: string) {
+function https(origin?: string, temporaryIp = false) {
   if (!origin) throw new Error('missing_origin')
   const value = new URL(origin)
+  if (temporaryIp) {
+    if (value.origin !== origin || value.protocol !== 'https:' || isIP(value.hostname) !== 4 || Number(value.port || 0) < 1024) {
+      throw new Error('invalid_beta_ip_origin')
+    }
+    return value
+  }
   if (value.origin !== origin || value.protocol !== 'https:' || isIP(value.hostname) || value.hostname.length>253 ||
       value.hostname.split('.').some(label=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) {
     throw new Error('invalid_origin')
@@ -40,7 +46,7 @@ export function betaConfig(env: NodeJS.ProcessEnv): BetaConfig | undefined {
     return
   }
   const database = isolationName(name)
-  const current = https(env.P2_ORIGIN), legacy = https(env.P2_LEGACY_ORIGIN)
+  const current = https(env.P2_ORIGIN, env.P2_TEMPORARY_IP === 'true'), legacy = https(env.P2_LEGACY_ORIGIN)
   if (legacy.hostname === current.hostname || current.hostname.split('.').length < 3) throw new Error('need_subdomain')
   const proxy = canonicalIp(env.P2_TRUSTED_PROXY)
   const controlFile = env.P2_CONTROL_FILE, journalDir = env.P2_JOURNAL_DIR
@@ -60,9 +66,9 @@ export function readControl(file: string): Control {
     const item: Control = JSON.parse(readFileSync(file, 'utf8'))
     const { invites, stage, version, operators = [] } = item
     if (typeof item.enabled !== 'boolean' || typeof version !== 'string' || !/^[\w-]{1,64}$/.test(version) ||
-        !['team','five','pilot'].includes(stage) || !Array.isArray(invites) ||
+        !['team','five','pilot','public'].includes(stage) || !Array.isArray(invites) ||
         invites.some(v => typeof v !== 'string' || !/^[0-9a-f]{64}$/.test(v)) ||
-        !invites.length || invites.length > 50 || new Set(invites).size !== invites.length ||
+        (stage !== 'public' && !invites.length) || invites.length > 50 || new Set(invites).size !== invites.length ||
         stage === 'five' && invites.length !== 5 || stage === 'pilot' && invites.length < 20 ||
         !Array.isArray(operators) || operators.some(v => !invites.includes(v))) throw new Error()
     return item
@@ -100,9 +106,17 @@ export async function member(db: Db, req: IncomingMessage): Promise<Membership |
   return { ...current, session }
 }
 
+// 公开访客的成员标识只由服务器分配，绑定 owner。原邀请成员仍需通过名单检查。
+const publicMember = (owner: string) => hash('prism:public:' + owner)
+export function allowedMember(control: Control, actor: Pick<Membership,'invite'|'ownerId'>) {
+  return control.invites.includes(actor.invite) ||
+    (control.stage === 'public' && actor.invite === publicMember(actor.ownerId))
+}
+
 export function access(control: Control, current?: Membership) {
+  if (!current && control.stage === 'public') return control.enabled ? 'open' : 'paused'
   if (!current) return control.enabled ? 'invite' : 'legacy'
-  if (!control.invites.includes(current.invite)) deny(403, 'access_revoked')
+  if (!allowedMember(control,current)) deny(403, 'access_revoked')
   return control.enabled && current.version === control.version ? 'open' : 'readonly'
 }
 
@@ -110,23 +124,30 @@ export async function issue(
   db: Db, req: IncomingMessage, res: ServerResponse, config: BetaConfig, ip: string, admission: Admission,
 ) {
   const invite = header(req, 'x-prism-invite')
-  if (!invite || !tokenPattern.test(invite)) deny(403, 'invite_required')
-  const digest = hash(invite)
   const token = randomBytes(32).toString('base64url')
   const owner_id = randomUUID()
   try {
     await db.transaction().execute(async tx => {
       const control = readControl(config.controlFile)
       if (!control.enabled) deny(503, 'read_only')
-      if (!control.invites.includes(digest)) deny(403, 'invite_required')
-      const used = await sql`select 1 from isolation_member where invite=${digest}`.execute(tx)
-      if (used.rows.length) deny(403, 'invite_used')
+      let digest: string
+      if (control.stage === 'public') {
+        if (invite !== undefined) deny(400,'invalid')
+        digest = publicMember(owner_id)
+      } else {
+        if (!invite || !tokenPattern.test(invite)) deny(403, 'invite_required')
+        digest = hash(invite)
+        if (!control.invites.includes(digest)) deny(403, 'invite_required')
+        const used = await sql`select 1 from isolation_member where invite=${digest}`.execute(tx)
+        if (used.rows.length) deny(403, 'invite_used')
+      }
       admission.session(ip)
       await tx.insertInto('principal').values({ owner_id }).execute()
       await tx.insertInto('guest_session').values({ owner_id, token_hash: hash(token) }).execute()
       await sql`insert into isolation_member values(${owner_id},${digest},${control.version})`.execute(tx)
       const latest = readControl(config.controlFile)
-      if (!latest.enabled || latest.version !== control.version || !latest.invites.includes(digest)) deny(503, 'read_only')
+      if (!latest.enabled || latest.version !== control.version || latest.stage !== control.stage ||
+          !allowedMember(latest,{ownerId:owner_id,invite:digest})) deny(503, 'read_only')
     })
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ER_DUP_ENTRY') deny(403, 'invite_used')

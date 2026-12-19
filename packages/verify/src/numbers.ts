@@ -185,7 +185,7 @@ const NON_QUANTITY_MASK_RE = new RegExp(
 )
 
 const NUM_TOKEN = '(?:\\d+(?:,\\d{3})*(?:\\.\\d+)?[万千百]?|[零〇一二两三四五六七八九十百千万亿]+(?:点[零〇一二三四五六七八九]+)?|半)'
-const QUANTITY_RE = new RegExp(`百分之(${NUM_TOKEN})|(${NUM_TOKEN})(?:个)?(${UNIT_ALT})`, 'g')
+const QUANTITY_RE = new RegExp(`百分之[ \\t]*(${NUM_TOKEN})|(${NUM_TOKEN})[ \\t]*(?:个)?(${UNIT_ALT})`, 'g')
 
 const PREFIX_COMPS: readonly [RegExp, Comparator][] = [
   [/(?:不得少于|不得低于|不能少于|不能低于|不少于|不低于|不小于)[\u4e00-\u9fff]{0,3}$/, 'gte'],
@@ -299,6 +299,19 @@ function toEvidenceSpan(ev: ResolvedEvidence, span: TextSpan): EvidenceSpan {
   return { ref: ev.ref, sourceId: ev.sourceId, version: ev.version, ...span }
 }
 
+const DERIVED_ARITH_RE = /相差|差值|差额|高出|低了|多出|少了|合计|总计|总共|一共|共[计为有]?|相加|相减|差了|比[^，,。；;]{1,12}(?:多|少|高|低)/
+
+function matchesDerivedPair(target: number, items: readonly { q: Quantity }[]): boolean {
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      const a = items[i]!.q.normalized
+      const b = items[j]!.q.normalized
+      if (approxEqual(target, Math.abs(a - b)) || approxEqual(target, a + b)) return true
+    }
+  }
+  return false
+}
+
 export function checkNumbers(
   claimText: string,
   evidences: readonly ResolvedEvidence[],
@@ -341,6 +354,16 @@ export function checkNumbers(
           claimSpan: cq.span,
           evidenceSpan: toEvidenceSpan(sameRawDiffUnit.ev, sameRawDiffUnit.q.span),
         })
+      } else if (sameFamily.length >= 2 && matchesDerivedPair(cq.normalized, sameFamily)) {
+        // 两数差值或合计：有明确算术/对比语境时视为合理推导，拿不准时标 insufficient 而非 contradicted。
+        if (!DERIVED_ARITH_RE.test(claimText)) {
+          findings.push({
+            code: 'number_mismatch',
+            verdict: 'insufficient',
+            claimSpan: cq.span,
+            evidenceSpan: toEvidenceSpan(sameFamily[0]!.ev, sameFamily[0]!.q.span),
+          })
+        }
       } else {
         findings.push({
           code: 'number_mismatch',

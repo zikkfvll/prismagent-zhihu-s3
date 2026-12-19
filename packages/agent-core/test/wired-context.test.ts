@@ -24,6 +24,7 @@ test('开放和待确认记忆在后置区整条限额，逐字证据不进旁�
   assert.deepEqual(ctx.boundaries?.unchecked.map(r => r.id), ['original'])
   assert.equal(hasInvalidQuote('原文“材料原话”',ctx.boundaries!.originals),false)
   assert.equal(hasInvalidQuote('原文“材料改写”',ctx.boundaries!.originals),true)
+  assert.equal(stripMessageRefs('可选（m1）或（m2）',new Set(['m1'])), '可选或（m2）')
   assert.equal(stripMessageRefs('[u1] [s2] 新说明',new Set(['u1','s2'])), '新说明')
   memory.withdrawn = true
   await assert.rejects(recheckContext(ctx,1001), /stale_reference/)
@@ -50,4 +51,9 @@ test('外部窗口的逐字引文必须在所在段列出匹配出处，其他�
     for (const other of refs.keys()) if (other !== ref) assert.equal(good(quote,[other]),false)
     assert.equal(quotedSourcesMatch([{text:quote,cites:[]},{text:'已核对',cites:[ref]}],refs,new Map()),!e.kind)
   }
+})
+
+test('正文里漏出的 cites 参数标记一并去掉，普通括号不动', () => {
+  assert.equal(stripMessageRefs('收入降到20万[cites:m5]来算（cites: m3, r1）。',new Set(['m5'])),'收入降到20万来算。')
+  assert.equal(stripMessageRefs('见合同（第3条）。',new Set(['m5'])),'见合同（第3条）。')
 })

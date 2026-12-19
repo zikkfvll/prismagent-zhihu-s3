@@ -24,7 +24,7 @@ test('两个 API 竞争接手同一个已验剖面，只派发尚未开始的反
     },
   }})
   const peer=await f.peer(), m=f.matter()
-  await m.init(x)
+  await m.initProfile(x)
   const cmd={...quick,purpose:'profile',requestId:randomUUID()}
   const old=m.send(cmd)
   try {
@@ -60,7 +60,7 @@ test('派发前失联，接手后仍按原批准计划暂停；扫描不代替�
     async reserve() {if (first) {first=false;await gap.hold()} return ()=>{}},
   }})
   const m=f.matter()
-  await m.init(x)
+  await m.initProfile(x)
   const old=m.send({...quick,purpose:'profile',pauseBeforeReview:true})
   try {
     await gap.started
@@ -92,10 +92,12 @@ for (const cause of ['任务关闭','撤回原文','协议不符','未保存外�
       async reserve() {if(first) {first=false;await gap.hold()} return ()=>{}},
     }})
     const m=f.matter()
-    await m.init(x)
+    const external=cause==='未保存外部批准词' || cause==='撤回原文'
+    if (external) await m.init(x)
+    else await m.initProfile(x)
     const local=await m.send({kind:'material_add',text:x.material})
     const research={query:x.query,approved:true,materials:[local],sites:['alpha.example']}
-    const cmd=cause==='未保存外部批准词' || cause==='撤回原文'?
+    const cmd=external?
       {...quick,purpose:'research',research}:{...quick,purpose:'profile'}
     const old=m.send(cmd)
     try {
@@ -144,7 +146,8 @@ for (const [cause,search] of [['租约过期',true],['活动超时',false],['持
     },{sweepMs:0})
     db=f.db()
     const m=f.matter()
-    await m.init(x)
+    if (search) await m.init(x)
+    else await m.initProfile(x)
     const research={query:x.query,approved:true,materials:[],sites:['alpha.example']}
     const cmd={...quick,requestId:randomUUID(),...search?{purpose:'research',research}:{purpose:'profile'}}
     const response=await m.post(cmd)

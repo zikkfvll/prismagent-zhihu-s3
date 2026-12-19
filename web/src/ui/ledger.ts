@@ -5,7 +5,9 @@ import type { Command } from '../api/client'
 import { defaultLabConditionIds, routeConditionSuggestions, type ConditionSuggestions } from '../api/conditionView'
 import { elapsedSeconds, latestLine, listenForThinking, rethinkDue, thinkingStore } from './thinkingStore'
 
-type Runtime = { React: {useState:typeof useState;useEffect:typeof useEffect}; H:typeof createElement }
+type Runtime = { React: {useState:typeof useState;useEffect:typeof useEffect;useRef?:<T>(value:T)=>{current:T}}; H:typeof createElement }
+/** 路线名上限：后端允许 100 字，界面留 40 字，超出前提示，不再静默截断（UX-07）。 */
+export const ROUTE_LABEL_MAX = 40
 type Run = (command:Command,revision?:number)=>Promise<unknown>
 type State = ConditionSuggestions & {
   id:string; seq:number; topicRevision?:number; topicBasis?:TopicBasis; routeLedger?:LedgerRoute[]; labEntry?:LabEntry
@@ -13,8 +15,11 @@ type State = ConditionSuggestions & {
   labCandidates?:{id:string;kind:string;text:string}[]; conditions:OfflineCondition[]; clues:{picked:boolean;condition?:string;status:string;id?:string;text?:string;said?:string;revision?:number}[]; reasons:OfflineReason[]
 }
 const button = { type:'button' as const, className:'v2-secondary' }
-const wrap = {display:'flex',flexWrap:'wrap' as const,gap:'0.5rem',alignItems:'center'}
-const card = {padding:'0.75rem',border:'1px solid currentColor',borderRadius:'0.75rem',marginBlock:'0.5rem'}
+const rowBtnStyle = { padding:'7px 14px', minHeight:'38px', lineHeight:1.35, fontFamily:'var(--font-sans)', fontSize:'13.5px', fontWeight:500 }
+const actionBtnStyle = { padding:'9px 20px', minHeight:'44px', lineHeight:1.35, fontFamily:'var(--font-sans)', fontSize:'14px', fontWeight:600 }
+const wrap = {display:'flex',flexWrap:'wrap' as const,gap:'8px',alignItems:'center'}
+const card = {padding:'16px 18px',border:'1px solid var(--line, #dcd6c6)',borderRadius:'14px',background:'var(--surface, #fcfbf8)',marginBlock:'0.75rem'}
+const subCard = {padding:'12px 14px',border:'1px solid var(--line, #e4dccb)',borderRadius:'10px',background:'var(--surface-cell, #fbfaf7)',marginBlock:'0.5rem'}
 const effects = {favor:'有利',against:'不利',none:'无影响'} as const
 
 export type TopicChangeType = Extract<Command,{type:'editClaim'}>['changeType']
@@ -55,10 +60,17 @@ export function RouteLedger({React,H,matter,run,entry=false,finish}: Runtime & {
   const [busy,setBusy] = React.useState(false)
   const routes = (matter.routeLedger ?? []).filter(r=>r.status!=='withdrawn' && (!entry || !r.basedOnOldTopic))
   const accepted = routes.filter(r=>r.status==='accepted')
+  const knownIds = React.useRef ? React.useRef<string[]>(accepted.map(r=>r.id)) : { current: accepted.map(r=>r.id) }
   React.useEffect(()=>{
+    // 新加入的路线在不超过 3 条时自动勾选，第三条不会在「开始比较」时被漏掉（UX-07）。
+    const fresh = accepted.map(r=>r.id).filter(id=>!knownIds.current.includes(id))
+    knownIds.current = accepted.map(r=>r.id)
     setChosen(previous=>{
       const eligible = previous.filter(id=>accepted.some(r=>r.id===id))
-      return eligible.length>=2 ? eligible : defaultRoutes()
+      const base = eligible.length>=2 ? eligible : defaultRoutes()
+      const next = [...base]
+      for (const id of fresh) if (next.length<3 && !next.includes(id)) next.push(id)
+      return next
     })
   },[matter.routeLedger])
   async function submitRoute() {
@@ -79,33 +91,58 @@ export function RouteLedger({React,H,matter,run,entry=false,finish}: Runtime & {
   }
   if (!matter.routeLedger) return null
   return H('section',{style:card,'aria-label':'路线台账'},
-    H('h3',null,entry ? '选择进入岔路的路线' : '可选路线'),
-    entry && accepted.length<2 && H('p',{role:'status'},accepted.length===1 ? '还差一条路，请补充一条。' : '请先补充两条路线。'),
-    entry && accepted.length>3 && H('p',null,'勾选 2–3 条路线参与比较。'),
-    !entry && routes.some(route=>route.basedOnOldTopic) && H('button',{...button,onClick:()=>run({
+    H(entry ? 'h2' : 'h3',{style:{margin:'0 0 12px',fontFamily:'var(--font-sans)',fontSize:entry ? '16px' : '15px',fontWeight:600,lineHeight:1.45,color:'var(--ink, #173e34)'}},
+      entry ? '选择进入岔路的路线' : '可选路线'),
+    entry && accepted.length<2 && H('p',{role:'status',style:{margin:'0 0 12px',fontSize:'14px',color:'var(--muted, #5c665f)',lineHeight:1.5}},
+      accepted.length===1 ? '还差一条路，请补充一条。' : '请先补充两条路线。'),
+    entry && accepted.length===0 && H('p',{style:{margin:'0 0 12px',fontSize:'13.5px',color:'var(--muted, #5c665f)',lineHeight:1.6}},
+      '对话里还没有整理出路线。可以回到认知勘探，说说你在考虑哪几个选择，AI 会把路线带过来；也可以直接点「添加路线」。'),
+    entry && accepted.length>3 && H('p',{style:{margin:'0 0 12px',fontSize:'14px',color:'var(--muted, #5c665f)',lineHeight:1.5}},
+      '勾选 2–3 条路线参与比较。'),
+    !entry && routes.some(route=>route.basedOnOldTopic) && H('button',{...button,style:{...rowBtnStyle,marginBottom:'10px'},onClick:()=>run({
       type:'route',op:'withdraw',targets:routes.filter(route=>route.basedOnOldTopic).map(({id,revision})=>({id,revision})),
     },matter.topicRevision)},'一键撤回旧路线'),
-    ...routes.map(route=>H('div',{key:route.id,style:{...wrap,marginBlock:'0.5rem'}},
-      entry && route.status==='accepted' && H('input',{type:'checkbox','aria-label':'选择 '+route.label,
-        checked:chosen.includes(route.id),disabled:!chosen.includes(route.id)&&chosen.length>=3,
-        onChange:()=>setChosen(prev=>prev.includes(route.id) ? prev.filter(id=>id!==route.id) : [...prev,route.id])}),
-      H('strong',null,route.label+(route.lean?' · 当前倾向':'')),
-      route.basedOnOldTopic ? H('small',null,'基于旧题') : route.status==='candidate' ? H('span',{style:wrap},
-        H('small',null,'AI 候选'),H('button',{...button,onClick:()=>run({type:'route',op:'accept',id:route.id},route.revision)},'加入'),
-        H('button',{...button,onClick:()=>run({type:'route',op:'reject',id:route.id},route.revision)},'不要'))
-        : H('span',{style:wrap},
-          !route.lean && H('button',{...button,onClick:()=>run({type:'route',op:'lean',id:route.id},route.revision)},'设为倾向'),
-          H('button',{...button,onClick:()=>run({type:'route',op:'withdraw',id:route.id},route.revision)},'撤回')),
-      !route.basedOnOldTopic && H('button',{...button,onClick:()=>{edit(route.id);setLabel(route.label)}},'改名'))),
-    editing!==undefined ? H('form',{style:wrap,onSubmit:(e:SubmitEvent)=>{e.preventDefault();void submitRoute()}},
-      H('label',null,'路线短名 ',H('input',{value:label,maxLength:16,required:true,
-        onChange:(e:{target:HTMLInputElement})=>setLabel(e.target.value)})),
-      H('button',{type:'submit',className:'primary',disabled:busy},editing?'保存改名':'加入路线'),
-      H('button',{...button,onClick:()=>edit(undefined)},'取消'))
-      : H('button',{...button,onClick:()=>{edit('');setLabel('')}},'添加路线'),
-    entry && conditionIds.length+stagedCount>0 && H('p',null,`开始比较时会自动带入 ${conditionIds.length+stagedCount} 项变量。`,
+    routes.length>0 && H('div',{style:{display:'grid',gap:'2px'}},
+      ...routes.map((route,index)=>H('div',{key:route.id,style:{
+        display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:'8px 12px',
+        padding:'10px 0',borderTop:index===0 ? 'none' : '1px solid var(--line-faint, #ece6d9)',
+      }},
+      H('div',{style:{display:'flex',alignItems:'center',gap:'10px',minWidth:0,flex:'1 1 8rem'}},
+        entry && route.status==='accepted' && H('input',{type:'checkbox','aria-label':'选择 '+route.label,
+          style:{width:'18px',height:'18px',minWidth:'18px',flex:'none',margin:0,accentColor:'var(--primary, #1f5a43)',cursor:'pointer'},
+          checked:chosen.includes(route.id),disabled:!chosen.includes(route.id)&&chosen.length>=3,
+          onChange:()=>setChosen(prev=>prev.includes(route.id) ? prev.filter(id=>id!==route.id) : [...prev,route.id])}),
+        H('strong',{style:{fontFamily:'var(--font-sans)',fontSize:'15px',fontWeight:600,color:'var(--ink, #173e34)',overflowWrap:'anywhere'}},route.label),
+        route.lean && H('small',{style:{padding:'2px 8px',borderRadius:'999px',background:'var(--primary-soft, #e2ece0)',color:'var(--primary, #1f5a43)',fontSize:'12px',fontWeight:600,whiteSpace:'nowrap'}},'当前倾向'),
+        route.basedOnOldTopic && H('small',{style:{color:'var(--muted, #5c665f)',fontSize:'12px'}},'基于旧题'),
+        !route.basedOnOldTopic && route.status==='candidate' && H('small',{style:{color:'var(--muted, #5c665f)',fontSize:'12px'}},'AI 候选')),
+      H('div',{style:{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap',flex:'none'}},
+        !route.basedOnOldTopic && (route.status==='candidate'
+          ? H('span',{style:wrap},
+            H('button',{...button,style:rowBtnStyle,onClick:()=>run({type:'route',op:'accept',id:route.id},route.revision)},'加入'),
+            H('button',{...button,style:rowBtnStyle,onClick:()=>run({type:'route',op:'reject',id:route.id},route.revision)},'不要'))
+          : H('span',{style:wrap},
+            !route.lean && H('button',{...button,style:rowBtnStyle,onClick:()=>run({type:'route',op:'lean',id:route.id},route.revision)},'设为倾向'),
+            H('button',{...button,style:rowBtnStyle,onClick:()=>run({type:'route',op:'withdraw',id:route.id},route.revision)},'撤回'))),
+        !route.basedOnOldTopic && H('button',{...button,style:rowBtnStyle,onClick:()=>{edit(route.id);setLabel(route.label)}},'改名'))))),
+    editing!==undefined && H('form',{style:{
+      display:'flex',flexWrap:'wrap',alignItems:'flex-end',gap:'10px',
+      marginTop:'12px',paddingTop:'12px',borderTop:'1px dashed var(--line, #dcd6c6)',
+    },onSubmit:(e:SubmitEvent)=>{e.preventDefault();void submitRoute()}},
+    H('label',{style:{display:'grid',gap:'6px',flex:'1 1 12rem',minWidth:0,fontSize:'13.5px',color:'var(--ink-2, #36413b)'}},
+      '路线短名',
+      H('input',{value:label,maxLength:ROUTE_LABEL_MAX,required:true,style:{width:'100%',boxSizing:'border-box',minHeight:'42px',padding:'8px 12px',borderRadius:'10px'},
+        onChange:(e:{target:HTMLInputElement})=>setLabel(e.target.value)}),
+      label.length>=ROUTE_LABEL_MAX-8 && H('small',{style:{color:'var(--muted, #5c665f)',fontSize:'12px'}},`${label.length}/${ROUTE_LABEL_MAX} 字`)),
+    H('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap',alignItems:'center'}},
+      H('button',{type:'submit',className:'primary',style:actionBtnStyle,disabled:busy},editing?'保存改名':'加入路线'),
+      H('button',{...button,style:actionBtnStyle,onClick:()=>edit(undefined)},'取消'))),
+    entry && conditionIds.length+stagedCount>0 && H('p',{style:{margin:'12px 0 0',fontSize:'13.5px',color:'var(--muted, #5c665f)',lineHeight:1.5}},
+      `开始比较时会自动带入 ${conditionIds.length+stagedCount} 项变量。`,
       overflow>0 ? `实验室最多容纳 8 项，其余 ${overflow} 项可在移除不需要的变量后带入。` : ''),
-    entry && H('button',{type:'button',className:'primary',disabled:busy||chosen.length<2,onClick:confirm},'开始比较'))
+    (editing===undefined || entry) && H('div',{style:{display:'flex',flexWrap:'wrap',gap:'10px',alignItems:'center',marginTop:'16px'}},
+      editing===undefined && H('button',{...button,style:actionBtnStyle,onClick:()=>{edit('');setLabel('')}},'添加路线'),
+      entry && H('button',{type:'button',className:'primary',style:actionBtnStyle,disabled:busy||chosen.length<2,onClick:confirm},'开始比较')))
 }
 
 export function ConditionLedger({React,H,matter,run,activeRoute}: Runtime & {matter:State;run:Run;activeRoute:string}) {
@@ -158,7 +195,7 @@ export function ConditionLedger({React,H,matter,run,activeRoute}: Runtime & {mat
         H('button',{...button,disabled:busy,onClick:async()=>{
           setBusy(true);try {await run({type:'assist',mode:'effects',conditionId:condition.id},condition.revision)} finally {setBusy(false)}
         }},'让 AI 补全')),
-      ...routes.map(route=>H('div',{key:route.id,style:{...card,overflowWrap:'anywhere'}},
+      ...routes.map(route=>H('div',{key:route.id,style:{...subCard,overflowWrap:'anywhere'}},
         H('strong',null,route.label),
         ...([0,1] as const).map(value=>{
           const cell=condition.effects?.find(row=>row.route===route.id && row.value===value)
@@ -181,8 +218,9 @@ export function ConditionLedger({React,H,matter,run,activeRoute}: Runtime & {mat
         H('button',{...button,onClick:()=>edit(undefined)},'取消'))))
   }
   const label = routes.find(route=>route.id===activeRoute)?.label
-  return H('section',{style:card,'aria-label':'条件和影响表'},H('h3',null,label ? label+' · 条件与影响' : '条件与影响'),
-    suggestions.length ? suggestions.map(renderCondition) : H('p',null,'这条路线暂无已关联的 AI 建议。'),
+  return H('section',{style:card,'aria-label':'条件和影响表'},
+    H('h3',{style:{margin:'0 0 8px',fontFamily:'var(--font-sans)',fontSize:'15px',fontWeight:600,color:'var(--ink, #173e34)'}},label ? label+' · 条件与影响' : '条件与影响'),
+    suggestions.length ? suggestions.map(renderCondition) : H('p',{style:{margin:0,fontSize:'14px',color:'var(--muted, #5c665f)'}},'这条路线暂无已关联的 AI 建议。'),
     pending.length>0 && H('details',{className:'lab-unassessed-suggestions'},H('summary',null,'待评估的条件（'+pending.length+' 项）'),pending.map(renderCondition)),
     matter.conditions.length>0 && H('div',null,H('h4',null,'已加入实验的条件'),matter.conditions.map(renderCondition)))
 }

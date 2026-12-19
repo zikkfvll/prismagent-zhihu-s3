@@ -10,6 +10,8 @@ import {
   type Source as GrantSource,
 } from '@prism/search-mcp'
 import { readMaterial } from '../adapters/materials.ts'
+import { runSearch, searchConfig, searchEnabled, type WebSearchOptions } from '../adapters/search.ts'
+import { modelCredential } from '../model-access.ts'
 import type { TaskContext, Options } from './types.ts'
 
 const original = {start_index:0,max_length:1000}
@@ -48,14 +50,51 @@ function example(provider:'alpha'|'beta') {
 
 interface Input {
   run:RunRecord, runs:RunStore, ctx:TaskContext, signal:AbortSignal, providers:Options['providers']
+  env?:NodeJS.ProcessEnv, webSearch?:WebSearchOptions
   current(beforeDispatch?:WriteGuard):Promise<void>
   approval:Research, keep:number
 }
 
 // K 的临时会话只存在于一次核查内。持久层只知道请求回执、金额、范围和证据位置。
 export async function withResearch<T>(input:Input, execute:(read:Reading[],verify:()=>void)=>Promise<T>) {
-  const {ctx,run,runs,approval,providers,signal,current,keep} = input
+  const {ctx,run,runs,approval,providers,signal,current,keep,env,webSearch} = input
   const {runId} = run, {query} = approval
+  const useLiveSearch = !providers && !!env && searchEnabled(env) && ((env.MODEL_MODE ?? 'fake') === 'live' || !!webSearch?.providers)
+  if (useLiveSearch) {
+    await current()
+    const readings: Reading[] = []
+    const expiresAtMs = Date.now() + ttl
+    const localReadings: Reading[] = []
+    for (const {id,version} of approval.materials) {
+      const text = await readMaterial(ctx.db, ctx.scope, id, version)
+      if (!text) throw new Error('permission')
+      localReadings.push({ source: { id, runId, provider: 'personal', status: 'original', version }, original: text })
+    }
+    const maxWeb = Math.max(0, 6 - localReadings.length)
+    if (maxWeb > 0 && approval.sites.length > 0) {
+      const personal = run.budget.profile.funding === 'personal'
+      const apiKey = personal ? await modelCredential(ctx.db, run.scope.userId, env!) : env!.DEEPSEEK_API_KEY?.trim() || undefined
+      const cfg = searchConfig(env!, { ...webSearch, maxSources: Math.min(maxWeb, webSearch?.maxSources ?? 6) })
+      const { originals, view } = await runSearch(cfg, webSearch ?? {}, env!, {
+        db: ctx.db, session: ctx.session, scope: run.scope, requestId: 'dec_' + runId.slice(0, 56),
+        permissionRunId: runId, queries: [query], platforms: ['web', 'zhihu'],
+        funding: run.budget.profile.funding, apiKey, signal, publish: ctx.publish, check: () => current(), carrier: run,
+      })
+      if (originals.length) {
+        for (const o of originals.slice(0, maxWeb)) {
+          const source: Source = { id: o.id, runId, provider: o.meta?.provider ?? 'deepseek', status: 'original', version: o.version }
+          readings.push({ source, original: o.text, offset: 0, window: o.text, expiresAt: Math.min(o.meta?.expiresAt ?? expiresAtMs, expiresAtMs) })
+        }
+      } else {
+        readings.push({ source: { runId, provider: 'deepseek', id: digest([runId, 'web']), status: 'missing', reason: view.gaps[0] ?? '未找到匹配原文' } })
+      }
+    }
+    readings.push(...localReadings)
+    await current()
+    const verify = () => { signal.throwIfAborted() }
+    verify()
+    return await execute(readings, verify)
+  }
   const scope = {...run.scope,runId,teamId:'team',purpose:'decision',grantVersion:run.grantVersion+1}
   const expiresAtMs = Date.now()+ttl
   const local:PersonalMaterial[] = []

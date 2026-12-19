@@ -1,0 +1,28 @@
+[Unit]
+Description=Prism invited beta API
+After=network-online.target docker.service
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+User=prismagent-api
+Group=prismagent-api
+WorkingDirectory=/opt/prismagent-api/current
+EnvironmentFile=/etc/prismagent-api/runtime.env
+EnvironmentFile=/etc/prismagent-api/secrets.env
+EnvironmentFile=/etc/prismagent-api/mysql-key.env
+ExecStartPre=/opt/prismagent-api/node scripts/beta/manage.mjs check
+ExecStartPre=/opt/prismagent-api/node apps/api/src/isolation/index.ts
+ExecStart=/opt/prismagent-api/node apps/api/src/serve.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/prismagent-api/journal
+
+[Install]
+WantedBy=multi-user.target

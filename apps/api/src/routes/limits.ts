@@ -3,7 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import { fail, type CommandContext, type Reserve } from './types.ts'
 
 // 单机入口先查旧回执，再扣新请求。每笔调用（含重试）另取槽，取消和手动命令不占。
-export function basicLimits() {
+export function basicLimits(maxChats?: number) {
   const starts = new Map<string,number[]>(), chatting = new Set<string>()
   const salt = randomBytes(32)
   const address = (req:IncomingMessage) => createHmac('sha256',salt).update(req.socket.remoteAddress ?? '').digest('hex')
@@ -20,6 +20,7 @@ export function basicLimits() {
     const {userId} = scope
     if (command.kind === 'chat') {
       if (chatting.has(userId)) fail(429,'rate_limited',1)
+      if (maxChats !== undefined && chatting.size >= maxChats) fail(429,'rate_limited',1)
       admit('chat/'+userId,6,60_000)
       admit('origin/'+address(request),30,60_000)
       chatting.add(userId)
@@ -37,5 +38,6 @@ export function basicLimits() {
     let open = true
     return () => { if (open) { open = false; active--; if (task) tasks-- } }
   }
-  return {beforeCommand,reserve,newSession}
+  const status = () => ({ activeChats: chatting.size, active, tasks, waiting: 0 })
+  return {beforeCommand,reserve,newSession,status}
 }

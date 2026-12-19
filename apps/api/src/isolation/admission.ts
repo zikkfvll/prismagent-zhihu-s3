@@ -47,6 +47,7 @@ export type AdmissionOptions = {
   check?: (request: Reservation) => void
   sample?: (sample: SlotSample) => void
   now?: () => number
+  maxActiveChats?: number
   persistence?: { key: Buffer, load: () => string, save: (data: string) => void }
 }
 
@@ -60,6 +61,7 @@ export class Admission {
   #save?: (data: string) => void
   #windows = new Map<string, Window>()
   #visitors = new Set<string>()
+  #maxActiveChats?: number
   #active = 0
   #tasks = 0
   #queue: Waiter[] = []
@@ -69,6 +71,7 @@ export class Admission {
     this.#now = options.now ?? Date.now
     this.#check = options.check
     this.#sample = options.sample
+    this.#maxActiveChats = options.maxActiveChats
     this.#key = options.persistence?.key ?? randomBytes(32)
     this.#save = options.persistence?.save
     if (options.persistence) {
@@ -173,15 +176,17 @@ export class Admission {
   command(owner: string, ip: string, kind: string): Release | undefined {
     if (this.#closed) deny(503, 'read_only')
     if (kind === 'task_start' || kind === 'task_migrate' || kind === 'decision_run') {
-      this.#admit(['task:' + owner, 2, hour])
+      this.#admit(['task:' + owner, 6, hour])
     }
     if (kind !== 'chat') return
     if (this.#visitors.has(owner)) deny(429, 'rate_limited', 1)
+    if (this.#maxActiveChats !== undefined && this.#visitors.size >= this.#maxActiveChats) deny(429, 'rate_limited', 1)
     this.#admit(['visitor:' + owner, 6, minute], ['chat:' + canonicalIp(ip), 30, minute])
     this.#visitors.add(owner)
     return once(() => this.#visitors.delete(owner))
   }
 
+  get activeChats() { return this.#visitors.size }
   get occupancy() { return { active: this.#active, tasks: this.#tasks, waiting: this.#queue.length } }
 
   reserve(request: Reservation): Promise<Release> {

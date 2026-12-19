@@ -222,6 +222,8 @@ async function conversation(context) {
   const address = latest.question ?? ''
   const supplement = /前提|假设/.test(address) && missing.includes('assumptions') ? scene.config.assumption :
     /条件|限制/.test(address) && missing.includes('variables') ? scene.config.conditions.map(c => c.label).join('、') : ''
+  // 改答会让当轮证据失效，先留一轮独立的处境说明。
+  await chat('我只有' + scene.config.weekLimit + '周，担心' + scene.config.conditions[0].label + '会影响进度。')
   const current = await chat(scene.text + supplement)
   assert.equal(current.snapshot.memories.length, 0)
   const originalAnswer = current.snapshot.answers.find(row => row.requestId === current.body.requestId) ?? current.reply
@@ -296,7 +298,7 @@ async function conversation(context) {
   assert.equal(data.materials.length, 1)
   await context.activate(button(page, '比较与决策'))
   await context.activate(button(page, '地质勘探'))
-  return data.materials
+  return data.materials.map(({ id, version }) => ({ id, version }))
 }
 
 async function exploration(context) {
@@ -466,8 +468,8 @@ async function save(context) {
     context.activate(button(page, '确认永久清除')),
   ])
   assert.equal(removed.status(), 204)
+  await page.waitForURL(url => !url.href.includes(id()))
   await input(page, '你的消息').waitFor()
-  assert(!page.url().includes(id()))
   await isolated(page, id(), scene)
   await page.goto(preview.origin + '/api/p1/access')
   await preview.restart()

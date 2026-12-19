@@ -134,3 +134,29 @@ test('任意槽位的标记和自然语言共用时间解析，不能用较宽�
   assert.deepEqual(await fields('2026-05-03'), [['通知设置', true], ['字幕', false], ['运动', true]])
   assert.deepEqual(await fields('2026-06-01'), [['通知设置', true], ['运动', true]])
 })
+
+test('自由文本原话：规则抽不出槽位时接受整句，权限、删除与撤权规则不变', async () => {
+  const { lab, memory: m } = example()
+  const sentence = '我在上海工作三年，想考虑回成都发展，但担心薪资落差太大。'
+  lab.seed('own', binding.scope, [src('free1', sentence)])
+  await m.grant(0, allow)
+  const token = await m.select(['free1'])
+  const added = await m.add(token, plain(sentence))
+  assert.equal(added.action, 'ADD')
+  const rows = await m.visible(at('2026-05-01'))
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].slot, '原话')
+  assert.equal(rows[0].exactSpan.quote, sentence)
+  // 撤权后不可见且重新授权也不复活
+  await m.grant(1, { ...allow, recommend: false, cite: false })
+  assert.deepEqual(await m.visible(at('2026-05-01')), [])
+  await m.grant(2, allow)
+  assert.deepEqual(await m.visible(at('2026-05-01')), [])
+  // 新授权下再次记住并删除后彻底消失
+  const added2 = await m.add(await m.select(['free1']), plain(sentence))
+  assert.equal(added2.action, 'ADD')
+  assert.equal((await m.visible(at('2026-05-01'))).length, 1)
+  const del = await m.deleteFact(3, added2.ids[0], 'all')
+  assert.equal(del.action, 'DELETE')
+  assert.deepEqual(await m.visible(at('2026-05-01')), [])
+})

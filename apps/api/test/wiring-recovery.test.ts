@@ -16,7 +16,7 @@ async function seeded(f:Awaited<ReturnType<typeof fixture>>,old:boolean) {
   const runs = mysqlRunStore(db,session)
   const input = inputFor(first.requestId)
   const profile = {mode:'task',funding:'team',tier:'quick'} as const
-  const pin = taskVersionPin({...input,capability:old ? 'archived' : ''},profile,quote.version)
+  const pin = taskVersionPin({...input,capability:old ? 'archived' : input.capability},profile,quote.version)
   const run = await runs.create({scope,matterVersion:1,origin:{kind:'user',requestId:randomUUID()},plan:job.plan,profile,taskPin:pin})
   return {run,runs,scope}
 }

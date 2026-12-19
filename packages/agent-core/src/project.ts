@@ -98,9 +98,13 @@ export function projection(ctx: Context) {
       }
       case 'set_lean': {
         const r = resolve(value.route, 'route')
-        const preference = /(?:倾向|偏好|想选|偏向|更喜欢)(?:于|选择|做|走|选)?[「“\s]*(.*)/.exec(q)
+        // 必须看原消息里的主语，不能靠截掉「别人」或「也许」得到直接确认。
+        const preference = /倾向|偏好|想选|偏向|更喜欢|宁可|宁愿|更愿意/.exec(q)
+        const prefix = text.slice(0, (source?.start ?? 0) + (preference?.index ?? 0))
+        const self = /(?:^|[，,。；;！!\n])\s*(?:我|本人)?(?:目前|现在|暂时|其实|还是|个人|确实|更|比较|有点)*$/.test(prefix)
+        const rest = preference ? q.slice(preference.index + preference[0].length).trimStart() : ''
         const direct = fact('lean', { text: r.text, state: 'known', routeId: r.id },
-          directText(r.text) && !!preference && (preference[1].startsWith(r.text) || q.endsWith('倾向' + r.text)))
+          directText(r.text) && !!preference && self && (rest.startsWith(r.text) || rest.replace(/^(?:于|选择|做|走|选)[「“\s]*/, '').startsWith(r.text)))
         return wrap({ route: r.id }, direct)
       }
       case 'set_fact': {
@@ -157,8 +161,10 @@ export function projection(ctx: Context) {
   }
   function review() {
     const result = serial ? assess(rows, ctx.reviewOptions) : ctx.review
+    // 理解模式的候选已经按增益选过，新增路线导致重排时仅复验它是否仍为待问缺口。
+    const candidates = ctx.reviewOptions.understanding ? result.open : result.askable
     const askable = ctx.gaps.filter(({ ref, gap }) => ctx.askable.includes(ref)
-      && !gap.about.some(id => invalid.has(id)) && result.askable.some(g => g.key === gap.key)).map(g => g.ref)
+      && !gap.about.some(id => invalid.has(id)) && candidates.some(g => g.key === gap.key && g.action === 'ask')).map(g => g.ref)
     return { result, askable }
   }
   return { resolve, cite, apply, review }

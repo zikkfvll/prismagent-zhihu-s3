@@ -1,16 +1,19 @@
 export { setCompetitionReact } from '../ui/competitionReact'
 export { LabScenarioWorkspace, LabVariableMetadata } from '../ui/labScenario'
 export { ExplanationDetails, LabResultExplanation, ChangeComparison } from '../ui/explanations'
-export { ModelSettings } from '../v2/ModelSettings'
+import { ModelSettings } from '../v2/ModelSettings'
+export { ModelSettings }
 export { ConditionLedger, LedgerCompareTable, LedgerNotebookReasons, LedgerReasonEdit, RouteLedger, Thinking, TopicBasisBanner, TopicChangeChoices, duplicateScenarioNotice, withThinking } from '../ui/ledger'
 import type { ConditionSuggestions } from './conditionView'
 export { defaultLabConditionIds, presentLabConditions, routeConditionSuggestions, routeLabVariables } from './conditionView'
 export { V2LabPlans,V2LabVariables,V2LabFillValues,V2LabMakePin } from '@prism/shared/domain/lab'
 // Adapter for the frozen competition artwork. Directory entries never stand in for an SSE snapshot.
 import { createRemoteClient } from './remote'
+import { createP1AdapterClient } from './p1Adapter.ts'
+import { getBetaFlags, isP1Backend, subscribeBetaFlags } from './p1Flags.ts'
 import { isFullMatter, type AnyPrismClient, type ClientView, type Command } from './client'
 import type { Matter, Workspace, ScenarioGuide, LabCandidate, Pin } from '@prism/shared/domain/types'
-import { weeks } from '@prism/shared/domain/rules'
+import { canGenerateBoard as canGenerateBoardRule, weeks } from '@prism/shared/domain/rules'
 import { uid } from '@prism/shared/domain/id'
 
 export { uid }
@@ -18,7 +21,21 @@ export { recordedLeaning, savedJudgmentTitle } from '@prism/shared/domain/rules'
 export { blindReviewKey, blindVerificationLimit, labVerificationNotes, readBlindVerification, writeBlindVerification } from '@prism/shared/domain/lab'
 export { isPending, layerOf, pendingSlotOf } from '../features/board-layers'
 export { observeWorkspace } from './workspace'
-export { boardLimitText, canGenerateBoard, filterQuestionOptions, hasCurrentBoard, missingCoreSlots, progress } from '@prism/shared/domain/rules'
+export { boardLimitText, filterQuestionOptions, missingCoreSlots, progress } from '@prism/shared/domain/rules'
+import { hasCurrentBoard as hasCurrentBoardRule } from '@prism/shared/domain/rules'
+/** 内测后端的剖面放在决策包 board 里；有 board 就算已生成，回到剖面不再重新生成。 */
+export function hasCurrentBoard(matter: Parameters<typeof hasCurrentBoardRule>[0] & { p1Decision?: { board?: unknown } }) {
+  if (isP1Backend()) return !!matter.p1Decision?.board || !!matter.generation
+  return hasCurrentBoardRule(matter)
+}
+/** 剖面页能否打开：要已有剖面或正在生成，否则回到对话继续勘探（与原站一致）。 */
+export const canOpenBoard = hasCurrentBoard
+/** 内测后端还没有真实剖面专家：开关关着时不出现「生成认知剖面」入口，其余判定照旧。 */
+export function canGenerateBoard(matter: Parameters<typeof canGenerateBoardRule>[0]) {
+  if (isP1Backend() && !getBetaFlags().board) return false
+  if (isP1Backend()) return !!(matter as { p1Progress?: { ready?: boolean } }).p1Progress?.ready
+  return canGenerateBoardRule(matter)
+}
 export { EVIDENCE_FOLD, evidenceLimitation, evidenceRelation } from './evidence'
 export { EvidenceComparison, savedEvidenceComparison } from '../ui/evidenceComparison'
 export { BoardWaitLayer, lockedLayers, LOCK_HINT } from '../ui/boardWait'
@@ -127,12 +144,20 @@ export async function waitForMatterSeq(getCurrent: () => Matter | undefined, id:
   }
 }
 
+export { BetaDecision } from '../ui/betaDecision'
+export { BetaAccessGate } from '../ui/betaAccess'
+export { BetaComposerTools, BetaDockStatus, BetaMemoryPanel } from '../ui/betaFeatures'
+export { BetaProgress, BetaMemoryHint } from '../ui/betaProgress'
+import { MemoryWhereNote } from '../ui/betaProgress'
+export { getBetaFlags, isP1Backend, subscribeBetaFlags }
+
 export function createCompetitionClient() {
-  const remote = createRemoteClient()
+  // 内测构建（__PRISM_BACKEND__='p1'）走 /api/p1 适配层；默认构建仍是旧接口，开关一拨即回。
+  const remote = isP1Backend() ? createP1AdapterClient() : createRemoteClient()
   const pending = new Map<string, Promise<unknown>>()
   return {...remote, execute(command: Command, matterId: string | null, revision?: number) {
     // A slow autosave must never arrive after the configuration it preceded.
-    if (!matterId || !['setup','configure','labValue','labReset','save'].includes(command.type))
+    if (!matterId || !['setup','configure','route','labAdd','labEdit','labRemove','labValue','labReset','labSaveScenario','labArchive','save'].includes(command.type))
       return remote.execute(command,matterId,revision)
     const write = (pending.get(matterId) ?? Promise.resolve()).catch(()=>{}).then(() => remote.execute(command,matterId,revision))
     pending.set(matterId,write)
@@ -235,13 +260,23 @@ export function onlineDataPanel({React,H,api,notify}: any) {
     } catch (err) { notify(err instanceof Error ? err.message : '操作失败，请重试。') }
     finally { setBusy(false) }
   }
-  return H('section',{className:'v2-profile-data'},H('h2',null,'数据管理'),
+  const flags = getBetaFlags()
+  const settings = isP1Backend() && flags.isolated && !flags.readonly && api.modelSettings &&
+    H(ModelSettings, { react: React, demo: false, service: api.modelSettings, isolated: true,
+      resumeDraft: location.hash === '#/profile/api' ? () => { location.hash = '#/' } : undefined })
+  const panel = H('section',{className:'v2-profile-data'},H('h2',null,'数据管理'),
     H('p',null,'档案和决策按当前匿名访客保存。'),
-    H('button',{className:'v2-secondary',disabled:busy,onClick:()=>act(false)},'导出数据'),
-    H('button',{className:'v2-secondary',disabled:busy,onClick:()=>setConfirm(true)},'删除在线数据'),
-    confirm && H('div',{role:'alert'},H('p',null,'删除当前访客的所有决策、档案和个人 API 密钥？此操作无法撤销。'),
-      H('button',{disabled:busy,onClick:()=>setConfirm(false)},'取消'),
-      H('button',{disabled:busy,onClick:()=>act(true)},'确认删除')))
+    H('div',{style:{display:'flex',flexWrap:'wrap',gap:'10px',marginTop:'12px'}},
+      H('button',{className:'v2-secondary',style:{minHeight:'42px',padding:'8px 18px'},disabled:busy,onClick:()=>act(false)},'导出数据'),
+      H('button',{className:'v2-secondary',style:{minHeight:'42px',padding:'8px 18px'},disabled:busy,onClick:()=>setConfirm(true)},'删除在线数据')),
+    confirm && H('div',{role:'alert',style:{marginTop:'12px',display:'grid',gap:'10px'}},
+      H('p',{style:{margin:0}},isP1Backend() ? '删除当前访客的所有事项？此操作无法撤销。个人 API 请单独移除。' : '删除当前访客的所有决策、档案和个人 API 密钥？此操作无法撤销。'),
+      H('div',{style:{display:'flex',flexWrap:'wrap',gap:'10px'}},
+        H('button',{className:'v2-secondary',style:{minHeight:'40px',padding:'8px 16px'},disabled:busy,onClick:()=>setConfirm(false)},'取消'),
+        H('button',{className:'danger',style:{minHeight:'40px',padding:'8px 16px'},disabled:busy,onClick:()=>act(true)},'确认删除'))))
+  // 个人中心不放记忆设置：说明长期记忆在对话页右上角的进度面板里，不必在这里填基本信息。
+  const where = isP1Backend() && H(MemoryWhereNote, { H })
+  return H(React.Fragment, null, where, settings, panel)
 }
 export { RecallAnswer, RecallMissing, RecallText, RecallValue } from '../ui/recall'
 export { canRevise, recordRevision } from './recall'

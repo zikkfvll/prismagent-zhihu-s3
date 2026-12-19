@@ -138,10 +138,21 @@ export function invalidateMemory(db: Db, session: Session, abort:(s:Scope)=>void
   }
 }
 
+export interface MemoryOrigin { matterId: string, topic: number }
+
 export async function currentEvidence(memory:Binding,s:ResolvedSource) {
   const id = s.id.slice(7)
   const [f] = await memory.visible({use:'recommend',validAt:Date.now(),selected:[id]})
   if (!f || !await memory.current(f)) return
   const current = evidence(f,memory.scope.matterId)
   return digest({...s,quote:current.quote}) === digest(current) ? current : undefined
+}
+
+export async function memoryOrigins(memory:Binding, sources:readonly ResolvedSource[], selected?:Selection) {
+  const ids = [...new Set(sources.filter(s => s.kind === 'memory' && s.id.startsWith('memory:')).map(s => s.id.slice(7)))]
+  const out = new Map<string, MemoryOrigin>()
+  if (!ids.length) return out
+  const list = await memory.visible({use:selected ? 'cite' : 'recommend', validAt:Date.now(), selected:ids})
+  for (const f of list) out.set('memory:' + f.id, { matterId: f.scope.matterId, topic: f.scope.topic })
+  return out
 }

@@ -9,6 +9,7 @@ function payload(req: ModelRequest, lookup: Lookup, thinking: boolean) {
     model: flash, messages: [{ role: 'system', content: req.system }, ...req.messages.map(m => wire(m, lookup))],
     stream: true, stream_options: { include_usage: true }, max_tokens: req.maxTokens,
     thinking: { type: thinking ? 'enabled' : 'disabled' }, ...(thinking && { reasoning_effort: req.effort }),
+    ...(req.jsonObject && !req.tools.length && { response_format: { type: 'json_object' } }),
     ...(req.tools.length ? { tools: req.tools, tool_choice: req.toolChoice ?? 'auto' } : { tool_choice: 'none' }),
   })
 }
@@ -104,9 +105,9 @@ async function* events(response: Response) {
   }
 }
 
-export function deepSeekModel({ thinking = true } = {}): Model {
+export function deepSeekModel({ thinking = true, apiKey }: {thinking?:boolean, apiKey?:()=>Promise<string|undefined>} = {}): Model {
   const model = createModel(async function* (req, signal, lookup) {
-    const key = process.env.DEEPSEEK_API_KEY?.trim()
+    const key = (await apiKey?.())?.trim() || (apiKey ? '' : process.env.DEEPSEEK_API_KEY?.trim())
     if (!key) throw new Error('model_unavailable')
     const body = payload(req, lookup, thinking)
     let response: Response
@@ -124,5 +125,5 @@ export function deepSeekModel({ thinking = true } = {}): Model {
     }
     yield* events(response)
   })
-  return { ...model, fork: (enabled = thinking) => deepSeekModel({ thinking: enabled }) }
+  return { ...model, fork: (enabled = thinking) => deepSeekModel({ thinking: enabled, apiKey }) }
 }

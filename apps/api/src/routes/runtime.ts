@@ -4,20 +4,31 @@ import {
   type LoopPorts, type RunRecord, type TaskInput, type TaskOutcome, type TaskPorts,
 } from '@prism/agent-core'
 import { digest } from '@prism/agent-core/run-store'
-import { DataError, mysqlRunStore } from '@prism/db'
+import { DataError, mysqlRunStore, searchLedger } from '@prism/db'
 import { chatWiring } from '../adapters/chat-wiring.ts'
+import { deliveryClaimChecker, rawClaimChecker } from '../adapters/claim-check.ts'
+import { modelCredential } from '../model-access.ts'
+import { liveBilling, liveModel, liveModelId, liveQuote, liveTokenCount } from '../adapters/live-model.ts'
 import { localModel } from '../adapters/local-model.ts'
 import { listMaterials, readMaterial, withMaterials, type Materials, type Original } from '../adapters/materials.ts'
-import { purpose } from '../adapters/memory.ts'
+import { memoryBinding, memoryOrigins, purpose } from '../adapters/memory.ts'
+import { projectLedger } from './ledger.ts'
 import { history, publicAnswer } from './history.ts'
+import { cleanQueries, searchConfig, searchEnabled, staleYear, withProvenance } from '../adapters/search.ts'
 import { grantVersion, read } from './store.ts'
 import { features, type ApiOptions, type Context, type Event, type Features, type Reserve } from './types.ts'
 import { randomUUID } from 'node:crypto'
 
 export const quote = {version:'local-1',period:'fake',miss:100,hit:2,output:400}
-export const inputFor = (currentId:string):TaskInput => ({
-  purpose,currentId,billing:{provider:'fake',billingAccountRef:'local'},modelId:'local-fake',
-  countTokens:s => Math.ceil(Buffer.byteLength(s)/3),
+export const taskCapability = '任务已有初始计划，不要原样重复调用 plan；只有确需调整计划时才调用 plan，且必须填写 change_reason，且不得把未完成步骤标为 done。若需读取材料请先单独调用 read_source/locate_quote（不可与 report/ask_user/request_permission 同批调用）；若缺少关键信息调用 ask_user（fills 必须取自待补清单 ref）；若已可交付结论请直接调用 report，每条 finding 的 cites 只能引用已提供的短代号。'
+export const inputFor = (currentId:string, live = false, personalUserId?:string):TaskInput => ({
+  purpose,currentId,
+  capability:taskCapability,
+  billing:live
+    ? (personalUserId ? {provider:'deepseek',billingAccountRef:'personal-' + digest(personalUserId).slice(0,32)} : liveBilling)
+    : {provider:'fake',billingAccountRef:'local'},
+  modelId:live ? liveModelId : 'local-fake',
+  countTokens:live ? liveTokenCount : s => Math.ceil(Buffer.byteLength(s)/3),
 })
 const clock = {now:Date.now,sleep:(ms:number,signal:AbortSignal) => delay(ms,undefined,{signal})}
 
@@ -61,7 +72,8 @@ async function taskReader(ctx:Context,dialogue:ContextRow[],flags:Features) {
 
 export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve) {
   const circuit = modelCircuit(clock)
-  const base = {clock,circuit,trace:{emit(){}},pricing:{quote:()=>quote},blockedVersions:options.blockedVersions}
+  const isLive = () => (env.MODEL_MODE ?? 'fake') === 'live'
+  const base = {clock,circuit,trace:{emit(){}},pricing:{quote:()=>isLive() ? liveQuote() : quote},blockedVersions:options.blockedVersions}
 
   async function inspect(ctx:Context,runId:string):Promise<ReturnType<typeof taskView>> {
     if (!ctx.db.isTransaction) return ctx.db.transaction().setIsolationLevel('read committed')
@@ -76,7 +88,11 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
       authority:()=>({scope,grantVersion:version,matterVersion:matter.version,role:'main',canStartTask:false,canAffordSearch:false,
         purposes:[],denied:[],reopened:[],continueRequested:false,remainingActions:0,allowedTools:[],tools:[]}),
     }
-    const result = await restoreTask(scope,runId,ports,inputFor(matter.messages.at(-1)?.id ?? ''))
+    const result = await restoreTask(scope,runId,ports,inputFor(
+      matter.messages.at(-1)?.id ?? '',
+      isLive(),
+      run.budget.profile.funding === 'personal' ? scope.userId : undefined,
+    ))
     if (!features(env).retrieval && result.progress?.some(p=>p.actions.includes('read_source')))
       return taskView(run,{status:'stale',steps:0,plan:[]})
     if (result.status !== 'stale') return taskView(run,result)
@@ -110,7 +126,30 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
     const current = matter.messages.at(-1)
     if (!current || matter.version !== run.matterVersion || matter.topic !== scope.topicRevision) throw new DataError('conflict')
     const {dialogue} = await history(ctx,matter,flags)
-    const input = inputFor(current.id)
+    const liveMode = isLive()
+    // 旁路 set_lean 只能绑定本题仍有效的路线 ID。待确认路线不作为事实引文。
+    // 同一份账本投影给出理解维度：选问瞄准低分维度，已有答案的规则问题不再重问。
+    let understanding: Awaited<ReturnType<typeof projectLedger>> | undefined
+    if (liveMode && start === 'chat' && profile.mode === 'chat') {
+      understanding = await projectLedger(ctx,matter,dialogue)
+      if (matter.messages.length > 1) for (const r of understanding.ledger.routes) dialogue.push({scope,id:r.id,version:1,kind:'route',text:r.label,pending:r.status==='pending'})
+    }
+    const input = inputFor(current.id,liveMode,profile.funding === 'personal' ? scope.userId : undefined)
+    if (understanding) {
+      input.review = {...input.review,understanding:{dimensions:understanding.progress.dimensions,initialValue:understanding.initialValue},
+        suppressed:[...(input.review?.suppressed ?? []),...understanding.known]}
+    }
+    if (profile.mode === 'chat') {
+      const today = new Date(clock.now() + 8 * 3_600_000).toISOString().slice(0, 10)
+      if (settings.originals?.some(o => o.meta)) {
+        // 这一轮带着用户批准后联网搜到的来源：告诉模型它们在材料里，先查再答，只用 s 代号引用，不凭记忆写外部事实。
+        input.capability = `当前日期为 ${today}。本轮已按用户批准联网搜索，结果放在材料里（s 代号）。回答涉及房价、薪资、政策等外部事实时，先用 search_materials 查材料（一到两次就够，每次换一个角度），随后立刻调用 answer，只用 s 代号引用；材料里没有的，如实说没查到，不要凭记忆补。搜索摘要只是线索，不是网页原话。`
+      } else if (flags.webSearch) {
+        input.capability = `当前日期为 ${today}（服务端时间）。若需提出联网搜索词（request_permission purpose=search），默认不写年份；确需年份时只用 ${today.slice(0,4)} 或用户原话里出现过的年份，不要凭记忆写更早的年份。每条搜索词 2-100 字，最多 5 条，不得包含 site:/inurl:/intitle:/filetype: 等高级算子。`
+      } else {
+        delete input.capability
+      }
+    }
     const publish = (event:Event) => {
       if (!signal.aborted || event.type === 'reset') ctx.publish({...event,runId,requestId})
     }
@@ -133,8 +172,10 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
         const now = features(env)
         return !!(task && !now.taskMode || memory && !now.memory || (materials?.count || task?.local) && !now.retrieval)
       }
-      const make = (lane:'body'|'guard'|'side'|'rewrite'|'task') =>
-        localModel({scope,profile,runId,lane,signal},options,current!.text,run.step,flags.retrieval,disabled,
+      const make = (lane:'body'|'guard'|'side'|'rewrite'|'task') => liveMode
+        ? liveModel({scope,profile,runId,lane,signal},options,disabled,
+          profile.funding === 'personal' ? () => modelCredential(db,scope.userId,env) : undefined)
+        : localModel({scope,profile,runId,lane,signal},options,current!.text,run.step,flags.retrieval,disabled,
           'excerpt' in data ? data.excerpt : undefined)
       const model = make(task ? 'task' : 'body')
       const ports:TaskPorts = {
@@ -149,7 +190,9 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
           const now = features(env)
           const stale = signal.reason === 'security_abort' || memory && !now.memory || (!!materials?.count || task?.local) && !now.retrieval
           return {scope,matterVersion,grantVersion:stale ? -1 : version,role:'main',canStartTask:true,canAffordSearch:false,
-            purposes:[...(now.taskMode && !task ? ['start_task' as const] : []),
+            // 这一轮是“已批准联网搜索”的回答轮（originals 有值，哪怕没搜到）：不再提供任何许可申请，
+            // 模型只能直接回答。否则它会拿着现成来源再要一次授权，或在被拒后用尽重试而交不出回答。
+            purposes:settings.originals !== undefined ? [] : [...(now.taskMode && !task ? ['start_task' as const] : []),
               ...(now.retrieval ? ['search' as const] : []),...(memory ? ['use_memory' as const] : [])],
             denied:[],reopened:[],continueRequested:false,remainingActions:400,allowedTools:allowed,
             tools:allowed.map(name => ({name,kind:'read' as const}))}
@@ -203,11 +246,44 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
       const event = (e:ChatEvent) => {
         if (e.type !== 'reply') publish(e)
       }
-      const result = await runChat(run,ports,{...input,signal,materialCount:materials?.count,taskMode:flags.taskMode,
-        claimChecker:options.claimChecker,publish:event,countTokens:s => Buffer.byteLength(s)})
+      const claimCheckEnabled = env.FEATURE_CLAIM_CHECK === 'true'
+      const checker = options.claimChecker
+        ? (options.claimChecker === rawClaimChecker ? deliveryClaimChecker() : options.claimChecker)
+        : claimCheckEnabled ? deliveryClaimChecker() : undefined
+      // 到达门槛后只提示一次可以生成剖面，之前的回答已经说过就不再重复。
+      const announced = dialogue.some(r => r.kind === 'message' && r.role === 'assistant' && r.text.includes('可以生成认知剖面'))
+      const result = await runChat(run,ports,{...input,signal,riskStreaming:liveMode,materialCount:materials?.count,taskMode:flags.taskMode,
+        profileReady: understanding?.progress.ready,
+        previewProgress: understanding && (entry => {
+          const {progress, known, ledger} = understanding!.preview(runId, entry)
+          const answered = [...known]
+          if (ledger.routes.length >= 2) answered.push('routes', 'dim:problem')
+          for (const d of progress.dimensions) if (d.level >= 2) {
+            answered.push('dim:' + d.key)
+            if (d.key === 'lean') answered.push('lean')
+          }
+          return {ready:progress.ready, answered, announce:progress.ready && !announced}
+        }),
+        validSearchQueries:queries => !!cleanQueries(queries,searchConfig(env,options.webSearch).maxQueries) &&
+          !staleYear(queries,clock.now(),matter.messages.slice(-6).map(m => m.text)),
+        webSearch:searchEnabled(env) && settings.originals === undefined, searchResults:settings.originals !== undefined,
+        claimChecker:checker,publish:event,countTokens:liveMode ? liveTokenCount : s => Buffer.byteLength(s)})
       if (denied) throw denied
       if (!('reply' in result)) return {requestId,runId,source:result.source}
-      const answer = publicAnswer(requestId,runId,result)
+      const origins = memory && result.citations?.some(c => c.kind === 'memory')
+        ? await memoryOrigins(memoryBinding(db,session,scope,settings.selected ? matter.messages.at(-2)?.id ?? current!.id : current!.id), result.citations, settings.selected)
+        : undefined
+      const answer = withProvenance(publicAnswer(requestId,runId,result,{origins,claimCheck:claimCheckEnabled}),settings.originals)
+      if (settings.originals?.some(o => o.meta) && answer.reply.name === 'answer') {
+        const cited = answer.citations
+          .filter(c => 'origin' in c && c.origin)
+          .map(c => ({ ref: c.ref, sourceId: c.messageId }))
+        await searchLedger(db).saveAnswer(scope.userId, requestId, {
+          runId, text: answer.reply.args.text, cited, question: answer.question,
+        }).catch(err => {
+          if ((err as { code?: string })?.code !== 'ER_NO_SUCH_TABLE' && (err as { code?: string })?.code !== 'ER_NO_REFERENCED_ROW_2') throw err
+        })
+      }
       publish({type:'reply',...answer})
       return answer
     }

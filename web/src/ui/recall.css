@@ -34,6 +34,8 @@
   border-color: var(--primary, #1f5a43);
 }
 .prism-cite::after {
+  /* 收起的原话预览不应把出处所在的对话区撑出横向滚动。 */
+  display: none;
   content: '「' attr(data-quote) '」';
   position: absolute;
   bottom: calc(100% + 6px);
@@ -58,11 +60,13 @@
 }
 /* 触屏没有悬停，点一下就直接定位到原话；不显示气泡，免得停留在原处压住「修改回答」。 */
 .prism-cite:focus-visible::after {
+  display: block;
   opacity: 1;
   translate: -50% 0;
 }
 @media (hover: hover) and (pointer: fine) {
   .prism-cite:hover::after {
+    display: block;
     opacity: 1;
     translate: -50% 0;
   }
@@ -100,6 +104,22 @@
 }
 .msg.ai.prism-recall-fallback .ai-mark {
   display: none;
+}
+#root .pdf-chat .dock-inner .pill.prism-retry-turn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  align-self: flex-start;
+  width: auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 18px;
+  margin: 0 0 10px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 /* 原话高亮：金色底，被更正的旧原话用灰色并划线。 */

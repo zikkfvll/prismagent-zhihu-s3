@@ -23,7 +23,8 @@ export function Approval({ request, snapshot, state, blocked, submit, cancel }: 
   const [materials, setMaterials] = useState<string[]>([])
   const [grant, approve] = useState<string>()
   const { purpose } = request
-  const sources = snapshot.materials.filter(item => materials.includes(item.id))
+  // 回执只收编号与版本，摘要等展示字段不外发。
+  const sources = snapshot.materials.filter(item => materials.includes(item.id)).map(({ id, version }) => ({ id, version }))
   const needsGrant = research || purpose === 'changes'
   const compare = state.comparison
   const current = compare?.rightId === 'current'

@@ -2,11 +2,17 @@ import { randomUUID } from 'node:crypto'
 import { sql } from 'kysely'
 import { costMicroCny, limitsFor, sameScope, sweepTasks, taskVersionPin, type RunProfile, type RunRecord, type Scope } from '@prism/agent-core'
 import { identifier } from '@prism/agent-core/run-store'
-import { DataError, mysqlRunStore, type Db, type Session } from '@prism/db'
+import { DataError, mysqlRunStore, searchLedger, type Db, type Session } from '@prism/db'
 import { denied } from '@prism/memory'
 import { eraseExternal, invalidateMemory, memoryBinding, memoryCommand, recallMemory, type MemoryCommand, type Selection } from '../adapters/memory.ts'
-import { listMaterials, revokedMaterials, materialCommand, type MaterialCommand } from '../adapters/materials.ts'
+import { listMaterials, readMaterial, revokedMaterials, materialCommand, type MaterialCommand, type Original } from '../adapters/materials.ts'
+import { decodeMaterialInput } from '../adapters/material-file.ts'
+import { liveQuote } from '../adapters/live-model.ts'
+import type { SearchView } from '../adapters/search.ts'
+import { maxActiveChats } from '../config.ts'
+import { claimNewMatter, isPersonalMatter, modelCredential, metered } from '../model-access.ts'
 import { boundaries, history } from './history.ts'
+import { projectLedger } from './ledger.ts'
 import { basicLimits } from './limits.ts'
 import { runtime, inputFor, quote, taskView } from './runtime.ts'
 import { acknowledge, advanceGrant, authorize, grantVersion, internal, key, read, receipt, requestDigest, runFor, target, text, userId, writeMessage } from './store.ts'
@@ -17,27 +23,28 @@ const tasks = ['task_start','task_resume','task_migrate']
 const materials = ['material_add','material_revoke','material_delete']
 const memories = ['memory_grant','memory_save','memory_correct','memory_delete']
 const transaction = (db:Db) => db.transaction().setIsolationLevel('read committed')
-function taskConfig(c:Command) {
+function taskConfig(c:Command, live = false) {
   const profile = {mode:'task',tier:c.tier,funding:c.funding} as Extract<RunProfile,{mode:'task'}>
   const limit = c.approvedCostLimit as number
+  const currentQuote = live ? liveQuote() : quote
   if (!Number.isSafeInteger(limit) || limit > limitsFor(profile).costMicroCny ||
-    limit < costMicroCny(quote,{inputHitTokens:0,inputMissTokens:8000,outputTokens:4000}) ||
+    limit < costMicroCny(currentQuote,{inputHitTokens:0,inputMissTokens:8000,outputTokens:4000}) ||
     !Array.isArray(c.plan) || !c.plan.length || c.plan.length > 50) fail(400,'invalid')
   return {profile,limit,plan:c.plan.map(step => text(step,300))}
 }
-function validate(c:Command, flags:ReturnType<typeof features>) {
+function validate(c:Command, flags:ReturnType<typeof features>, live = false) {
   const {kind} = c
   if (cancels.includes(kind) || kind.startsWith('decision_')) return
   if (tasks.includes(kind)) {
     if (!flags.taskMode) fail(503,'disabled')
     if (!c.expectedVersion) fail(400,'invalid')
-    if (kind !== 'task_resume') taskConfig(c)
+    if (kind !== 'task_resume') taskConfig(c,live)
   } else if (memories.includes(kind)) {
     if (!flags.memory && kind !== 'memory_delete') fail(503,'disabled')
     if (!c.expectedVersion) fail(400,'invalid')
   } else if (materials.includes(kind)) {
     if (!flags.retrieval && kind === 'material_add') fail(503,'disabled')
-    if (kind === 'material_add') text(c.text,100_000)
+    if (kind === 'material_add') decodeMaterialInput({ text: c.text, filename: c.filename, contentBase64: c.contentBase64 })
     else identifier(c.id as string)
   } else if (kind === 'chat') {
     text(c.text)
@@ -48,14 +55,16 @@ function validate(c:Command, flags:ReturnType<typeof features>) {
         !c.memoryIds.every(id => typeof id === 'string')) fail(400,'invalid')
     }
     if (c.searchApproval !== undefined && !flags.retrieval) fail(503,'disabled')
-  } else if (!['edit','revoke_ledger'].includes(kind)) fail(400,'invalid')
+  } else if (!['edit','revoke_ledger','search_revoke'].includes(kind)) fail(400,'invalid')
 }
 
 export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ctx:Context,e:Event)=>void) {
-  const basic = basicLimits(), {safety} = options
+  const basic = basicLimits(maxActiveChats(env)), {safety} = options
   const reserve = safety?.reserve ?? basic.reserve
   const engine = runtime(env,options,reserve)
   const active = new Map<string,{ctx:Context,controller:AbortController}>()
+  // 批准后、运行建立前正在联网搜索的请求。可按请求号取消，撤权时随 active 一并中止。
+  const searching = new Map<string,AbortController>()
   const inflight = new Map<string,{hash:string,promise:Promise<unknown>,controller:AbortController}>()
   let recovering:Promise<void>|undefined, closing = false
   function refresh(scope:Scope,session:Session) {
@@ -76,7 +85,8 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
       const local = {...ctx,db:tx}
       const matter = await read(local)
       if (scope.topicRevision !== matter.topic) throw new DataError('conflict')
-      const {answers} = await history(local,matter,flags)
+      const {answers,dialogue} = await history(local,matter,flags,env.FEATURE_CLAIM_CHECK === 'true')
+      const {ledger,progress} = await projectLedger(local,matter,dialogue)
       const memory = memoryBinding(tx,session,scope,matter.messages.at(-1)?.id ?? 'none')
       const {rights,consentVersion} = flags.memory ? await memory.context() : {rights:denied,consentVersion:0}
       const memories = []
@@ -94,6 +104,7 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
         catch (err) { if (!(err instanceof DataError && err.code === 'not_found')) throw err }
       }
       return {matterId:matter.matterId,topic:matter.topic,version:matter.version,messages:matter.messages,answers,
+        ledger,progress,
         extensions:await options.snapshot?.(local),boundaries:await boundaries(local,matter),features:flags,memories,rights,consentVersion,
         materials:flags.retrieval ? await listMaterials(tx,scope) : [],tasks,
         revokedMaterials:flags.retrieval ? await revokedMaterials(tx,scope) : [],
@@ -103,7 +114,14 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
   }
 
   async function cancel(ctx:CommandContext) {
-    const {scope,session,command:c} = ctx, runId = await runFor(ctx)
+    const {scope,session,command:c} = ctx
+    const waiting = c.kind === 'chat_cancel' && typeof c.targetRequestId === 'string'
+      ? searching.get(scope.userId+'/'+c.targetRequestId) : undefined
+    if (waiting) {
+      waiting.abort('cancelled')
+      return {requestId:c.requestId,source:'cancelled',target:c.targetRequestId}
+    }
+    const runId = await runFor(ctx)
     const run = await transaction(db).execute(async tx => {
       await authorize(tx,ctx,false,true)
       const runs = mysqlRunStore(tx,session)
@@ -126,7 +144,10 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
       await transaction(db).execute(tx=>authorize(tx,ctx,opening))
       const result = await materialCommand(db,scope,c as unknown as MaterialCommand,async tx => {
         const prior = await authorize(tx,ctx,opening)
-        if (!prior) await tx.insertInto('matter').values({...key(scope),version:0}).execute()
+        if (!prior) {
+          if (metered(env)) await claimNewMatter(tx,scope.userId,env,scope.matterId)
+          await tx.insertInto('matter').values({...key(scope),version:0}).execute()
+        }
         if (c.kind !== 'material_add' || !await grantVersion(tx,scope)) await advanceGrant({...ctx,db:tx})
         if (c.kind !== 'material_add') await eraseExternal(tx,scope,'source')
         await acknowledge(tx,ctx)
@@ -153,6 +174,10 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
             and r.topic=${scope.topicRevision} and r.team_id='team' and r.mode='chat' and r.status='done'
             and r.expected_matter_version>=m.position and m.message_id=${c.messageId} and m.version=${c.sourceVersion}
             and p.step_no=r.step_no-1 and p.logical_key not in ('chat-side','revoke-1') and p.winner is not null`.execute(tx)
+      } else if (c.kind === 'search_revoke') {
+        // 撤回联网搜索授权：推进授权版本，带网页来源的回答随之失效；在途请求作废并停止派发。
+        await advanceGrant(local)
+        await searchLedger(tx).revokeRunning(scope.userId,scope.matterId,scope.topicRevision)
       } else {
         if (c.action !== 'withdraw' && c.action !== 'relock') fail(400,'invalid')
         await mysqlRunStore(tx,session).revokeLedger({scope,requestId:internal('revoke',c.requestId),expectedMatterVersion:c.expectedVersion,
@@ -187,8 +212,39 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     const selected:Selection|undefined = c.memoryIds === undefined ? undefined :
       {memoryIds:c.memoryIds as string[],expectedConsentVersion:c.expectedConsentVersion as number}
     let permission:unknown
+    // 批准联网搜索：先核对批准确实对应上一轮的搜索请求，再外发。搜索发生在建运行之前，
+    // 不占对话自己的 20 秒；取消和撤权都能中止它，中止后不建运行、不写用户消息。
+    let fetched:{originals:Original[],search?:SearchView}|undefined
+    if (chat && c.searchApproval !== undefined && options.originals) {
+      const approved = await transaction(db).execute(async tx => {
+        await userId(tx,session,true)
+        const local = {...ctx,db:tx}, matter = await read(local)
+        if (matter.topic !== scope.topicRevision || matter.version !== c.expectedVersion) throw new DataError('conflict')
+        const prior = (await history(local,matter,features(env))).answers.at(-1)
+        if (!prior || prior.requestId !== matter.messages.at(-1)?.id || prior.runId !== c.searchApproval ||
+          prior.reply.name !== 'request_permission' || prior.reply.args.purpose !== 'search') fail(403,'permission')
+        return prior.reply.args
+      })
+      const waiting = scope.userId+'/'+c.requestId, token = 'search:'+c.requestId
+      searching.set(waiting,controller)
+      active.set(token,{ctx,controller})
+      try {
+        const out = await options.originals({db,scope,session,permission:approved,signal,requestId:c.requestId,
+          permissionRunId:c.searchApproval as string,publish:ctx.publish,check:()=>safety?.check?.(db,scope) ?? Promise.resolve()})
+        fetched = Array.isArray(out) ? {originals:out} : out
+      } finally { searching.delete(waiting); active.delete(token) }
+      if (signal.aborted) {
+        const stale = signal.reason === 'security_abort' || fetched?.search?.state === 'revoked'
+        return {requestId:c.requestId,source:stale ? 'stale' : 'cancelled',...fetched?.search && {search:fetched.search}}
+      }
+    }
     const run = await transaction(db).execute(async tx => {
-      await authorize(tx,ctx,chat)
+      const existing = await authorize(tx,ctx,chat)
+      const requiresPersonal = metered(env) && (existing
+        ? await isPersonalMatter(tx,scope.userId,scope.matterId)
+        : await claimNewMatter(tx,scope.userId,env,scope.matterId))
+      if (requiresPersonal && !await modelCredential(tx,scope.userId,env))
+        throw Object.assign(new Error('personal_api_required'),{statusCode:422})
       const runs = mysqlRunStore(tx,session), local = {...ctx,db:tx}
       let ready:RunRecord
       if (oldId && c.kind === 'task_resume') {
@@ -217,10 +273,14 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
           matterVersion = (await writeMessage(tx,ctx)).version
           if (!await grantVersion(tx,scope)) await advanceGrant(local)
         }
-        const task = chat ? undefined : taskConfig(c)
+        const liveMode = (env.MODEL_MODE ?? 'fake') === 'live'
+        const task = chat ? undefined : taskConfig(c,liveMode)
+        const profile:RunProfile = task ? (requiresPersonal ? {...task.profile,funding:'personal'} : task.profile)
+          : {mode:'chat',funding:requiresPersonal ? 'personal' : 'team'}
+        const currentQuote = liveMode ? liveQuote() : quote
         const created = await runs.create({scope,matterVersion,origin:{kind:'user',requestId:internal('create',c.requestId)},
-          profile:task?.profile ?? {mode:'chat',funding:'team'},plan:task?.plan ?? [],
-          taskPin:task && taskVersionPin(inputFor(''),task.profile,quote.version,task.limit)})
+          profile,plan:task?.plan ?? [],
+          taskPin:task && taskVersionPin(inputFor('',liveMode,profile.funding === 'personal' ? scope.userId : undefined),task.profile,currentQuote.version,task.limit)})
         ready = await runs.claim({scope,runId:created.runId,expectedVersion:created.version},randomUUID(),chat ? 21_000 : 15_000)
       }
       await acknowledge(tx,ctx,ready.runId)
@@ -228,8 +288,9 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     })
     active.set(run.runId,{ctx,controller})
     try {
-      const originals = permission ? await options.originals!({db,scope,session,permission,signal}) : undefined
-      return await engine.execute({...ctx,run,requestId:c.requestId},chat?'chat':'task',{selected,ignoreMemory:c.ignoreMemory === true,originals})
+      const originals = permission ? fetched?.originals : undefined
+      const answer = await engine.execute({...ctx,run,requestId:c.requestId},chat?'chat':'task',{selected,ignoreMemory:c.ignoreMemory === true,originals})
+      return fetched?.search && answer && typeof answer === 'object' ? {...answer,search:fetched.search} : answer
     } catch (err) {
       await engine.closeOwned(ctx,run.runId,run.lease?.owner)
       throw err
@@ -241,7 +302,10 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     if (c.kind.startsWith('decision_')) return options.replay?.(ctx)
     const old=await receipt(ctx)
     if (!old) return
-    if (c.kind === 'material_add') return {id:c.requestId,version:1}
+    if (c.kind === 'material_add') {
+      const item = (await listMaterials(db, ctx.scope)).find(m => m.id === c.requestId)
+      return item?.filename ? item : {id:c.requestId,version:item?.version ?? 1}
+    }
     if (materials.includes(c.kind)) return {id:c.id}
     if (c.kind === 'chat_cancel') return {requestId:c.requestId,runId:old.runId,source:'cancelled'}
     if (old.runId && c.kind.startsWith('task_')) return engine.inspect(ctx,old.runId)
@@ -251,7 +315,7 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
         await userId(tx,ctx.session,true)
         const local = {...ctx,db:tx}, matter = await read(local)
         if (matter.topic !== ctx.scope.topicRevision) throw new DataError('conflict')
-        const {answers} = await history(local,matter,features(env))
+        const {answers} = await history(local,matter,features(env),env.FEATURE_CLAIM_CHECK === 'true')
         const answer = answers.find(a=>a.runId === runId)
         if (answer) return answer
         // 本轮已结束却没有可交付的回复（中断、超时或进程重启）。原话已保存，需用新请求号重新发送。
@@ -265,10 +329,11 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     const old=await prior(ctx)
     if (old!==undefined) return old
     const {command:c}=ctx
-    validate(c,features(env))
+    const liveMode = (env.MODEL_MODE ?? 'fake') === 'live'
+    validate(c,features(env),liveMode)
     const release = await (safety?.beforeCommand ?? basic.beforeCommand)(ctx)
     try {
-      validate(c,features(env))
+      validate(c,features(env),liveMode)
       if (c.kind.startsWith('decision_')) return options.command ? await options.command(ctx) : fail(404,'not_found')
       if (cancels.includes(c.kind)) return await cancel(ctx)
       if (c.kind === 'chat' || tasks.includes(c.kind)) return await launch(ctx,controller)
@@ -362,7 +427,22 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     if (background) void recovering.catch(()=>console.error('任务恢复中断，下次扫描重试'))
     else await recovering
   }
-  return {snapshot,inspect:engine.inspect,submit,sweep,abort,newSession:safety?.allow ? undefined : basic.newSession,async close() {
+  async function material(ctx:Context, materialId:string, requestedVersion?:number) {
+    if (!features(env).retrieval) fail(404,'not_found')
+    identifier(materialId)
+    return transaction(ctx.db).execute(async tx => {
+      await userId(tx,ctx.session,true)
+      const list = await listMaterials(tx,ctx.scope)
+      const entry = list.find(m => m.id === materialId && (requestedVersion === undefined || m.version === requestedVersion))
+      if (!entry) fail(404,'not_found')
+      const content = await readMaterial(tx,ctx.scope,entry.id,entry.version)
+      if (content === null) fail(404,'not_found')
+      return {id:entry.id,version:entry.version,text:content}
+    })
+  }
+  return {snapshot,inspect:engine.inspect,material,submit,sweep,abort,newSession:safety?.allow ? undefined : basic.newSession,
+    status: () => ({ inflight: inflight.size, activeRuns: active.size, ...basic.status() }),
+    async close() {
     closing = true
     options.abort?.()
     for (const {controller} of inflight.values()) controller.abort('cancelled')

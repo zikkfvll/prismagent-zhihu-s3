@@ -48,6 +48,16 @@ export function gate(scope:Scope, c:Config|null, message?:{id:string,version:num
   return {ready:ready && !missing.length && progress >= 60,progress,blockers,missing,stale}
 }
 
+// 理解度达到 60% 就能生成。这里只留剖面成图所需的最小结构：两条路线，加一条挂着理由的条件。
+// 倾向、前提、每条路线各自的理由都可以缺，缺的在剖面里标「待补充」。
+export function profileReady(c:Config|null, status:Pick<Decision['gate'],'stale'>, understandingReady:boolean) {
+  if (!understandingReady || !c?.basis || status.stale) return false
+  const accepted = new Set(c.routes.filter(r => r.accepted).map(r => r.id))
+  if (accepted.size < 2) return false
+  const reasons = new Set(c.reasons.filter(r => accepted.has(r.routeId) && r.text.trim()).map(r => r.id))
+  return c.conditions.some(x => x.reasonIds.some(id => reasons.has(id)))
+}
+
 // 试算不把 null 变成 0，也不将没有登记的影响当成“无影响”。
 export function calculate(c:Config, values:Value[]):Result[] {
   const accepted = c.routes.filter(r => r.accepted)
@@ -83,9 +93,42 @@ export function configure(s:State,c:Config) {
   s.values = c.conditions.map(x => unchanged.has(x.id) ? requireState(s.values.find(v => v.conditionId === x.id))
     : {conditionId:x.id,value:null,verified:null})
   s.corrections = s.corrections.filter(x => unchanged.has(x.conditionId))
+  const board = s.board && s.config && carryBoard(s.board,s.config,c)
   s.config = c
-  delete s.board
-  delete s.research
+  if (board) s.board = board
+  else {
+    delete s.board
+    delete s.research
+  }
+  return !!board
+}
+
+// 只动条件、自定义变量或什么都没改时，剖面依据的原话、路线、理由、倾向和前提仍然成立，不必整份重做。
+// 删掉的条件连同它的盲点撤下；改过的条件换上新名称，旧审查结论作废，未重新核查前不能按已审查选用。
+function carryBoard(board:Board,before:Config,after:Config):Board|undefined {
+  const frame = ({routes,reasons,lean,assumption,basis}:Config) => digest({routes,reasons,lean,assumption,basis})
+  if (!typedBoard(board) || frame(before) !== frame(after)) return
+  const kept = new Map(after.conditions.map(c => [c.id,c])), edited = new Set<string>()
+  for (const old of before.conditions) {
+    const now = kept.get(old.id)
+    if (!now) continue
+    if (digest(old.reasonIds) !== digest(now.reasonIds)) return
+    if (old.label !== now.label || digest(old.options) !== digest(now.options)) edited.add(old.id)
+  }
+  const next = structuredClone(board)
+  for (const layer of next.layers) {
+    layer.nodes = layer.nodes.filter(n => !n.conditionId || kept.has(n.conditionId))
+    for (const n of layer.nodes) if (n.conditionId && edited.has(n.conditionId)) {
+      if (layer.kind === 'variable') n.text = kept.get(n.conditionId)!.label
+      n.selectable = false
+      delete n.selected
+      delete n.review
+    }
+  }
+  const gone = before.conditions.filter(c => !kept.has(c.id) || edited.has(c.id)).map(c => c.label+'的关联仍需核查')
+  next.missing = [...new Set([...next.missing.filter(x => !gone.includes(x)),
+    ...[...edited].map(id => kept.get(id)!.label+'已由你修改，尚未重新核查')])]
+  return next
 }
 
 export function adjust(s:State, key:string, value:Bit|null, correctionId?:string) {
@@ -178,7 +221,8 @@ export function typedBoard(board:Board) {
   const earlier=new Set<string>()
   if (board.readOnly || board.layers.length!==order.length) return false
   for (const [i,{kind,nodes}] of board.layers.entries()) {
-    if (kind!==order[i] || !nodes.length) return false
+    // 盲点和变量随条件走，条件可以被本人删空。
+    if (kind!==order[i] || !nodes.length && kind!=='blind' && kind!=='variable') return false
     for (const n of nodes) {
       if (kind==='blind' || kind==='variable') {
         if (n.basisKind!=='node' || !n.basis.length || !n.basis.every(id=>earlier.has(id))) return false

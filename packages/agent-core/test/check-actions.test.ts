@@ -89,6 +89,10 @@ test('否定句、挂到另一条路线和旧事实冲突只生成确认；明�
     ['我不倾向访谈', '倾向访谈', 'confirm'],
     ['我倾向问卷，访谈太慢', '我倾向问卷，访谈太慢', 'confirm'],
     ['我倾向访谈', '我倾向访谈', 'direct'],
+    ['我宁愿选访谈', '宁愿选访谈', 'direct'],
+    ['更愿意选择访谈', '更愿意选择访谈', 'direct'],
+    ['别人更愿意选访谈', '更愿意选访谈', 'confirm'],
+    ['我不太愿意选访谈，但他宁可选访谈', '宁可选访谈', 'confirm'],
   ]) {
     const { check } = await prepare([{ ...row, id: 'r', kind: 'route', text: '访谈' }, message(sentence)])
     const batch = await check([proposal({ op: 'set_lean', from: quote(q), route: 'r1' }), answer()])

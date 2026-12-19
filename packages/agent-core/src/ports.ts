@@ -115,7 +115,7 @@ export interface ResolvedSource {
   objectKey?: string, revision?: number
   kind?: 'memory' | 'source' | 'temporary', originId?: string, sourceVersion?: number, hash?: string, local?:boolean
 }
-export interface ChatCursor { turn: number, checkedMessageIds: Record<string, number>, stopAsking: boolean }
+export interface ChatCursor { turn: number, checkedMessageIds: Record<string, number>, stopAsking: boolean, coverage?: import('./understanding.ts').CoverageItem[] }
 export interface ChatCommit {
   bodyAttempt: AttemptKey, cursor?: ChatCursor, update: StepUpdate, resolvedSources: ResolvedSource[]
   external?: ResolvedSource[], question?: string, askedKey?: string

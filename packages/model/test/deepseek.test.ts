@@ -95,6 +95,20 @@ test('缺少供应商请求号、用量有矛盾时不能签发回执', async t 
   await assert.rejects(first(), /invalid_usage/)
 })
 
+test('只有显式要求 JSON 的无工具请求启用 JSON 输出，并计入派发估算', async t => {
+  const formats: unknown[] = []
+  const model = stub(t, async (_, options) => {
+    formats.push(JSON.parse(String(options?.body)).response_format)
+    return sse([{ ...chunk({ content: '{}' }, 'stop'), usage }])
+  })
+  const guard = {...req, jsonObject:true}
+  assert.ok(measureWire(guard) > measureWire(req))
+  for (const request of [guard,req]) {
+    for await (const event of model.generate(request,new AbortController().signal)) assert.ok(event.type)
+  }
+  assert.deepEqual(formats,[{type:'json_object'},undefined])
+})
+
 test('禁用工具补答不发任何工具定义，保留未经归类的供应商停止原因供核验', async t => {
   const model = stub(t, async (_, options) => {
     const sent = JSON.parse(String(options?.body))

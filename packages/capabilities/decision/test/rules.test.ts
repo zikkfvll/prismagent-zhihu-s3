@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import type { Config, Version } from '@prism/contracts/decision'
-import { adjust, blank, calculate, compare, configure, freeze, gate, parseDecision, undo } from '../src/index.ts'
+import type { Board, Config, Node, Version } from '@prism/contracts/decision'
+import { adjust, blank, calculate, compare, configure, freeze, gate, parseDecision, profileReady, undo } from '../src/index.ts'
 
 const raw = readFileSync(new URL('../../../../eval/fixtures/phase2/decisions.json',import.meta.url))
 assert.equal(createHash('sha256').update(raw).digest('hex'),'140bebc21a0410dbf43aac3163f0bdf89b768542e3a53c7c69b76c65468dfb48')
@@ -62,6 +62,26 @@ for (const {id,config,expectedWeeks} of scenarios) {
     assert.equal(first.draft.stance,'暂缓')
   })
 }
+test('剖面生成同时要求算法 B 理解度达到 60%，结构门槛不能单独放行',()=>{
+  const config = scenarios[0].config
+  const current = {...config,basis:{messageId:msg.id,version:msg.version}}
+  const status = gate(scope,current,msg)
+  assert.equal(status.ready,true)
+  assert.equal(profileReady(current,status,false),false)
+  assert.equal(profileReady(current,status,true),true)
+})
+test('理解度达标后，缺倾向、前提或某条路线的理由仍可生成；没有可挂理由的条件或原话过期则不可',()=>{
+  const config = scenarios[0].config, kept = config.conditions[0].reasonIds[0]
+  const sparse = {...config,basis:{messageId:msg.id,version:msg.version},lean:null,assumption:'',
+    reasons:config.reasons.filter(r=>r.id===kept),conditions:[{...config.conditions[0],reasonIds:[kept]}]}
+  const status = gate(scope,sparse,msg)
+  assert.equal(status.ready,false)
+  assert.equal(profileReady(sparse,status,true),true)
+  assert.equal(profileReady(sparse,status,false),false)
+  assert.equal(profileReady({...sparse,conditions:[]},status,true),false)
+  assert.equal(profileReady(sparse,{...status,stale:true},true),false)
+})
+
 test('命令只接受结构明确的本人输入',()=>{
   const config = scenarios[0].config
   const valid = {kind:'decision_init',config,text:'开始',topic:1,expectedVersion:0,requestId:'x'}
@@ -108,4 +128,37 @@ test('未取值、未选中、同名选项与 Unicode 文本按各自所属的�
   a.effects=effects.slice(1)
   assert.ok(diff().some(d=>d.after===null && d.before==='有利'))
   assert.equal(old.config.conditions[0].effects?.[0].values[0],'favor')
+})
+
+test('进实验室、加变量、改名或删除条件都不清空剖面；路线、理由、倾向或依据变了才作废',()=>{
+  const config={...structuredClone(scenarios[0].config),basis:{messageId:msg.id,version:msg.version}}
+  const [a,b]=config.conditions
+  const node=(id:string,basisKind:Node['basisKind'],basis:string[],conditionId?:string):Node=>
+    ({id,text:id,basisKind,basis,conditionId,selectable:!!conditionId,...(conditionId && {review:{verdict:'pass',support:'',counter:'',scope:'',reason:''}})})
+  const pair=(prefix:string,basis:string[])=>[a,b].map((c,i)=>node(prefix+i,'node',[...basis.map(x=>x+i)],c.id))
+  const board:Board={id:'board',runId:'run',missing:[a.label+'的关联仍需核查'],layers:[
+    {kind:'claim',nodes:[node('claim','message',[msg.id])]},{kind:'assumption',nodes:[node('premise','assumption',['assumption'])]},
+    {kind:'evidence',nodes:[node('why0','reason',['r']),node('why1','reason',['q'])]},
+    {kind:'blind',nodes:pair('blind',['why'])},{kind:'variable',nodes:pair('var',['blind'])}]}
+  const after=(next:Config)=>{
+    const s=blank()
+    configure(s,structuredClone(config))
+    s.board=structuredClone(board)
+    s.research=[]
+    assert.equal(configure(s,next),!!s.board)
+    assert.equal(!!s.research,!!s.board)
+    return s.board
+  }
+  const layer=(x:Board|undefined,i:number)=>x!.layers[i].nodes
+  assert.deepEqual(after(structuredClone(config)),board)
+  assert.deepEqual(after({...config,variables:[{id:'v',label:'新变量',kind:'binary',initial:null,value:null}] as unknown as Config['variables']}),board)
+  const renamed=after({...config,conditions:[{...a,label:'换个名字'},b]})
+  assert.deepEqual(layer(renamed,4).map(n=>[n.text,n.selectable,!!n.review]),[['换个名字',false,false],['var1',true,true]])
+  assert.deepEqual(renamed!.missing,['换个名字已由你修改，尚未重新核查'])
+  const removed=after({...config,conditions:[b]})
+  assert.deepEqual([3,4].map(i=>layer(removed,i).map(n=>n.id)),[['blind1'],['var1']])
+  assert.deepEqual(removed!.missing,[])
+  assert.deepEqual(layer(after({...config,conditions:[]}),4),[])
+  for (const next of [{...config,lean:'unsure'},{...config,assumption:'另一个前提'},{...config,basis:{messageId:'m2',version:1}},
+    {...config,routes:config.routes.map((r,i)=>i?r:{...r,label:'另一条路'})},{...config,conditions:[{...a,reasonIds:[]},b]}]) assert.equal(after(next),undefined)
 })

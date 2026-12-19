@@ -2,9 +2,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { sql } from 'kysely'
 import { uniqueKeys, type Scope } from '@prism/agent-core'
 import { checkGate, DataError, type Db, type Session } from '@prism/db'
+import { maxActiveChats } from '../config.ts'
 import { decisionOptions } from '../decision/index.ts'
 import { features, type ApiOptions, type ModelContext } from '../routes/types.ts'
-import { access, issue, member, readControl, requireProxy, type BetaConfig, type Membership } from './access.ts'
+import { access, allowedMember, issue, member, readControl, requireProxy, type BetaConfig, type Membership } from './access.ts'
 import { Admission, deny, header } from './admission.ts'
 import { ratePersistence } from './journal.ts'
 import { rotateBackups } from './rotation.ts'
@@ -56,7 +57,7 @@ export async function isolate(db: Db, env: NodeJS.ProcessEnv, config: BetaConfig
     if (!actor) return false
     try {
       const control = readControl(controlFile)
-      return control.invites.includes(actor.invite) && (!write || control.enabled && control.version === actor.version)
+      return allowedMember(control,actor) && (!write || control.enabled && control.version === actor.version)
     } catch { return false }
   }
   const life = await lifecycle(db,database,journalDir,{
@@ -70,7 +71,10 @@ export async function isolate(db: Db, env: NodeJS.ProcessEnv, config: BetaConfig
     ctx.signal.throwIfAborted()
     checkGate(life.gate,ctx.scope.userId,ctx.scope.matterId,true)
   }
-  const admission = new Admission({check:ready,persistence:ratePersistence(journalDir,actors.size!==0),sample:options.metrics?.slot})
+  const admission = new Admission({
+    check:ready,maxActiveChats:maxActiveChats(env),
+    persistence:ratePersistence(journalDir,actors.size!==0),sample:options.metrics?.slot,
+  })
   const canRead = (owner: string,matter: string) => permitted(owner,false) && !life.pending(owner) && !life.gate.sealed(owner,matter)
   const canPublish = (scope: Scope) =>
     permitted(scope.userId,true) && !life.pending(scope.userId) && !life.gate.sealed(scope.userId,scope.matterId)
@@ -135,6 +139,20 @@ export async function isolate(db: Db, env: NodeJS.ProcessEnv, config: BetaConfig
     return 'handled'
   }
 
+  async function modelAccessAllowed(owner:string,write:boolean) {
+    if (!permitted(owner,write)) deny(403,write?'access_revoked':'permission')
+  }
+
+  async function observeDirectory(owner:string) {
+    // 先确认此前的局部删除已经提交，避免旧的 pending 在读目录期间被其他请求清掉。
+    const revision = await life.directoryRevision(owner)
+    return (matters: readonly {matterId:string}[]) => {
+      if (!permitted(owner,false)) deny(403,'access_revoked')
+      if (life.revision(owner) !== revision || life.pending(owner) ||
+          matters.some(m => life.gate.sealed(owner,m.matterId))) throw new DataError('not_found')
+    }
+  }
+
   function observe(scope: Scope,res: ServerResponse,events: boolean,abort: (scope: Scope) => void) {
     let invalid = false
     const observer = {scope,stop() {
@@ -176,7 +194,9 @@ export async function isolate(db: Db, env: NodeJS.ProcessEnv, config: BetaConfig
       },
     },
   }
-  return { options:beta,open,observe,canPublish,context:life.context,close() {
+  return { options:beta,open,observe,observeDirectory,modelAccessAllowed,canPublish,context:life.context,
+    status: () => ({ activeChats: admission.activeChats, ...admission.occupancy }),
+    close() {
     stopped = true
     admission.close()
     observers.clear()

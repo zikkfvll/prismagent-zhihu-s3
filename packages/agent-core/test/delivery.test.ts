@@ -132,7 +132,8 @@ test('G1-8 direct 仅补答一次，无工具且带空引用，强制把关，�
     assert.deepEqual(f.guards[0].segments,[{i:0,text:'补充。',cites:[]}])
     assert.equal(f.out.source,fail?'program':'model')
     intact(f,fail?[]:['补充。'])
-    assert.equal(f.sent.rewrite.length,0)
+    // 首审被拒可改写一次。改写稿不合格时照旧不发。
+    assert.equal(f.sent.rewrite.length,fail?1:0)
     assert.equal(f.final.status,fail?'failed':'done')
   }
 })
