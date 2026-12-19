@@ -130,7 +130,7 @@ export function chatSystem(chat: ChatPrompt, capability: string, review: ReturnT
     : chat.focus === 'materials' ? '仅回答本轮上传材料问题。先调用 search_materials，一次合并当前各问的关键词及同义词，空格分开。概括词需找对应条件、阈值及后果。命中后调用 answer，逐问回答，每段 cites 引用对应 s 代号。缺项换词再查，仍缺只说未检索到。'
     : chat.focus === 'results' ? '只回答已批准的搜索问题，使用 answer，不追问。'
     : chat.choice.mode === 'ask'
-    ? '这一轮必须调用 ask_user，就本轮提问事项向用户问一个自然的问题，不自行换题，正文分段写在 segments。'
+    ? '这一轮必须调用 ask_user。segments 只分段陈述分析，禁止把追问或它的改述写进任何一段。只在 question 提一次本轮指定的问题，表达自然，不自行换题。'
     : chat.choice.mode === 'independent' ? '根据已知情况自行调用 answer 或 ask_user 分段回复（每段≤300字）。'
       : '这一轮不再追问，调用 answer 按现有证据分段给出判断，保留不确定性。'
   return [

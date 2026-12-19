@@ -7,8 +7,10 @@ const sentence = /[。；;！!？?\n]/
 const clause = /[，,。；;！!？?\n]/
 const conditional = /如果|假如|假设|(?<!主)要是|万一|除非|的话|或许|也许|说不定|可能会/
 const self = /^(?:但(?:是)?|不过|可(?:是)?|而)?(?:我(?:自己|本人|个人|们|和家人都)?|本人)/
+const other = /^(?:但(?:是)?|不过|而)?(?:我(?:的)?|我们(?:的)?)?(?:他|她|家人|父母|爸|妈|哥|姐|弟|妹|孩子|老公|老婆|对象|男友|女友|朋友|同事|领导|主管|老师|别人|大家|你)/
+export const ownSubject = (s: string) => self.test(s) && !other.test(s) && !/^我(?:们)?的/.test(s)
 const speech = /(?:说|觉得|认为|建议|希望|主张|劝|表示|推荐|更想|倾向|偏好|偏向|更喜欢|更愿意)/
-const objectionWords = /担心|害怕|最怕|顾虑|犹豫|纠结|缺点|坏处|前提|假设|(?<!主)要是|如果|万一|不确定|太贵|太累/
+const objectionWords = /担心|害怕|最怕|顾虑|犹豫|纠结|缺点|坏处|前提|假设|(?<!主)要是|如果|万一|不确定|不清楚|没底|没把握|拿不准|能不能|会不会|是否|太贵|太累/
 const contrast = /但是|不过|可是|然而|反而|相反|另一|另外|前提|[?？]|(?:^|[，,。；;])但/
 
 function context(text: string, at: number) {
@@ -24,11 +26,10 @@ export function reported(text: string, start: number, end: number) {
   if (/[“「『"]/.test(part)) return true
   const pieces = part.split(/[，,]/).map(p => p.replace(/^(?:主要是因为|主要是|因为|毕竟|听说)/,''))
   const last = pieces.at(-1)!.trim()
-  const other = /^(?:但(?:是)?|不过|而)?(?:我(?:的)?|我们(?:的)?)?(?:他|她|家人|父母|爸|妈|哥|姐|弟|妹|孩子|老公|老婆|对象|男友|女友|朋友|同事|领导|主管|老师|别人|大家|你)/
   if (other.test(last) && speech.test(last)) return true
-  if (self.test(last) && !other.test(last)) return false
+  if (ownSubject(last)) return false
   // 本人重新表态后，不沿用上一分句的说话人。
-  const own = pieces.findLastIndex(p => self.test(p) && !other.test(p) && speech.test(p))
+  const own = pieces.findLastIndex(p => ownSubject(p) && speech.test(p))
   return pieces.slice(own + 1).some(p => /(?:说|觉得|认为|建议|希望|主张|劝|表示|推荐)[：:]?$/.test(p) && !/^我(?:自己)?(?:说|觉得|认为)/.test(p) ||
     other.test(p) && speech.test(p))
 }
@@ -89,10 +90,13 @@ export function matchesLean(text: string, span: Span, routes: readonly Route[], 
   if (match) return match.ref === ref
   // 模型已给有效代号时，允许省略动作词或路线名的后半截，禁止任取几个相同的字匹配。
   const word = normalize(target).replace(/^去(?=..)/,'').replace(/试试$/,'')
+  // 趋向补语可以省略代词。动词和来去方向都须相同，若有多个目的地则拒绝消歧。
+  const motion = /^(.{1,2}?)过([来去])$/.exec(word)
   const hits = routes.filter(r => {
     const label = normalize(r.label)
+    const sameMotion = motion && label.replace(/^(.{1,2}?)[他她它]们?(?=[来去])/,'$1').startsWith(motion[1]+motion[2])
     return !!word && negative(label) === negative(word) &&
-      (label.startsWith(word) || word.length >= 2 && label.endsWith(word))
+      (sameMotion || label.startsWith(word) || word.length >= 2 && label.endsWith(word))
   })
   return hits.length === 1 && hits[0].ref === ref
 }
@@ -104,7 +108,7 @@ export function objection(text: string, start: number, end: number) {
 }
 
 /** 只看同句点名的路线，或紧连表态的原因。上一问的省略回复由调用方单独检查。 */
-export function reasonRoute(text: string, reason: Span, routes: readonly Route[], lean?: Lean) {
+export function reasonRoute(text: string, reason: Span, routes: readonly Route[], lean?: Lean, proposed?: string) {
   if (reported(text,reason.start,reason.end) || objection(text,reason.start,reason.end)) return
   const sentenceBody = context(text,reason.start).body
   const body = lean && lean.start <= reason.start ? text.slice(lean.start,reason.end) : sentenceBody
@@ -122,6 +126,12 @@ export function reasonRoute(text: string, reason: Span, routes: readonly Route[]
     const subject = /^([^，,。？?]{1,20}?)(?:的)?(?:好处|优势|优点|理由|吸引我的地方)/.exec(body)?.[1]
     const explicit = subject && routeNamed(subject,routes)
     if (explicit && (!named.length || named[0].ref === explicit.ref)) return explicit.ref
+    // 口语常省去路线前面的修饰。仅在模型也指定该路线、主语是唯一同向简称时保留待确认归属。
+    if (!named.length && proposed) {
+      const short = /^([^，,。？！?]{2,12}?)(?:大概|大约|还)?(?:能|可以)/.exec(body)?.[1]
+      const route = short && routeNamed(short,routes)
+      if (short && route && route.ref === proposed && route.label.endsWith(short)) return proposed
+    }
     return named[0]?.ref
   }
   const from = Math.min(lean.start,reason.start), to = Math.max(lean.end,reason.end)

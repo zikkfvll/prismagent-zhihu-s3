@@ -1,8 +1,8 @@
 import { statedSlots } from '../src/gaps.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { routeNamed, statedReason, statesLean, statesNoLean, reasonRoute, reported } from '../src/stance.ts'
-import { answer, from, json, play, side } from './chat-fixture.ts'
+import { matchesLean, routeNamed, statedReason, statesLean, statesNoLean, reasonRoute, reported } from '../src/stance.ts'
+import { answer, ask, from, json, play, side } from './chat-fixture.ts'
 import { message, row } from './turn-fixture.ts'
 
 const at = (text: string, quote = text) => ({ start:text.indexOf(quote), end:text.indexOf(quote)+quote.length })
@@ -142,4 +142,76 @@ test('理由先于表态时可凭明确因果归属，单问好处和第三人�
     assert.ok(!statedSlots([message(s)]).includes('lean'),s)
   for(const s of ['我不想说倾向。','我更愿意选乙班。','我没有明显倾向。'])
     assert.ok(statedSlots([message(s)]).includes('lean'),s)
+})
+
+test('明确说在考虑两条路线、旁路只给决策引文时补待确认选项，转述和模糊引文不补',async()=>{
+  const ask = '在考虑留校任教还是去企业研发'
+  const boundaries={corrections:[],refusals:[],reopened:[],stop_asking:false}
+  for(const [text,quote,expected] of [
+    ['我明年毕业，'+ask+'。',ask,['留校任教','去企业研发']],
+    ['我'+ask+'。',ask,['留校任教','去企业研发']],
+    ['朋友说，'+ask+'。',ask,[]],
+    ['我妈今年退休，'+ask+'。',ask,[]],
+    ['我'+ask+'。','考虑留校任教',[]],
+    ['我'+ask+'，'+ask+'。',ask,[]],
+  ] as const) {
+    const f=await play([message(text)],[answer('先看岗位。')],{input:{riskStreaming:true},
+      side:json({boundaries,ops:[],cov:[['p',2,'m1',quote,'就业选择']]})})
+    const ops=(await f.runs.chatHistory(row.scope)).flatMap(x=>x.ops)
+    assert.deepEqual(ops.map(o=>o.args.label),expected,text)
+    assert.ok(ops.every(o=>o.op==='add_route' && o.effects[0].mode==='confirm' && o.source?.quote.includes(String(o.args.label))))
+  }
+})
+
+test('新增选项的引导语须紧贴本人的唯一引文，不能借转述、别句或其他路线的文字',async()=>{
+  const label='周末自学', extra={op:'add_route',label,from:from(label)}
+  for(const [text,n] of [['另一个选择是周末自学。',1],['我妈说，另一个选择是周末自学。',0],
+    ['另一个选择是换班。我朋友周末自学。',0],['另一个选择是周末自学，周末自学比较累。',0]] as const) {
+    const ops=await ledger(text,[extra,{op:'set_lean',route:'r2',from:from(label)}])
+    assert.deepEqual(ops.map(o=>o.op),n?['add_route']:[],text)
+  }
+})
+
+test('主回答把同一问题写进正文和提问栏时，违规段必须改写并复审，用户只收到一次问题',async()=>{
+  const q='你最看重哪一项？'
+  const f=await play([message('我在两个项目间犹豫。')],[ask(q,'g1','先看最在意的一条。',q)],{
+    input:{riskStreaming:true,independent:false},
+    rewrite:json({segments:[{text:'可以按重要性排个序。',cites:[]}],question:null})})
+  assert.equal(f.final.status,'done')
+  assert.equal(f.sent.rewrite.length,1)
+  assert.equal(f.guards.length,2)
+  assert.ok(f.guards[1].segments.some(s=>s.text==='可以按重要性排个序。'))
+  assert.equal(f.body.split(q).length,2)
+})
+
+test('理由用简称时须有代号和唯一同向主语，含疑虑、两条路线共用简称时不分配',()=>{
+  const routes=[{ref:'r1',label:'坐直达快车'},{ref:'r2',label:'乘坐慢车'}]
+  for(const [s,r,expect] of [
+    ['慢车可以省钱。','r2','r2'],['慢车可以省钱。','r1',undefined],['慢车可以省钱。',undefined,undefined],
+    ['慢车能不能赶上我没底。','r2',undefined],['乘坐慢车能不能准点。','r2',undefined],
+    ['乘坐慢车到底行不行，我没把握。','r2',undefined]
+  ] as const) assert.equal(reasonRoute(s,at(s),routes,undefined,r),expect,s)
+  const text='慢车能多看风景。'
+  assert.equal(reasonRoute(text,at(text),[...routes,{ref:'r3',label:'夜班慢车'}],undefined,'r2'),undefined)
+})
+
+test('省略代词时须有同一动作与方向，来去不同、目的地不唯一均不改倾向',()=>{
+  const text='我更倾向送过去。'
+  const routes=[{ref:'r1',label:'送他去学校'},{ref:'r2',label:'送他来公司'}]
+  assert.ok(matchesLean(text,at(text),routes,'r1'))
+  assert.ok(!matchesLean(text,at(text),routes,'r2'))
+  assert.ok(!matchesLean(text,at(text),[...routes,{ref:'r3',label:'送他去车站'}],'r1'))
+  assert.ok(!matchesLean(text,at(text),[{ref:'r1',label:'带他去学校'}],'r1'))
+})
+
+test('理由内容长于引文时只接受能覆盖原引文的连续原话，拼接或臆造的内容不分配',async()=>{
+  const text='甲班的好处是下课早，可以回家做饭。'
+  for(const value of ['下课早，可以回家做饭','下课早还包饭','可以回家做饭']) {
+    const [r]=await ledger(text,[{op:'add_reason',text:value,route:'r1',from:from('下课早')}])
+    if(value==='下课早，可以回家做饭') {
+      assert.equal(r.args.route,'r-0')
+      assert.equal(r.source?.quote,value)
+    } else assert.equal(r.args.route,undefined)
+    assert.equal(r.effects.at(-1)?.mode,'confirm')
+  }
 })
