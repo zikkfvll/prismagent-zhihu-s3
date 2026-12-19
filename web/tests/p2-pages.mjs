@@ -29,6 +29,9 @@ for (const path of matrix.paths) for (const scene of scenarios) for (const viewp
   const guestIndex = index++
   const caseId = [engine, path.id, scene.id, viewport.width].join('-')
   test(caseId + ' · ' + path.scenario, { timeout: 120_000 }, async t => {
+    // 二十条用例在约一分钟内会超过全站每分钟 60 次的真实派发限额。每条独立用例前清空本机测试库的
+    // 滑窗快照并重启本机测试服务，让限额只约束单条用例内的请求，而不是跨用例累加。
+    await preview.resetRate()
     const guest = await preview.guest(guestIndex, viewport)
     const context = actions({ page: guest.page, preview, viewport, scene, caseId })
     try {
