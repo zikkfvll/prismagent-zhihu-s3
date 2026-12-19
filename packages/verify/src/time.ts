@@ -449,7 +449,7 @@ export function checkTimeAndScope(
       if (kind === 'start' && extractDates(claimText).some(d => d.boundary === 'after')) continue
       findings.push({
         code: 'scope_weakened',
-        verdict: 'contradicted',
+        verdict: kind === 'conditional' && !claimBroadens.length ? 'insufficient' : 'contradicted',
         claimSpan: { start: 0, end: claimText.length, text: claimText },
         evidenceSpan: toEvSpan(evR.ev, evR.t.span),
       })

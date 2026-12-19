@@ -7,10 +7,10 @@ import { fakeEncoder, mysqlRetrieval, withTemporaryIndex, type Hit, type Transie
 import { purpose } from './memory.ts'
 import { decodeMaterialInput } from './material-file.ts'
 
-// 联网搜索来源的出处。只随本次响应交付，不进 MySQL，不进历史。
+// 联网搜索来源的出处元数据（仅标题、链接、站名、平台、抓取时间、搜索词，不含网页正文/摘要）。
 export interface Provenance {
   id:string, title:string, url:string, site:string, siteName:string|null, provider:string, platform:'web'|'zhihu',
-  publishedAt:number|null, fetchedAt:number, expiresAt:number, query:string,
+  publishedAt:number|null, fetchedAt:number, expiresAt:number, query:string, revoked?:boolean,
 }
 export type Original = Pick<Transient,'kind'|'id'|'version'|'text'> & {meta?:Provenance}
 export type MaterialCommand = {kind:'material_add',requestId:string,text?:string,filename?:string,contentBase64?:string} |
@@ -33,9 +33,49 @@ async function bind(db:Db,s:Scope) {
     where ${identity(s)}`.execute(db)
   return {owner:s.userId,matter:s.matterId,topic:s.topicRevision,purpose,grant:grant?.version ?? 1}
 }
-export async function listMaterials(db:Db, scope:Scope) {
-  return (await sql<{id:string,version:number}>`select d.source_id id,d.source_version version ${current(scope,!!isolation(db))}
-    order by d.recorded_at,d.source_id`.execute(db)).rows
+export interface MaterialItem {
+  id: string
+  version: number
+  filename?: string
+  excerpt: string
+  chars: number
+  createdAt: number
+}
+function makeExcerpt(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim()
+  return Array.from(clean).slice(0, 30).join('')
+}
+export async function listMaterials(db:Db, scope:Scope):Promise<MaterialItem[]> {
+  const now = Date.now(), isolated = !!isolation(db)
+  let rows: { id: string, version: number, snippet: string, chars: number, recordedAt: number, filename?: string | null }[]
+  try {
+    rows = (await sql<{id:string,version:number,snippet:string,chars:number,recordedAt:number,filename:string|null}>`
+      select d.source_id id, d.source_version version, left(d.original_text, 90) snippet,
+        char_length(d.original_text) chars, d.recorded_at recordedAt, m.filename filename
+      from retrieval_scope s join retrieval_head h using(scope_id,grant_version)
+      join retrieval_source d using(scope_id,source_id,source_version)
+      left join material_meta m on m.owner_id=s.owner_id and m.matter_id=s.matter_id and m.topic=s.topic
+        and m.source_id=d.source_id and m.source_version=d.source_version
+      where ${identity(scope)} and h.deleted_at is null and h.revoked_at is null
+        and d.valid_from <= ${now} and (d.valid_to is null or d.valid_to > ${now})
+        ${isolated?sql`and d.recorded_at>${now-lifetime}`:sql``}
+      order by d.recorded_at,d.source_id`.execute(db)).rows
+  } catch (err) {
+    if ((err as { code?: string })?.code !== 'ER_NO_SUCH_TABLE') throw err
+    rows = (await sql<{id:string,version:number,snippet:string,chars:number,recordedAt:number}>`
+      select d.source_id id, d.source_version version, left(d.original_text, 90) snippet,
+        char_length(d.original_text) chars, d.recorded_at recordedAt
+      ${current(scope,isolated)}
+      order by d.recorded_at,d.source_id`.execute(db)).rows
+  }
+  return rows.map(r => ({
+    id: r.id,
+    version: Number(r.version),
+    ...(r.filename ? { filename: r.filename } : {}),
+    excerpt: makeExcerpt(r.snippet ?? ''),
+    chars: Number(r.chars ?? 0),
+    createdAt: Number(r.recordedAt ?? 0),
+  }))
 }
 // 已撤权记录只给本人清理入口，不加载正文、检索片段或旧向量。
 export async function revokedMaterials(db:Db,scope:Scope) {
@@ -72,16 +112,38 @@ export async function materialCommand(db:Db,scope:Scope,c:MaterialCommand,author
     } : undefined)
     const recordedAt = Date.now()
     const validTo = gate ? recordedAt + lifetime : null
-    await retrieval.put(s,{kind:'material',id:c.requestId,version:1,text:decoded.text,validFrom:0,validTo,recordedAt},authorize)
+    await retrieval.put(s,{kind:'material',id:c.requestId,version:1,text:decoded.text,validFrom:0,validTo,recordedAt},async tx => {
+      await authorize(tx)
+      if (decoded.filename) {
+        const safeName = Array.from(decoded.filename).slice(0, 255).join('')
+        try {
+          await sql`insert into material_meta (owner_id,matter_id,topic,source_id,source_version,filename)
+            values (${scope.userId},${scope.matterId},${scope.topicRevision},${c.requestId},1,${safeName})
+            on duplicate key update filename=values(filename)`.execute(tx)
+        } catch (err) {
+          if ((err as { code?: string })?.code !== 'ER_NO_SUCH_TABLE') throw err
+        }
+      }
+    })
+    const excerpt = makeExcerpt(decoded.text)
+    const chars = Array.from(decoded.text).length
     return decoded.filename
-      ? {id:c.requestId,version:1,filename:decoded.filename,encoding:decoded.encoding,bytes:decoded.bytes,chars:decoded.text.length}
-      : {id:c.requestId,version:1}
+      ? {id:c.requestId,version:1,filename:decoded.filename,excerpt,chars,createdAt:recordedAt,encoding:decoded.encoding,bytes:decoded.bytes}
+      : {id:c.requestId,version:1,excerpt,chars,createdAt:recordedAt}
   }
   if (c.kind !== 'material_delete' && c.kind !== 'material_revoke') throw new DataError('invalid')
   const gate = isolation(db)
   await retrieval.invalidate(s,c.id,c.kind === 'material_delete' ? 'delete' : 'revoke',{
     authorize,nextGrant:s.grant+1,
     async beforeCommit(tx) {
+      if (c.kind === 'material_delete') {
+        try {
+          await sql`delete from material_meta where owner_id=${scope.userId} and matter_id=${scope.matterId}
+            and topic=${scope.topicRevision} and source_id=${c.id}`.execute(tx)
+        } catch (err) {
+          if ((err as { code?: string })?.code !== 'ER_NO_SUCH_TABLE') throw err
+        }
+      }
       if (!gate) return
       checkGate(gate,scope.userId,scope.matterId,true)
       if (c.kind==='material_delete') await gate.remember?.(tx,scope.userId,scope.matterId,scope.topicRevision,'source',c.id)

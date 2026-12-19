@@ -6,7 +6,7 @@ const NON_NEG_MASK_RE = new RegExp(
   [
     '(?:不得超过|不可超过|不能超过|不得少于|不得低于|不能少于|不能低于|不超过|不少于|不低于|不多于|不高于|不小于|不大于|不足|不满|未满|不到|未达)',
     '(?:并非不|并非没|并非无|并非未|不是不|不是没|不能不|不得不|不可不|无不|无一不|没有不|不会不)',
-    '(?:不仅|不只|不但|不止|不过|不限|不错|不同|不等|不定|不便|无条件|无论|无限|无缝|无上限|无门槛)',
+    '(?:不仅|不只|不但|不止|不过|不限|不错|不同|不等|不定|不便|不难|不至于|不太|不用担心|不必担心|不妨|无条件|无论|无限|无缝|无上限|无门槛)',
   ].join('|'),
   'g',
 )
@@ -60,12 +60,13 @@ export function checkNegation(
 
   const findings: CheckFinding[] = []
   for (const cc of claimClauses) {
-    let best: { item: (typeof evClauses)[number]; score: number } | null = null
+    let best: { item: (typeof evClauses)[number]; score: number; raw: number } | null = null
     for (const item of evClauses) {
-      const score = lexicalScore(cc.text, item.seg.text) + item.bonus
-      if (!best || score > best.score) best = { item, score }
+      const raw = lexicalScore(cc.text, item.seg.text)
+      const score = raw + item.bonus
+      if (!best || score > best.score) best = { item, score, raw }
     }
-    if (!best || best.score < 0.25) continue
+    if (!best || best.raw < 0.25) continue
 
     const cPol = analyzePolarity(cc.text, cc.start)
     const ePol = analyzePolarity(best.item.seg.text, best.item.seg.start)
@@ -76,7 +77,7 @@ export function checkNegation(
     if (polarityFlip || feeFlip) {
       findings.push({
         code: 'polarity_mismatch',
-        verdict: 'contradicted',
+        verdict: best.raw >= 0.35 || feeFlip ? 'contradicted' : 'insufficient',
         claimSpan: cPol.triggerSpan ?? { start: cc.start, end: cc.end, text: cc.text },
         evidenceSpan: toEvSpan(best.item.ev, ePol.triggerSpan ?? best.item.seg),
       })

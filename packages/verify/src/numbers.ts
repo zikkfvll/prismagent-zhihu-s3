@@ -299,6 +299,19 @@ function toEvidenceSpan(ev: ResolvedEvidence, span: TextSpan): EvidenceSpan {
   return { ref: ev.ref, sourceId: ev.sourceId, version: ev.version, ...span }
 }
 
+const DERIVED_ARITH_RE = /相差|差值|差额|高出|低了|多出|少了|合计|总计|总共|一共|共[计为有]?|相加|相减|差了|比[^，,。；;]{1,12}(?:多|少|高|低)/
+
+function matchesDerivedPair(target: number, items: readonly { q: Quantity }[]): boolean {
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      const a = items[i]!.q.normalized
+      const b = items[j]!.q.normalized
+      if (approxEqual(target, Math.abs(a - b)) || approxEqual(target, a + b)) return true
+    }
+  }
+  return false
+}
+
 export function checkNumbers(
   claimText: string,
   evidences: readonly ResolvedEvidence[],
@@ -341,6 +354,16 @@ export function checkNumbers(
           claimSpan: cq.span,
           evidenceSpan: toEvidenceSpan(sameRawDiffUnit.ev, sameRawDiffUnit.q.span),
         })
+      } else if (sameFamily.length >= 2 && matchesDerivedPair(cq.normalized, sameFamily)) {
+        // 两数差值或合计：有明确算术/对比语境时视为合理推导，拿不准时标 insufficient 而非 contradicted。
+        if (!DERIVED_ARITH_RE.test(claimText)) {
+          findings.push({
+            code: 'number_mismatch',
+            verdict: 'insufficient',
+            claimSpan: cq.span,
+            evidenceSpan: toEvidenceSpan(sameFamily[0]!.ev, sameFamily[0]!.q.span),
+          })
+        }
       } else {
         findings.push({
           code: 'number_mismatch',

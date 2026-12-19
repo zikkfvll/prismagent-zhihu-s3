@@ -38,6 +38,7 @@ export interface P1WebOrigin {
   fetchedAt?: number
   expiresAt?: number
   query?: string
+  revoked?: boolean
 }
 
 export interface P1Citation {
@@ -245,7 +246,7 @@ export interface P1Snapshot {
   memories?: P1Memory[]
   rights?: P1MemoryRights
   consentVersion?: number
-  materials?: { id: string; version: number }[]
+  materials?: { id: string; version: number; filename?: string; excerpt?: string; chars?: number; createdAt?: number }[]
   revokedMaterials?: { id: string; version: number }[]
   tasks?: P1Task[]
   activeTask?: P1Task | null
@@ -287,7 +288,7 @@ export interface P1BetaState {
   memories: P1Memory[]
   rights: P1MemoryRights
   consentVersion: number
-  materials: { id: string; version: number }[]
+  materials: { id: string; version: number; filename?: string; excerpt?: string; chars?: number; createdAt?: number }[]
   revokedMaterials: { id: string; version: number }[]
   tasks: P1Task[]
   activeTask: P1Task | null
@@ -1080,11 +1081,6 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
             recordFailure(matterId, requestId, { kind: 'restart', message: failureText('restart') })
           } else if (result?.source === 'program') {
             recordFailure(matterId, requestId, { kind: 'model', message: failureText('model') })
-          } else if (result?.source === 'model' && result.search && result.reply) {
-            // 带网页来源的回答不进历史：只在本页内存里保留这一轮（收口_搜索接口.md §6）。
-            const kept = ephemeralAnswers.get(matterId) ?? new Map<string, P1Answer>()
-            kept.set(requestId, { ...(result as unknown as P1Answer), requestId })
-            ephemeralAnswers.set(matterId, kept)
           }
           if (result?.search && !result.reply) {
             const search = result.search as P1SearchResult

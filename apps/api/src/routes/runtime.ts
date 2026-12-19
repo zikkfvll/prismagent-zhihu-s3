@@ -4,7 +4,7 @@ import {
   type LoopPorts, type RunRecord, type TaskInput, type TaskOutcome, type TaskPorts,
 } from '@prism/agent-core'
 import { digest } from '@prism/agent-core/run-store'
-import { DataError, mysqlRunStore } from '@prism/db'
+import { DataError, mysqlRunStore, searchLedger } from '@prism/db'
 import { chatWiring } from '../adapters/chat-wiring.ts'
 import { deliveryClaimChecker, rawClaimChecker } from '../adapters/claim-check.ts'
 import { modelCredential } from '../model-access.ts'
@@ -19,8 +19,10 @@ import { features, type ApiOptions, type Context, type Event, type Features, typ
 import { randomUUID } from 'node:crypto'
 
 export const quote = {version:'local-1',period:'fake',miss:100,hit:2,output:400}
+export const taskCapability = '任务已有初始计划，不要原样重复调用 plan；只有确需调整计划时才调用 plan，且必须填写 change_reason，且不得把未完成步骤标为 done。若需读取材料请先单独调用 read_source/locate_quote（不可与 report/ask_user/request_permission 同批调用）；若缺少关键信息调用 ask_user（fills 必须取自待补清单 ref）；若已可交付结论请直接调用 report，每条 finding 的 cites 只能引用已提供的短代号。'
 export const inputFor = (currentId:string, live = false, personalUserId?:string):TaskInput => ({
   purpose,currentId,
+  capability:taskCapability,
   billing:live
     ? (personalUserId ? {provider:'deepseek',billingAccountRef:'personal-' + digest(personalUserId).slice(0,32)} : liveBilling)
     : {provider:'fake',billingAccountRef:'local'},
@@ -125,8 +127,17 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
     const {dialogue} = await history(ctx,matter,flags)
     const liveMode = isLive()
     const input = inputFor(current.id,liveMode,profile.funding === 'personal' ? scope.userId : undefined)
-    // 这一轮带着用户批准后联网搜到的来源：告诉模型它们在材料里，先查再答，只用 s 代号引用，不凭记忆写外部事实。
-    if (settings.originals?.some(o => o.meta)) input.capability = '本轮已按用户批准联网搜索，结果放在材料里（s 代号）。回答涉及房价、薪资、政策等外部事实时，先用 search_materials 查材料（一到两次就够，每次换一个角度），随后立刻调用 answer，只用 s 代号引用；材料里没有的，如实说没查到，不要凭记忆补。搜索摘要只是线索，不是网页原话。'
+    if (profile.mode === 'chat') {
+      const today = new Date(clock.now() + 8 * 3_600_000).toISOString().slice(0, 10)
+      if (settings.originals?.some(o => o.meta)) {
+        // 这一轮带着用户批准后联网搜到的来源：告诉模型它们在材料里，先查再答，只用 s 代号引用，不凭记忆写外部事实。
+        input.capability = `当前日期为 ${today}。本轮已按用户批准联网搜索，结果放在材料里（s 代号）。回答涉及房价、薪资、政策等外部事实时，先用 search_materials 查材料（一到两次就够，每次换一个角度），随后立刻调用 answer，只用 s 代号引用；材料里没有的，如实说没查到，不要凭记忆补。搜索摘要只是线索，不是网页原话。`
+      } else if (flags.webSearch) {
+        input.capability = `当前日期为 ${today}。若需提出联网搜索词（request_permission purpose=search），请结合当前日期，不要臆造过去年份（如 2024、2025）；每条搜索词 2-100 字，最多 5 条，不得包含 site:/inurl:/intitle:/filetype: 等高级算子。`
+      } else {
+        delete input.capability
+      }
+    }
     const publish = (event:Event) => {
       if (!signal.aborted || event.type === 'reset') ctx.publish({...event,runId,requestId})
     }
@@ -235,6 +246,16 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
         ? await memoryOrigins(memoryBinding(db,session,scope,settings.selected ? matter.messages.at(-2)?.id ?? current!.id : current!.id), result.citations, settings.selected)
         : undefined
       const answer = withProvenance(publicAnswer(requestId,runId,result,{origins,claimCheck:claimCheckEnabled}),settings.originals)
+      if (settings.originals?.some(o => o.meta) && answer.reply.name === 'answer') {
+        const cited = answer.citations
+          .filter(c => 'origin' in c && c.origin)
+          .map(c => ({ ref: c.ref, sourceId: c.messageId }))
+        await searchLedger(db).saveAnswer(scope.userId, requestId, {
+          runId, text: answer.reply.args.text, cited, question: answer.question,
+        }).catch(err => {
+          if ((err as { code?: string })?.code !== 'ER_NO_SUCH_TABLE' && (err as { code?: string })?.code !== 'ER_NO_REFERENCED_ROW_2') throw err
+        })
+      }
       publish({type:'reply',...answer})
       return answer
     }

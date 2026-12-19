@@ -131,6 +131,8 @@ export interface RunInput {
   publish(event: Event): void
   // 与普通命令相同的隔离和暂停检查。抛错即停止后续外发。
   check?(): Promise<void>
+  // 复用已有任务运行作为计费载体（如决策调研）；缺省时自动创建并收尾短任务载体。
+  carrier?: RunRecord
 }
 export interface RunResult { originals: Original[], view: SearchView }
 
@@ -196,20 +198,25 @@ export async function runSearch(cfg: SearchConfig, o: WebSearchOptions, env: Nod
   ])
   const worst = passes.length * price
   let carrier: RunRecord
-  try {
-    const matter = await read({ db, session, scope })
-    const base = { v: 2 as const, extension: true as const, archiveFormat: 1 as const, promptVersion: 'task-2' as const, capabilityVersion,
-      tier: 'quick' as const, approvedCostLimit: Math.max(worst, price), toolsDigest: digest(['search']), toolsVersion: 1, modelId: 'search',
-      effort: 'high' as const, pricingVersion: 'deepseek-2026-12', readTools: ['search'] as const }
-    const created = await runs.create({
-      scope, matterVersion: matter.version, grantVersion: grant, origin: { kind: 'user', requestId: internal('search', requestId) },
-      profile: { mode: 'task', tier: 'quick', funding: input.funding }, plan: ['联网检索'],
-      taskPin: { ...base, protocolHash: digest([base, capabilityVersion]) },
-    })
-    carrier = await runs.claim({ scope, runId: created.runId, expectedVersion: created.version }, randomUUID(), lease)
-  } catch (e) {
-    if (e instanceof Error && ['conflict', 'permission', 'not_found'].includes(e.message) || (e as { code?: string }).code === 'conflict') return fail('busy')
-    throw e
+  const ownedCarrier = !input.carrier
+  if (input.carrier) {
+    carrier = input.carrier
+  } else {
+    try {
+      const matter = await read({ db, session, scope })
+      const base = { v: 2 as const, extension: true as const, archiveFormat: 1 as const, promptVersion: 'task-2' as const, capabilityVersion,
+        tier: 'quick' as const, approvedCostLimit: Math.max(worst, price), toolsDigest: digest(['search']), toolsVersion: 1, modelId: 'search',
+        effort: 'high' as const, pricingVersion: 'deepseek-2026-12', readTools: ['search'] as const }
+      const created = await runs.create({
+        scope, matterVersion: matter.version, grantVersion: grant, origin: { kind: 'user', requestId: internal('search', requestId) },
+        profile: { mode: 'task', tier: 'quick', funding: input.funding }, plan: ['联网检索'],
+        taskPin: { ...base, protocolHash: digest([base, capabilityVersion]) },
+      })
+      carrier = await runs.claim({ scope, runId: created.runId, expectedVersion: created.version }, randomUUID(), lease)
+    } catch (e) {
+      if (e instanceof Error && ['conflict', 'permission', 'not_found'].includes(e.message) || (e as { code?: string }).code === 'conflict') return fail('busy')
+      throw e
+    }
   }
   await ledger.carrier(scope.userId, requestId, carrier.runId, worst)
   emit('search_started', { queries, count: passes.length, worstMicros: worst, platforms: input.platforms })
@@ -314,15 +321,17 @@ export async function runSearch(cfg: SearchConfig, o: WebSearchOptions, env: Nod
   } finally {
     service.revoke(searchScope)
     await client.close()
-    try {
-      if (carrier) {
-        const run = await runs.get(scope, carrier.runId)
-        if (run.status === 'running') {
-          try { await runs.finish(taskGuard(run), signal.aborted ? 'failed' : 'done', { callId: 'search', text: signal.aborted ? 'aborted' : 'done' }) }
-          catch { await runs.cancel({ scope, runId: carrier.runId, expectedVersion: run.version }).catch(() => undefined) }
+    if (ownedCarrier) {
+      try {
+        if (carrier) {
+          const run = await runs.get(scope, carrier.runId)
+          if (run.status === 'running') {
+            try { await runs.finish(taskGuard(run), signal.aborted ? 'failed' : 'done', { callId: 'search', text: signal.aborted ? 'aborted' : 'done' }) }
+            catch { await runs.cancel({ scope, runId: carrier.runId, expectedVersion: run.version }).catch(() => undefined) }
+          }
         }
-      }
-    } catch { /* 收尾失败不影响已记的账，扫描会回收 */ }
+      } catch { /* 收尾失败不影响已记的账，扫描会回收 */ }
+    }
   }
   if (signal.aborted || aborted) {
     const revoked = signal.reason === 'security_abort' || (await grantVersion(db, scope).catch(() => grant)) !== grant
@@ -358,6 +367,7 @@ export async function runSearch(cfg: SearchConfig, o: WebSearchOptions, env: Nod
   const sources = originals.map(o => o.meta!)
   const state: SearchOutcome = sources.length ? 'done' : 'empty'
   const reason = sources.length ? undefined : firstReason
+  if (sources.length) await ledger.saveSources(scope.userId, requestId, sources)
   const v = await finish(state, reason, sources, paid, pending)
   if (!sources.length && !v.gaps.length) v.gaps.push('联网搜索没有找到可用来源，回答不含网页引用。')
   if (sources.length && firstReason && pending) v.gaps.push(gapText[firstReason] ?? '')

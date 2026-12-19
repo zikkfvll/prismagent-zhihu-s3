@@ -89,8 +89,28 @@ export function checkAnswerClaims(text: string, citations: readonly ResolvedSour
     cites.push({ ref, quote: src.quote })
   })
 
+  const grams = (s: string) => {
+    const clean = s.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase()
+    const out = new Set<string>()
+    for (let i = 0; i + 1 < clean.length; i++) out.add(clean.slice(i, i + 2))
+    return out
+  }
+  const citeGrams = cites.map(c => ({ cite: c, set: grams(c.quote) }))
+  const relevantCites = (sentence: string) => {
+    if (cites.length <= 1) return cites
+    const sg = grams(sentence)
+    if (!sg.size) return []
+    const matched = citeGrams.filter(({ set }) => {
+      let hits = 0
+      for (const g of sg) if (set.has(g)) hits++
+      return hits >= 2
+    }).map(x => x.cite)
+    return matched
+  }
+
   const claims: ClaimCheckItem[] = sentences.map((sentence, idx) => {
-    const res = verifyClaim({ id: `s${idx + 1}`, text: sentence, cites }, snapshot)
+    const scopedCites = relevantCites(sentence)
+    const res = verifyClaim({ id: `s${idx + 1}`, text: sentence, cites: scopedCites }, snapshot)
     const verdict = mapVerdict(res.verdict)
     const flaggedSpans = res.findings.flatMap(f => f.claimSpan ? [{ start: f.claimSpan.start, end: f.claimSpan.end }] : [])
     return {
