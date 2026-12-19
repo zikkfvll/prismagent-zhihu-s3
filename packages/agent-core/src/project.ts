@@ -157,8 +157,10 @@ export function projection(ctx: Context) {
   }
   function review() {
     const result = serial ? assess(rows, ctx.reviewOptions) : ctx.review
+    // 理解模式的候选已经按增益选过，新增路线导致重排时仅复验它是否仍为待问缺口。
+    const candidates = ctx.reviewOptions.understanding ? result.open : result.askable
     const askable = ctx.gaps.filter(({ ref, gap }) => ctx.askable.includes(ref)
-      && !gap.about.some(id => invalid.has(id)) && result.askable.some(g => g.key === gap.key)).map(g => g.ref)
+      && !gap.about.some(id => invalid.has(id)) && candidates.some(g => g.key === gap.key && g.action === 'ask')).map(g => g.ref)
     return { result, askable }
   }
   return { resolve, cite, apply, review }

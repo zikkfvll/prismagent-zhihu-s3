@@ -128,11 +128,17 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
     const {dialogue} = await history(ctx,matter,flags)
     const liveMode = isLive()
     // 旁路 set_lean 只能绑定本题仍有效的路线 ID。待确认路线不作为事实引文。
-    if (liveMode && start === 'chat' && matter.messages.length > 1) {
-      const {ledger} = await projectLedger(ctx,matter,dialogue)
-      for (const r of ledger.routes) dialogue.push({scope,id:r.id,version:1,kind:'route',text:r.label,pending:r.status==='pending'})
+    // 同一份账本投影给出理解维度：选问瞄准低分维度，已有答案的规则问题不再重问。
+    let understanding: Awaited<ReturnType<typeof projectLedger>> | undefined
+    if (liveMode && start === 'chat' && profile.mode === 'chat') {
+      understanding = await projectLedger(ctx,matter,dialogue)
+      if (matter.messages.length > 1) for (const r of understanding.ledger.routes) dialogue.push({scope,id:r.id,version:1,kind:'route',text:r.label,pending:r.status==='pending'})
     }
     const input = inputFor(current.id,liveMode,profile.funding === 'personal' ? scope.userId : undefined)
+    if (understanding) {
+      input.review = {...input.review,understanding:{dimensions:understanding.progress.dimensions,initialValue:understanding.initialValue},
+        suppressed:[...(input.review?.suppressed ?? []),...understanding.known]}
+    }
     if (profile.mode === 'chat') {
       const today = new Date(clock.now() + 8 * 3_600_000).toISOString().slice(0, 10)
       if (settings.originals?.some(o => o.meta)) {
@@ -244,7 +250,20 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
       const checker = options.claimChecker
         ? (options.claimChecker === rawClaimChecker ? deliveryClaimChecker() : options.claimChecker)
         : claimCheckEnabled ? deliveryClaimChecker() : undefined
+      // 到达门槛后只提示一次可以生成剖面，之前的回答已经说过就不再重复。
+      const announced = dialogue.some(r => r.kind === 'message' && r.role === 'assistant' && r.text.includes('可以生成认知剖面'))
       const result = await runChat(run,ports,{...input,signal,riskStreaming:liveMode,materialCount:materials?.count,taskMode:flags.taskMode,
+        profileReady: understanding?.progress.ready,
+        previewProgress: understanding && (entry => {
+          const {progress, known, ledger} = understanding!.preview(runId, entry)
+          const answered = [...known]
+          if (ledger.routes.length >= 2) answered.push('routes', 'dim:problem')
+          for (const d of progress.dimensions) if (d.level >= 2) {
+            answered.push('dim:' + d.key)
+            if (d.key === 'lean') answered.push('lean')
+          }
+          return {ready:progress.ready, answered, announce:progress.ready && !announced}
+        }),
         validSearchQueries:queries => !!cleanQueries(queries,searchConfig(env,options.webSearch).maxQueries) &&
           !staleYear(queries,clock.now(),matter.messages.slice(-6).map(m => m.text)),
         webSearch:searchEnabled(env) && settings.originals === undefined, searchResults:settings.originals !== undefined,

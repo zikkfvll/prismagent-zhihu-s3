@@ -4,6 +4,7 @@ import { requireRead } from '@prism/tools/registry'
 import { chatLimits, chatRoleLimit, deadline, effectiveCallCap } from './budget.ts'
 import { checkActions, uniqueKeys, type BoundTurn, type EndAction, type ToolIdentity } from './check-actions.ts'
 import type { ChatPrompt } from './chat-context.ts'
+import type { HistoryEntry, OperationRecord } from './store/driver.ts'
 import { sameScope, type ContextRow } from './context.ts'
 import { continuation } from './continuation.ts'
 import { checkClaims, type ClaimChecker, closedSegments, hasBodyQuestion, hasInvalidQuote, quotations, quotedSourcesMatch, reasonFor, stripMessageRefs, type DeliveryCut, type DeliveryStats, type Removal } from './delivery.ts'
@@ -29,6 +30,9 @@ export interface ChatInput extends LoopInput {
   validSearchQueries?: (queries: string[]) => boolean
   claimChecker?: ClaimChecker, materialCount?:number, taskMode?:boolean
   limits?: Partial<typeof chatLimits>, sideDeadlineMs?: number, independent?: boolean, forceToolChoice?: boolean
+  /** 上一轮已达到理解门槛；是否提示按本轮投影决定。 */
+  profileReady?: boolean
+  previewProgress?(entry: HistoryEntry): { ready: boolean, answered: string[], announce: boolean }
   publish?(event: ChatEvent): void, removed?(text: string, reason: Removal): void, onCut?(cut: DeliveryCut): void
   audit?(payload: unknown): void
 }
@@ -38,6 +42,16 @@ type Side = ReturnType<ReturnType<typeof sideInput>['parse']>
 type Started = Extract<Awaited<ReturnType<typeof dispatchAttempt>>, { started:true }>
 type Approval = { commit: ChatCommit, reply: Reply, q: string, segments: Segment[] }
 function invalid(code = 'invalid_output'): never { throw new Error(code) }
+/** 去掉正文末尾向用户发问的句子（含引号外的问号）。中间的问句不动，仍交审核拦截。 */
+export function dropTrailingQuestion(text: string) {
+  let t = text.trimEnd()
+  for (let i = 0; i < 2; i++) {
+    const m = /(?:^|[。！!；;\n])([^。！!；;\n]*[?？][\s”"」]*)$/.exec(t)
+    if (!m || /[“「『"]/.test(m[1])) break
+    t = t.slice(0, t.length - m[1].length).trimEnd()
+  }
+  return t
+}
 function sourcesFor(turn: BoundTurn, segments: Segment[]) {
   return [...new Set(segments.flatMap(s => s.cites))].map(ref => turn.context.citations.get(ref) ?? invalid('invalid_citation'))
 }
@@ -54,7 +68,8 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
   const model = (lane: Lane) => ports.modelFor?.(lane) ?? ports.model.fork?.(lane === 'body' ? undefined : false) ?? invalid('model_factory_required')
   const body = model('body'), chat: ChatPrompt = {
     webSearch:live && input.webSearch, localSearch:live, focus:live && input.searchResults ? 'results' : undefined,
-    materialCount:input.materialCount, taskMode:input.taskMode, independent:!!input.independent, direct:false }
+    materialCount:input.materialCount, taskMode:input.taskMode, independent:!!input.independent, direct:false,
+    ...(input.profileReady && {profileReady:true}) }
   const stats: DeliveryStats = { firstMs:null, firstVisibleMs:null, direct:false, reasons:[], disposition:'clean', retracted:0, replacedSegments:[], guardMs:0 }
   stats.readSteps = initial.step - 1
   const visible: Segment[] = []
@@ -233,7 +248,7 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
           ...(question && {question, askedKey:choice.key}),
           update:{actions:[...(ops.length && limit > 1 ? [{kind:'propose' as const,ops:ops.slice(0,8)}] : []),
             {kind:reply.name,payload:reply.args}], notes:[],next:{status:'done'}} }
-        if (side) commit.cursor = { turn:b.turn, stopAsking:side.stop_asking,
+        if (side) commit.cursor = { turn:b.turn, stopAsking:side.stop_asking, ...(side.coverage.length && {coverage:side.coverage}),
           checkedMessageIds:side.overflow || ops.length > 8 || ops.length && limit <= 1 ? {} : Object.fromEntries(b.unchecked.map(r => [r.id,r.version])) }
         return {reply,commit,segments,q:question}
       }
@@ -469,7 +484,8 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
           }
         } else if (plain) {
           if (result?.sawTool || result?.stop !== 'stop') invalid('invalid_tool')
-          const text = clean(plain)
+          // 补答禁止提问，模型仍常在末尾追一句问话；只删末尾问句，正文其余内容照常审核，问句改由程序备用问补上。
+          const text = chat.direct && live ? dropTrailingQuestion(clean(plain)) : clean(plain)
           if (text) raw.push({text,cites:[]})
           if (!chat.direct && d.receipt && !failure) invalid('missing_end')
           stats.citationMode = 'unstructured_direct'
@@ -482,11 +498,27 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
       const segs: Segment[] = []
       for (const s of raw) if (usable(s,segs,true)) segs.push(s)
       if (q && !usable({text:'\n'+q,cites:[]},segs,true,true)) q = ''
-      const canAsk = !permission && !side?.stop_asking && (p ? (!side || side.projected.review().askable.includes(choice.ref!)) &&
-        !side?.corrections.some(c => c.slot === choice.key) : choice.mode === 'independent')
+      // 正文与旁路并发：本轮可能刚好答完预选问题。仅在已授权候选里换题，备用问仍需独立审核。
+      const projected = !side || permission || chat.focus ? undefined : input.previewProgress?.({ coverage: side.coverage,
+        ops: side.ops.slice(0, Math.min(turn.policy().remainingActions, 17-run.budget.actions) > 1 ? 8 : 0).map(value => {
+          const {op, source, effects, ...args} = value as Omit<OperationRecord, 'args'> & Record<string, unknown>
+          return {op, source, effects, args}
+        }) })
+      const allowed = p && side ? side.projected.review().askable : ctx.askable
+      if (projected && p && !projected.ready && !side?.stop_asking &&
+        (projected.answered.includes(choice.key!) || !allowed.includes(choice.ref!))) {
+        q = ''
+        const replacement = ctx.gaps.find(g => allowed.includes(g.ref) && !projected.answered.includes(g.gap.key))
+        if (replacement) Object.assign(choice, {ref:replacement.ref, key:replacement.gap.key, target:replacement.gap.question})
+      }
+      if (projected?.announce && !failure && segs.length && !segs.some(s => s.text.includes('认知剖面'))) {
+        segs.push({text:'\n现在已可以生成认知剖面。请先在剖面页核对路线、倾向、理由和前提。', cites:[]})
+      }
+      const canAsk = !permission && !side?.stop_asking && !projected?.ready && (p ? allowed.includes(choice.ref!) &&
+        !projected?.answered.includes(choice.key!) && !side?.corrections.some(c => c.slot === choice.key) : choice.mode === 'independent')
       stats.cancelledAfterProjection = p && !canAsk
       if (!canAsk) q = ''
-      if (p && canAsk && !(live && chat.direct)) fq = clean(choice.target!)
+      if (p && canAsk) fq = clean(choice.target!)
       const light = !!((q || fq) && (live || p || stats.hasOlderRefusal))
       const risk = guarded() || live && (!!permission || segs.some(needsReview))
       stats.tier = risk ? 'guarded' : 'free'
