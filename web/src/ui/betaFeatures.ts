@@ -64,14 +64,30 @@ export function BetaTurnStatus({ React, H, matter, message, beta }: Props & { me
 }
 
 // ---------- 回答出处：主张核查、记忆、材料、网页 ----------
+/** 追问、建议没有要核实的事实；旧数据里后端也可能给它们 insufficient，页面一律不列。 */
+export function claimRows(check: NonNullable<P1Answer['claimCheck']>) {
+  const rows = (check.claims ?? []).filter(c => c.reason !== 'advice_or_question' && !/[?？]\s*$/.test(c.text))
+  const verdict = !check.claims ? check.verdict
+    : rows.some(c => c.verdict === 'contradicted') ? 'contradicted'
+      : rows.some(c => c.verdict === 'insufficient') ? 'insufficient'
+        : rows.some(c => c.verdict === 'supported') ? 'supported' : 'preference'
+  return { verdict, flagged: rows.filter(c => c.verdict === 'contradicted' || c.verdict === 'insufficient') }
+}
+
+// 每条回答只挂一个汇总小标签；逐句明细收在折叠里，只有「存疑（与依据冲突）」时默认展开。
 function ClaimBadge({ H, answer }: Rt & { answer: P1Answer }) {
   const check = answer.claimCheck
   if (!check) return null
-  const flagged = (check.claims ?? []).filter(c => c.verdict === 'contradicted' || c.verdict === 'insufficient')
-  return H('div', { className: 'prism-claim' },
-    H('span', { className: 'prism-claim-badge', 'data-verdict': check.verdict, title: '主张核查：' + verdictLabels[check.verdict] },
-      '主张核查 · ' + verdictLabels[check.verdict]),
-    flagged.length > 0 && H('ul', { className: 'prism-claim-list' }, flagged.slice(0, 3).map((claim, i) =>
+  const { verdict, flagged } = claimRows(check)
+  // 全是追问、建议或个人偏好时没有可核实的说法，不挂标签。
+  if (verdict === 'preference' && !flagged.length) return null
+  const counts = (['contradicted', 'insufficient'] as const).map(v => [v, flagged.filter(c => c.verdict === v).length] as const).filter(([, n]) => n)
+  const label = '主张核查 · ' + verdictLabels[verdict] + (counts.length ? '（' + counts.map(([v, n]) => (v === 'contradicted' ? '存疑 ' : '依据不足 ') + n + ' 句').join('，') + '）' : '')
+  const badge = H('span', { className: 'prism-claim-badge', 'data-verdict': verdict }, label)
+  if (!flagged.length) return H('div', { className: 'prism-claim' }, badge)
+  return H('details', { className: 'prism-claim', open: verdict === 'contradicted' || undefined },
+    H('summary', { 'aria-label': label + '，查看逐句核查' }, badge),
+    H('ul', { className: 'prism-claim-list' }, flagged.slice(0, 5).map((claim, i) =>
       H('li', { key: i, 'data-verdict': claim.verdict }, H('mark', null, claim.text), ' · ' + verdictLabels[claim.verdict]))))
 }
 
