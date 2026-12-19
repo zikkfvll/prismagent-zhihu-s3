@@ -59,7 +59,7 @@ systemctl enable prismagent-api.service
 systemctl enable --now prismagent-api-backup.timer
 ```
 
-`db` 只启动 `prismagent-db`，从本机容器读取 MySQL 公钥供 mysql2 固定校验。首次启动自动迁移主库和评测库。私密配置由 systemd 注入，不能打开 shell 跟踪或打印 `docker compose config`。若需要手动判断，首次启动前在 `runtime.env` 显式设 `FEATURE_DECISIONS=true`；其余 `FEATURE_*` 都关闭。默认 `MODEL_MODE=fake` 不带供应商密钥，只验证协议；真实聊天需另获费用许可后设置 `MODEL_MODE=live`，由受限环境文件 `secrets.env` 注入 `DEEPSEEK_API_KEY`，执行 `ops.sh restart`。禁止把供应商密钥放进 mysql.env 或静态构建。内测的主答、守卫、旁路、改写、任务及其派生模型全部关闭思考。全站只允许 1 路对话，429 按提示稍后重试。
+`db` 只启动 `prismagent-db`，从本机容器读取 MySQL 公钥供 mysql2 固定校验。首次启动自动迁移主库和评测库。私密配置由 systemd 注入，不能打开 shell 跟踪或打印 `docker compose config`。若需要手动判断，首次启动前在 `runtime.env` 显式设 `FEATURE_DECISIONS=true`；其余 `FEATURE_*` 都关闭。默认 `MODEL_MODE=fake` 不带供应商密钥，只验证协议；真实聊天需另获费用许可后设置 `MODEL_MODE=live`，由受限环境文件 `secrets.env` 注入 `DEEPSEEK_API_KEY`，执行 `ops.sh restart`。禁止把供应商密钥放进 mysql.env 或静态构建。内测的主答、守卫、旁路、改写、任务及其派生模型全部关闭思考。`P2_MAX_ACTIVE_CHATS` 控制全站同时处理的对话数（1 至 4），超出时 429，按提示稍后重试。
 
 ## 3. 选择入口并验收
 

@@ -176,7 +176,7 @@ export class Admission {
   command(owner: string, ip: string, kind: string): Release | undefined {
     if (this.#closed) deny(503, 'read_only')
     if (kind === 'task_start' || kind === 'task_migrate' || kind === 'decision_run') {
-      this.#admit(['task:' + owner, 2, hour])
+      this.#admit(['task:' + owner, 6, hour])
     }
     if (kind !== 'chat') return
     if (this.#visitors.has(owner)) deny(429, 'rate_limited', 1)

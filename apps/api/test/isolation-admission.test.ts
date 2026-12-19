@@ -43,8 +43,10 @@ test('rolling windows distinguish existing users, shared IPs, new tasks and inde
   assert.throws(() => gate.command('a', '192.0.2.2', 'chat'), denied)
   for (let i = 0; i < 24; i++) gate.command('b' + i, address, 'chat')!()
   assert.throws(() => gate.command('c', address, 'chat'), denied)
-  gate.command('a', address, 'decision_run')
-  gate.command('a', address, 'task_start')
+  for (let i = 0; i < 3; i++) {
+    gate.command('a', address, 'decision_run')
+    gate.command('a', address, 'task_start')
+  }
   for (const kind of ['task_start', 'task_migrate', 'decision_run']) {
     assert.throws(() => gate.command('a', address, kind), { ...denied, retryAfter: 3600 })
   }

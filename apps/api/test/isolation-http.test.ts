@@ -378,6 +378,8 @@ test('duplicate and cancellation can pass an occupied visitor slot, then task st
   const decision=command('decision_run',3,{purpose:'profile',tier:'quick',funding:'team',approvedCostLimit:300_000})
   const result=await sendAt(host,decision)
   assert.equal(result.status,200)
+  // 每小时 6 次，剖面与任务合计。前面已用 2 次，受理与否都计入。
+  for (let i=0;i<4;i++) assert.notEqual((await sendAt(host,task(3))).status,429)
   const denied=await sendAt(host,task(3))
   assert.equal(denied.status,429)
   assert.ok(Number(denied.headers['retry-after'])>3500)

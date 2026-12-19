@@ -81,7 +81,7 @@ test('private short-window snapshots survive restart, expire and contain no sour
   const open = () => new Admission({ persistence: ratePersistence(dir), now: () => now })
   const gate = open()
   for (let i = 0; i < 5; i++) gate.session(ip)
-  for (let i = 0; i < 2; i++) gate.command(user, ip, 'decision_run')
+  for (let i = 0; i < 6; i++) gate.command(user, ip, 'decision_run')
   gate.close()
   assert.throws(() => gate.session(ip), { statusCode: 503 })
   assert.throws(() => gate.command(user, ip, 'chat'), { statusCode: 503 })
