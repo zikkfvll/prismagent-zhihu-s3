@@ -158,6 +158,8 @@ export interface P1Progress {
   blockers: string[]
   missing: string[]
   reason?: string
+  /** T2c：六个理解维度（决策问题与选项、约束与资源、在意/担心、倾向及理由、关键前提、不确定与盲区）。字段以后端为准，缺省时不展示。 */
+  dimensions?: { key?: string; id?: string; label?: string; name?: string; score?: number; known?: string[]; missing?: string[]; next?: string[] }[]
 }
 
 export interface P1DecisionRoute {
@@ -303,6 +305,8 @@ export interface P1BetaState {
 
 export type P1OnlineMatter = OnlineMatter & {
   p1Decision?: P1DecisionExtension
+  /** 服务端理解进度原样保留（含后续按维度的得分与要点），进度面板据此用大白话列出还可以补充什么。 */
+  p1Progress?: P1Progress
   p1Recall?: P1RecallPayload
   p1Version?: number
   p1Topic?: number
@@ -703,6 +707,7 @@ export function snapshotToMatter(
     generation: undefined,
 
     p1Decision: dec,
+    p1Progress: snap.progress,
     p1Version: snap.version,
     p1Topic: snap.topic,
     p1Recall: {
@@ -771,6 +776,9 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
   // 写入或服务端推来变更后加一：之前发出的读取可能早于这次变更，不能拿来顶替新的读取。
   const writeEpochs = new Map<string, number>()
   const bumpEpoch = (matterId: string) => writeEpochs.set(matterId, (writeEpochs.get(matterId) ?? 0) + 1)
+  /** 快照是在哪个写入代次读到的：本地唤醒时若之后没有新的写入，直接复用，不再多等一次往返。 */
+  const freshEpochs = new Map<string, number>()
+  const cachedFresh = (matterId: string) => freshEpochs.get(matterId) === (writeEpochs.get(matterId) ?? 0) ? snapshots.get(matterId) : undefined
   let inflightSession: Promise<void> | undefined
   let inflightDirectory: Promise<View> | undefined
   const recordFailure = (matterId: string, requestId: string, failure: P1TurnFailure) => {
@@ -923,6 +931,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       const snap = res.data as P1Snapshot
       if ((snapshots.get(matterId)?.version ?? -1) > snap.version) return snapshots.get(matterId)!
       snapshots.set(matterId, snap)
+      freshEpochs.set(matterId, epoch)
       if (snap.messages.length) optimisticMatters.delete(matterId)
       if (snap.features) updateBetaFlags({ memory: !!snap.features.memory, retrieval: !!snap.features.retrieval,
         taskMode: !!snap.features.taskMode, webSearch: !!snap.features.webSearch && !!snap.features.retrieval })
@@ -1782,14 +1791,14 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       return { type: 'snapshot', seq, matter: snapshotToMatter(blankSnap, seq, matterOptions(matterId)) }
     }
 
-    const emitCurrentSnapshot = async (): Promise<OnlineMatterEvent | null> => {
+    const emitCurrentSnapshot = async (reuse = false): Promise<OnlineMatterEvent | null> => {
       // 新事项还没被服务端确认时，用本地占位画面，不去读一个必然 404 的地址（UX-08）。
       if (unconfirmedOpenings.has(matterId)) {
         const blank = blankPending()
         if (blank) return blank
       }
       try {
-        const snap = await fetchSnapshot(matterId, signal)
+        const snap = (reuse && cachedFresh(matterId)) || await fetchSnapshot(matterId, signal)
         const seq = nextSeq(matterId)
         const matter = snapshotToMatter(snap, seq, matterOptions(matterId))
         return { type: 'snapshot', seq, matter }
@@ -1871,7 +1880,8 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
               localWake.then(() => ({ kind: 'wake' as const })),
             ])
             if (raced.kind === 'wake') {
-              const refreshed = await emitCurrentSnapshot()
+              // 本地命令刚写完并已读回快照时直接复用（一轮对话少等一次往返）。
+              const refreshed = await emitCurrentSnapshot(true)
               if (refreshed) {
                 yield refreshed
                 if (refreshed.type === 'gone') return

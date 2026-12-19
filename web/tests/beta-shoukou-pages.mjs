@@ -87,6 +87,34 @@ test('收口功能全开：材料、记忆、任务、剖面、三路线实验�
       await page.locator('.thread').getByText('手上存款大概 3 万', { exact: true }).waitFor()
       await shot('chat')
 
+      // T5b 主张核查：每条回答只挂一个「核查 · N 句」小标签，默认收起；展开后逐句大白话标签，问句标「信息有待获取」。
+      const claim = page.locator('details.prism-claim').first()
+      await claim.waitFor()
+      assert.equal(await claim.evaluate(el => el.open), false)
+      assert.match(await claim.locator('summary').innerText(), /^核查 · \d+ 句/)
+      assert.equal(await page.locator('.prism-claim-list li').filter({ hasText: '依据不足' }).filter({ hasText: /[？?]$/ }).count(), 0)
+      await claim.locator('summary').click()
+      await claim.locator('.prism-claim-tag').first().waitFor()
+      for (const tag of await claim.locator('.prism-claim-tag').allInnerTexts()) assert.match(tag, /^(已核实|存疑|AI 建议|AI 建议（依据不足）|信息有待获取)$/)
+      await shot('claim-open')
+      await claim.locator('summary').click()
+
+      // T5b 一次性提示：长期记忆在哪里；关掉后刷新不再出现。
+      const hint = page.getByRole('note', { name: '长期记忆在哪里' })
+      await hint.waitFor()
+      await hint.getByRole('button', { name: '知道了' }).click()
+      await hint.waitFor({ state: 'detached' })
+
+      // T5b 进度面板：没到 60% 时说明还可以补充什么，并给「去补充 / 先看看剖面页」入口。
+      await trigger.click()
+      const guide = panel.getByRole('region', { name: '理解进度与下一步' })
+      await guide.waitFor()
+      assert.match(await guide.innerText(), /60%/)
+      await guide.getByRole('button', { name: '去补充' }).waitFor()
+      await page.waitForTimeout(400)
+      await shot('progress-guide')
+      await trigger.click()
+
       // 材料：粘贴 → 加入 → 面板列出 → 查看原文。
       await page.getByRole('button', { name: '添加材料或开始任务' }).click()
       const sheet = page.getByRole('dialog', { name: '补充材料与任务' })
@@ -142,6 +170,17 @@ test('收口功能全开：材料、记忆、任务、剖面、三路线实验�
       await page.getByRole('heading', { name: '五层认知剖面' }).waitFor()
       await page.getByText('生成前的准备').waitFor()
       await shot('profile-prepare')
+      // T5b：门槛还挡着时就地补齐倾向、每条路线一句理由和一个条件（前提可选），整理后能生成剖面。
+      const prep = page.getByRole('region', { name: '生成前的准备' })
+      assert.equal(await button('生成认知剖面').isDisabled(), true)
+      await prep.getByRole('radio', { name: '读研' }).check()
+      for (const box of await prep.locator('.prism-field input').all()) if (!await box.inputValue()) await box.fill('补一句：家里能支持两年')
+      await button('从对话整理路线与理由').click()
+      await button('生成认知剖面').and(page.locator(':enabled')).waitFor()
+      await shot('profile-prepared')
+      await button('生成认知剖面').click()
+      await page.getByRole('navigation', { name: '剖面五层' }).waitFor({ timeout: 60000 })
+      await shot('profile-board')
 
       // 实验室：三条路线全部进入比较，长路线名不截断；只填变量名 + 选方案即可添加。
       await page.goto(p.origin + '/#/')
@@ -170,6 +209,45 @@ test('收口功能全开：材料、记忆、任务、剖面、三路线实验�
       await button('添加到实验').click()
       await page.getByRole('dialog', { name: '添加变量' }).waitFor({ state: 'detached' })
       await page.locator('[data-variable-id]').filter({ hasText: '每周可投入小时' }).first().waitFor()
+
+      // T5b 时间机器：两次存版后在 #/time 刷新仍能回看，列表里有两个版本，决策情景对比可用。
+      await button('＋ 添加变量').click()
+      await field('变量名称').fill('奖学金能否拿到')
+      await field('变量类型').selectOption('binary')
+      await field('选项一').fill('能拿到')
+      await field('选项二').fill('拿不到')
+      await page.getByRole('checkbox', { name: '读研', exact: true }).check()
+      await button('添加到实验').click()
+      await page.getByRole('dialog', { name: '添加变量' }).waitFor({ state: 'detached' })
+      const judge = async (option, scenario, stance) => {
+        await button(option).click()
+        await button('保存实验情景').click()
+        await field('情景名称').fill(scenario)
+        await page.locator('.v2-lab-save-form').getByRole('button', { name: '保存情景', exact: true }).click()
+        await page.locator('.v2-lab-save-form').waitFor({ state: 'detached' })
+        await button(width < 760 ? '形成判断' : '形成我的判断').click()
+        await field('我的判断').fill(stance)
+        await button('保存我的判断').click()
+        await button('我的认知历程').waitFor()
+      }
+      await judge('能拿到', '奖学金到手', '拿到奖学金就读研')
+      await page.goto(p.origin + '/#/')
+      await button('岔路实验室').click()
+      await judge('拿不到', '奖学金落空', '拿不到奖学金就先工作')
+      await page.goto(p.origin + '/#/')
+      await button(width < 760 ? '时间机器' : '认知时间机器').click()
+      await page.waitForURL(/#\/time/)
+      await page.reload()
+      // 刷新后直接回到时间机器（手机端标题在顶栏里，不是页面标题，按标签页判断）。
+      await page.getByRole('button', { name: '决策情景对比' }).or(page.getByRole('tab', { name: '决策情景对比' })).first().waitFor({ timeout: 20000 })
+      if (width >= 760) {
+        await button('按列表查看记录').click()
+        for (const stance of ['拿到奖学金就读研', '拿不到奖学金就先工作']) await page.getByText(stance).first().waitFor()
+      }
+      await shot('time-reload')
+      await page.getByRole('button', { name: '决策情景对比' }).or(page.getByRole('tab', { name: '决策情景对比' })).first().click()
+      for (const name of ['奖学金到手', '奖学金落空']) await page.getByText(name, { exact: true }).first().waitFor()
+      await shot('time-compare')
 
       assert.deepEqual(errors, [])
     } catch (e) {

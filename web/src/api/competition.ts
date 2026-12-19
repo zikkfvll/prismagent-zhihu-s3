@@ -150,6 +150,8 @@ export { BetaDecision } from '../ui/betaDecision'
 export { BetaAccessGate } from '../ui/betaAccess'
 export { BetaComposerTools, BetaDockStatus, BetaMemoryPanel } from '../ui/betaFeatures'
 export { BetaProfile } from '../ui/betaProfile'
+export { BetaProgress, BetaMemoryHint } from '../ui/betaProgress'
+import { MemoryWhereNote } from '../ui/betaProgress'
 export { getBetaFlags, isP1Backend, subscribeBetaFlags }
 
 export function createCompetitionClient() {
@@ -275,7 +277,9 @@ export function onlineDataPanel({React,H,api,notify}: any) {
       H('div',{style:{display:'flex',flexWrap:'wrap',gap:'10px'}},
         H('button',{className:'v2-secondary',style:{minHeight:'40px',padding:'8px 16px'},disabled:busy,onClick:()=>setConfirm(false)},'取消'),
         H('button',{className:'danger',style:{minHeight:'40px',padding:'8px 16px'},disabled:busy,onClick:()=>act(true)},'确认删除'))))
-  return settings ? H(React.Fragment, null, settings, panel) : panel
+  // 个人中心不放记忆设置：说明长期记忆在对话页右上角的进度面板里，不必在这里填基本信息。
+  const where = isP1Backend() && H(MemoryWhereNote, { H })
+  return H(React.Fragment, null, where, settings, panel)
 }
 export { RecallAnswer, RecallMissing, RecallText, RecallValue } from '../ui/recall'
 export { canRevise, recordRevision } from './recall'
