@@ -262,4 +262,3 @@ export function parseCoverage(value: unknown, refs: { has(ref: string): boolean,
   }
   return out
 }
-

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { measureWire } from '@prism/model/deepseek'
+import { chatRoleLimit } from '../src/budget.ts'
 import { chatReview } from '../src/chat-context.ts'
 import type { ContextRow } from '../src/context.ts'
 import { assess } from '../src/gaps.ts'
@@ -30,6 +32,10 @@ test('已说的倾向（待确认或明确没有倾向）都计入倾向维度�
   const pendingLean = opCoverage({ op: 'set_lean', args: { route: 'r' }, source: src(m1, '倾向从北京搬回老家石家庄') })
   const u1 = understand([turn(...pendingLean)], [m1])
   assert.equal(levelOf(u1, 'lean'), 3)
+  const dog = msg('dog', '最不愿牺牲的是它的照顾质量，宁可暂时不养。')
+  const explicitChoice = understand([turn(...opCoverage({ op: 'set_lean', args: { route: 'r2' }, source: src(dog, '宁可暂时不养') }))], [dog])
+  assert.equal(levelOf(explicitChoice, 'lean'), 3)
+  assert.ok(!explicitChoice.missing.some(x => x.includes('倾向')))
   assert.equal(u1.dimensions.find(d => d.key === 'lean')!.score, Math.round(saturate(1) * 1000) / 1000)
   assert.ok(!u1.missing.some(x => x.includes('倾向')))
   const m2 = msg('b', '目前没有倾向，两边都想听听。')
@@ -191,6 +197,52 @@ test('同义路线不重复入账，已有两条路线时只有明说「还有�
       { op: 'add_route', label: '先请长假试试', from: from('还有一个选择是先请长假试试') },
     ] }) })
   assert.deepEqual((await g.runs.chatHistory(scope))[0].ops.map(o => o.args.label), ['先请长假试试'])
+})
+
+test('紧邻的单路线理由答复补待确认归属，不按偏好推断，不把理由误当表态', async () => {
+  const ledger = [route('r-a', '买房'), route('r-b', '租房')]
+  const lean: ContextRow = {...row,kind:'fact',id:'lean',slot:'lean',state:'known',text:'买房',routeId:'r-a'}
+  for (const [askedKey, text, expected] of [
+    ['reason:r-b', '方便以后换城市', 'r-b'],
+    ['reason:r-b', '两个方案都有风险', undefined],
+    ['reason:r-b', '买房可以方便落户', undefined],
+    ['dim:values', '方便以后换城市', undefined],
+  ] as const) {
+    const previous: ContextRow = {...row,id:'bot',kind:'message',role:'assistant',text:'你看重什么？',askedKey}
+    const f = await play([...ledger,lean,previous,message(text)], [answer('先考虑工作变动。')], {input:{riskStreaming:true},
+      side:json({boundaries:{corrections:[],refusals:[],reopened:[],stop_asking:false},
+        ops:[{op:'add_reason',text,from:from(text,'m2')}],cov:[['l',2,'m2',text,'理由']]})})
+    const [entry] = await f.runs.chatHistory(scope)
+    assert.equal(entry.ops[0].args.route, expected, text)
+    if (expected) {
+      assert.equal(entry.ops[0].effects?.find(e => e.part === 'assignment')?.mode, 'confirm')
+      assert.equal(entry.coverage?.[0].dim, 'values')
+    }
+  }
+})
+
+test('长回复和旁路失败后能补查：只裁可选历史，保留上一问和未核验的本人原话', async () => {
+  const prior = message('之前核对过的背景。'.repeat(90))
+  const first = await play([prior], [answer('收到。')], {input:{riskStreaming:true}})
+  assert.equal((await first.runs.chatHistory(scope)).length, 1)
+  const old = {...message('我更倾向先租房。' + '我还得把租金和通勤成本放在一起比较。'.repeat(15)), id:'old'}
+  const failed = await play([prior, old], [answer('请先核实。')], { database:first.database,
+    input:{currentId:'old',riskStreaming:true}, side:plain('invalid') })
+  const question = '你最担心的是哪项开销？'
+  const bot: ContextRow = {...row,id:'bot',kind:'message',role:'assistant',text:'先比较两条路线的成本。'.repeat(110) + '\n' + question}
+  const next = {...message('最怕每个月房租涨价。'),id:'next'}
+  const f = await play([prior,old,bot,next], [answer('先看合同。')], {database:failed.database,
+    input:{currentId:'next',riskStreaming:true}, side:json({boundaries:{corrections:[],refusals:[],reopened:[],stop_asking:false},ops:[],
+      cov:[['l',3,'m2','更倾向先租房','倾向租房'],['v',2,'m3','最怕每个月房租涨价','担心租金']]})})
+  assert.equal(f.sent.side.length, 1)
+  const req = f.sent.side[0], payload = JSON.parse(req.messages[0].content)
+  assert.ok(measureWire(req) <= chatRoleLimit(101)!.inputLimit)
+  assert.equal(payload.last_assistant, question)
+  assert.deepEqual(payload.prior, [])
+  assert.deepEqual(payload.user_messages.map((x:{text:string}) => x.text), [old.text,next.text])
+  const entry = (await f.runs.chatHistory(scope)).at(-1)!
+  assert.deepEqual(entry.coverage?.map(x => x.source?.id), ['old','next'])
+  assert.deepEqual(entry.checkedMessageIds, {old:1,next:1})
 })
 
 test('未达门槛时按维度缺口出问句，到门槛后提示一次可以生成剖面', async () => {

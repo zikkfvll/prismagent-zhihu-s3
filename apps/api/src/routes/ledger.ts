@@ -318,7 +318,7 @@ export async function projectLedger(
 }
 
 // 预判本轮是否跨线和快照用同一折叠逻辑，预判只用内存，不写账本、不授予权限。
-function foldLedger(scope: Context['scope'], messages: { id: string; version: number; text: string }[], dialogue: ContextRow[],
+export function foldLedger(scope: Context['scope'], messages: { id: string; version: number; text: string }[], dialogue: ContextRow[],
   messageHistory: LedgerProjection['messageHistory'], stepRows: { runId: string; stepNo: number; result: string }[]) {
   const messagesById = new Map(messages.map(m => [m.id, m]))
   const citeOf = (ref: string, src?: { id: string; version: number; start: number; end: number; quote: string }): LedgerCitation | undefined => {
@@ -333,6 +333,7 @@ function foldLedger(scope: Context['scope'], messages: { id: string; version: nu
   const routes = new Map<string, LedgerRoute>()
   const facts = new Map<FactRow['slot'], LedgerFact>()
   const reasons = new Map<string, LedgerReason>()
+  const notes = new Set<string>()
   const conditions = new Map<string, LedgerCondition>()
   const corrections = new Map<string, LedgerCorrection>()
   const refusals = new Map<string, { item: LedgerRefusal; original: string }>()
@@ -473,8 +474,11 @@ function foldLedger(scope: Context['scope'], messages: { id: string; version: nu
           const text = String(a.text ?? '')
           if (!text) break
           const routeId = typeof a.route === 'string' ? a.route : undefined
-          reasons.set(objectKey, { id: objectKey, text, routeId, status: direct ? 'confirmed' : 'pending', source: cite })
-          if (!direct) candidates.set(objectKey, { id: objectKey, slot: routeId ? 'reason:' + routeId : 'reason', text, source: cite })
+          if (op.op === 'add_note') notes.add(objectKey)
+          // 内容可逐字直录，不代表路线归属已确认。快照只有一个状态，取更保守的一项。
+          const pending = !direct || op.effects?.some(e => e.part === 'assignment' && e.mode === 'confirm')
+          reasons.set(objectKey, { id: objectKey, text, routeId, status: pending ? 'pending' : 'confirmed', source: cite })
+          if (pending) candidates.set(objectKey, { id: objectKey, slot: routeId ? 'reason:' + routeId : 'reason', text, source: cite })
           break
         }
         case 'add_condition': {
@@ -556,6 +560,8 @@ function foldLedger(scope: Context['scope'], messages: { id: string; version: nu
       rows.push({ scope, id: r.id, version: 1, kind: 'route', text: r.label })
     }
     const mentioned = (r: LedgerReason) => {
+      // 普通笔记提到某路线，不等于已经交代该路线的理由。
+      if (notes.has(r.id)) return
       const text = r.source ? messagesById.get(r.source.messageId)?.text ?? '' : ''
       const hits = [...routes.values()].filter(x => text.includes(x.label))
       return hits.length === 1 ? hits[0].id : undefined
