@@ -32,6 +32,8 @@ export interface ProfileDraft {
   /** 对话里说过的倾向原文，及按路线名匹配到的路线（只作为预选，由本人确认）。 */
   leanHint?: { text: string; routeId?: string }
   assumption: string
+  /** 本人说过的限制、期限和经历，没有现成条件时用来挂理由。 */
+  facts: string[]
   conditions: Config['conditions']
   /** 对话账本里的条件所涉及的路线：理由补上后按路线关联。 */
   conditionRoutes: Record<string, string[]>
@@ -106,7 +108,8 @@ export function profileDraft(ledger: LedgerLike | undefined, prev: PrevConfig | 
 
   const assumption = (prev?.assumption ?? '').trim()
   return {
-    routes, reasons, looseReasons, lean, leanHint, assumption, conditions, conditionRoutes,
+    routes, reasons, looseReasons, lean, leanHint, assumption,
+    facts: (ledger?.facts ?? []).filter(f => ['limit', 'deadline', 'experience'].includes(f.slot) && f.status !== 'none' && f.status !== 'unsure' && f.text.trim()).map(f => f.text.trim()), conditions, conditionRoutes,
     needs: {
       lean: !lean,
       reasons: routes.filter(r => !reasons.some(x => x.routeId === r.id)).map(r => r.id),
@@ -125,6 +128,9 @@ export function profileConfig(draft: ProfileDraft, input: ProfileInput, newId: (
   }
   const lean = input.lean && (special.includes(input.lean) || draft.routes.some(r => r.id === input.lean)) ? input.lean : draft.lean
   const conditions = draft.conditions.map(c => ({ ...c, reasonIds: [...c.reasonIds] }))
+  // 理解度达标就能生成，不逼用户把每一项都填完：缺口用本人说过的原话补成最小结构，其余在剖面里标「待补充」。
+  const side = lean && !special.includes(lean) ? lean : draft.leanHint?.routeId
+  if (!reasons.length && side) for (const r of draft.looseReasons.slice(0, 3)) reasons.push({ id: safe(r.id, 'r_'), routeId: side, text: r.text.slice(0, 300) })
   // 对话里的条件在理由补上后，按它涉及的路线关联到这些理由。
   for (const c of conditions) {
     const linked = draft.conditionRoutes[c.id]
@@ -136,6 +142,10 @@ export function profileConfig(draft: ProfileDraft, input: ProfileInput, newId: (
     conditions.push({ id: safe(newId(), 'c_'), label: text, options: ['成立', '不成立'],
       reasonIds: (leaning.length ? leaning : reasons).map(r => r.id).slice(0, 24) })
   }
+  const given = (input.assumption?.trim() || draft.assumption || draft.facts[0] || '').slice(0, 90)
+  if (given && reasons.length && !conditions.some(c => c.reasonIds.length) && conditions.length < 8) {
+    conditions.push({ id: safe(newId(), 'c_'), label: '「' + given + '」', options: ['保持不变', '发生变化'], reasonIds: reasons.map(r => r.id).slice(0, 24) })
+  }
   return {
     routes: draft.routes.map(r => ({ id: r.id, label: r.label, accepted: true, lean: r.id === lean })),
     lean,
@@ -144,3 +154,7 @@ export function profileConfig(draft: ProfileDraft, input: ProfileInput, newId: (
     conditions: conditions.slice(0, 8),
   }
 }
+
+/** 与后端 profileReady 的结构要求一致：两条路线，且至少一个条件挂着理由。 */
+export const profileEnough = (config: ReturnType<typeof profileConfig>) =>
+  config.routes.length >= 2 && config.conditions.some(c => c.reasonIds.length > 0)

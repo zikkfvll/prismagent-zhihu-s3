@@ -223,7 +223,7 @@ test('HTTP 贯通: .md 文件上传、原文回跳、跨人隔离、删除失效
 test('五层认知剖面在开启 FEATURE_CLAIM_CHECK 时为节点附带 claimCheck', async t => {
   const f = await fixture(t)
   const m = f.matter()
-  await m.init(scenarios[0])
+  await m.initProfile(scenarios[0])
   const run = await m.send({ ...quick, purpose: 'profile' })
   assert.equal(run.status, 'done')
   const snap = await m.snapshot()

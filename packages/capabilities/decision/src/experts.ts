@@ -122,7 +122,8 @@ export function review(config:Config,input:Board):Expert<Output> {
   return {...spec('review'),data:[{claim,...prompt},{targets:rows}],verify(args){
     const results = complete(outcomes.review.parse(args).items,rows.map(r=>r.ref))
     const board=structuredClone(input), targets=candidates(board)
-    board.missing=[]
+    board.missing=config.routes.filter(r=>r.accepted && !config.reasons.some(x=>x.routeId===r.id && x.text.trim()))
+      .map(r=>'「'+r.label+'」的理由：待补充')
     for (const [i,result] of results.entries()) {
       const c = requireState(conditions.find(x=>x.ref===rows[i].condition))
       const r = requireState(reasons.find(x=>x.ref===result.reason && c.reasons.includes(x.ref)))

@@ -505,16 +505,17 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
           return {op, source, effects, args}
         }) })
       const allowed = p && side ? side.projected.review().askable : ctx.askable
-      if (projected && p && !projected.ready && !side?.stop_asking &&
+      if (projected && p && !projected.announce && !side?.stop_asking &&
         (projected.answered.includes(choice.key!) || !allowed.includes(choice.ref!))) {
         q = ''
         const replacement = ctx.gaps.find(g => allowed.includes(g.ref) && !projected.answered.includes(g.gap.key))
         if (replacement) Object.assign(choice, {ref:replacement.ref, key:replacement.gap.key, target:replacement.gap.question})
       }
-      if (projected?.announce && !failure && segs.length && !segs.some(s => s.text.includes('认知剖面'))) {
-        segs.push({text:'\n现在已可以生成认知剖面。请先在剖面页核对路线、倾向、理由和前提。', cites:[]})
+      // 刚达标的这一轮只告知，不再追问；模型只给了问句时，告知本身就是可交付的回答。
+      if (projected?.announce && !failure && !segs.some(s => s.text.includes('认知剖面'))) {
+        segs.push({text:(segs.length ? '\n' : '') + '我已经大致了解你的情况，现在已可以生成认知剖面。继续补充，剖面会更完整。', cites:[]})
       }
-      const canAsk = !permission && !side?.stop_asking && !projected?.ready && (p ? allowed.includes(choice.ref!) &&
+      const canAsk = !permission && !side?.stop_asking && !projected?.announce && (p ? allowed.includes(choice.ref!) &&
         !projected?.answered.includes(choice.key!) && !side?.corrections.some(c => c.slot === choice.key) : choice.mode === 'independent')
       stats.cancelledAfterProjection = p && !canAsk
       if (!canAsk) q = ''

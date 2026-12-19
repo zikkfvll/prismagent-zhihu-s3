@@ -28,12 +28,13 @@ test('收口功能全开：材料、记忆、任务、剖面、三路线实验�
       ignoreHTTPSErrors: true, proxy: { server: p.proxy } })
     const page = await ctx.newPage()
     page.setDefaultTimeout(12000)
-    const errors = [], requests = []
+    const errors = [], requests = [], commands = []
     page.on('pageerror', e => errors.push(e.message))
     page.on('console', msg => { if (/Content Security Policy/i.test(msg.text())) errors.push(msg.text().slice(0, 180)) })
     if (process.env.BETA_AXE) await page.addInitScript({ path: join(out, 'node_modules/axe-core/axe.min.js') })
     page.on('request', r => {
       const url = new URL(r.url())
+      if (url.pathname.endsWith('/commands') && r.method() === 'POST') commands.push(r.postDataJSON().kind)
       if (url.pathname.startsWith('/api/p1/')) requests.push(r.method() + ' ' + url.pathname + (url.pathname.endsWith('/commands') ? ' ' + JSON.stringify(r.postDataJSON()).slice(0, 160) : ''))
     })
     page.on('response', r => { if (r.status() >= 400) errors.push([r.status(), new URL(r.url()).pathname]) })
@@ -104,6 +105,9 @@ test('收口功能全开：材料、记忆、任务、剖面、三路线实验�
       await hint.waitFor()
       await hint.getByRole('button', { name: '知道了' }).click()
       await hint.waitFor({ state: 'detached' })
+      await page.reload()
+      await input.and(page.locator(':enabled')).waitFor()
+      assert.equal(await hint.count(), 0)
 
       // T5b 进度面板：没到 60% 时说明还可以补充什么，并给「去补充 / 先看看剖面页」入口。
       await trigger.click()
@@ -175,11 +179,45 @@ test('收口功能全开：材料、记忆、任务、剖面、三路线实验�
       assert.equal(await button('生成认知剖面').isDisabled(), true)
       await prep.getByRole('radio', { name: '读研' }).check()
       for (const box of await prep.locator('.prism-field input').all()) if (!await box.inputValue()) await box.fill('补一句：家里能支持两年')
+      const bar = prep.getByRole('progressbar')
+      const initialScore = Number(await bar.getAttribute('aria-valuenow'))
+      assert.ok(initialScore < 60)
       await button('从对话整理路线与理由').click()
-      await button('生成认知剖面').and(page.locator(':enabled')).waitFor()
+      await prep.getByText(/^已整理的路线：/).waitFor()
+      assert.equal(Number(await bar.getAttribute('aria-valuenow')), initialScore)
+      assert.ok(await button('生成认知剖面').isDisabled())
+      await button('← 回认知勘探').click()
+      for (const text of [
+        '读研还是直接工作，预算只有三万元，我看重学习机会。我更倾向读研，前提是有奖学金，不确定能否录取。',
+        '先就业还是继续读研，每月生活费两千元，我也在意独立生活。我还是想先读研，家里能支持两年，导师名额还没定。',
+      ]) {
+        await input.and(page.locator(':enabled')).waitFor()
+        await input.fill(text)
+        await send.click()
+        await page.locator('.thread').getByText(text, { exact: true }).waitFor()
+        await page.locator('.answer-submit:not([aria-busy="true"])').waitFor()
+      }
+      const milestone = page.getByRole('dialog', { name: '已具备初步认知勘探条件。' })
+      await milestone.waitFor()
+      const reached = Number(/认知完成度\s*(\d+)%/.exec(await milestone.innerText())?.[1])
+      assert.ok(reached >= 60)
+      await milestone.getByRole('button', { name: '继续深入对话' }).click()
+      await milestone.waitFor({ state: 'hidden' })
+      assert.ok((await trigger.getAttribute('aria-label')).includes(`${reached}%`))
+      await trigger.click()
+      await guide.getByRole('button', { name: '生成认知剖面' }).waitFor()
+      assert.equal(await guide.locator('.prism-dimension-head').count(), 6)
+      await guide.getByText(/已了解：.*导师名额还没定/).waitFor()
+      assert.ok((await guide.locator('.prism-dimension-head small').allInnerTexts()).every(s => parseInt(s, 10) >= 60))
+      await shot('progress-ready')
+      await guide.getByRole('button', { name: '生成认知剖面' }).click()
+      await prep.getByRole('button', { name: '生成认知剖面' }).and(page.locator(':enabled')).waitFor()
+      assert.equal(Number(await bar.getAttribute('aria-valuenow')), reached)
       await shot('profile-prepared')
+      const beforeRun = commands.length
       await button('生成认知剖面').click()
       await page.getByRole('navigation', { name: '剖面五层' }).waitFor({ timeout: 60000 })
+      assert.deepEqual(commands.slice(beforeRun).filter(kind => kind.startsWith('decision_')), ['decision_configure', 'decision_run'])
       await shot('profile-board')
 
       // 实验室：三条路线全部进入比较，长路线名不截断；只填变量名 + 选方案即可添加。

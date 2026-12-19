@@ -9,6 +9,11 @@ type Props = { React: R; H: typeof createElement; matter: P1OnlineMatter; score?
 
 export const PROFILE_THRESHOLD = 60
 
+export function profileProgress(progress: P1Progress | undefined, fallback = 0) {
+  const score = Math.max(0, Math.min(100, Math.round(progress?.understanding ?? fallback)))
+  return { score, ready: score >= PROFILE_THRESHOLD && progress?.ready === true }
+}
+
 /** 门槛代码 → 一句「还可以补充」的大白话；同一件事的多个代码只说一次。 */
 const plain: [RegExp, string][] = [
   [/^(routes|claims)$/, '你在比较哪几个选择'],
@@ -24,27 +29,25 @@ const plain: [RegExp, string][] = [
 export function progressHints(progress: Pick<P1Progress, 'blockers' | 'missing'> | undefined) {
   const out: string[] = []
   for (const code of [...progress?.blockers ?? [], ...progress?.missing ?? []]) {
-    const hit = plain.find(([re]) => re.test(code))?.[1]
+    const hit = plain.find(([re]) => re.test(code))?.[1] ??
+      (code.startsWith('还可以补充：') ? code.slice('还可以补充：'.length) : code === '还没说要决定什么' ? '你要决定什么' : '')
     if (hit && !out.includes(hit)) out.push(hit)
   }
   return out
 }
 
-/** T2c 的按维度数据（字段名以后端为准，这里宽松读取）。 */
+/** 维度覆盖是 0–1 的比例，总理解度才是百分数。 */
 export function progressDimensions(progress: P1Progress | undefined) {
   return (progress?.dimensions ?? []).map(d => ({
-    key: String(d.key ?? d.id ?? d.label ?? d.name ?? ''),
-    label: String(d.label ?? d.name ?? d.key ?? d.id ?? ''),
-    score: Math.max(0, Math.min(100, Math.round(Number(d.score) || 0))),
-    known: (d.known ?? []).map(String).filter(Boolean),
-    missing: (d.missing ?? d.next ?? []).map(String).filter(Boolean),
-  })).filter(d => d.label)
+    key: d.key, label: d.label,
+    score: Math.max(0, Math.min(100, Math.round(d.score * 100))),
+    known: d.points ?? [],
+  }))
 }
 
 export function BetaProgress({ H, matter, score, go, close }: Props) {
   const progress = matter.p1Progress
-  const value = Math.round(score ?? progress?.understanding ?? matter.understanding ?? 0)
-  const ready = value >= PROFILE_THRESHOLD
+  const { ready } = profileProgress(progress, score ?? matter.understanding)
   const dims = progressDimensions(progress)
   const hints = progressHints(progress)
   const toBoard = () => { close?.(); go?.('board') }
@@ -58,14 +61,12 @@ export function BetaProgress({ H, matter, score, go, close }: Props) {
         H('p', null, H('strong', null, '已经大致了解你了'), '，继续补充会让剖面更完整。'),
         go && H('button', { type: 'button', className: 'primary sm', onClick: toBoard }, '生成认知剖面'))
       : H('p', { className: 'prism-progress-note' }, '聊到 ' + PROFILE_THRESHOLD + '% 就能生成认知剖面，还没聊到的部分会在剖面里标「待补充」。'),
-    dims.length > 0
-      ? H('ul', { className: 'prism-dimension-list', 'aria-label': '各方面的了解程度' }, dims.map(d =>
+    dims.length > 0 && H('ul', { className: 'prism-dimension-list', 'aria-label': '各方面的了解程度' }, dims.map(d =>
         H('li', { key: d.key },
           H('div', { className: 'prism-dimension-head' }, H('span', null, d.label), H('small', null, d.score + '%')),
           H('span', { className: 'prism-dimension-bar', 'aria-hidden': true }, H('i', { style: { width: d.score + '%' } })),
-          d.known.length > 0 && H('small', null, '已了解：' + d.known.slice(0, 3).join('；')),
-          d.missing.length > 0 && H('small', { className: 'prism-dimension-more' }, '还可以补充：' + d.missing.slice(0, 2).join('；')))))
-      : hints.length > 0 && H('div', { className: 'prism-progress-more' },
+          d.known.length > 0 && H('small', null, '已了解：' + d.known.slice(0, 3).join('；'))))),
+    hints.length > 0 && H('div', { className: 'prism-progress-more' },
         H('small', null, ready ? '还可以补充（可选）：' : '还可以补充：'),
         H('ul', null, hints.slice(0, 4).map(text => H('li', { key: text }, text)))),
     !ready && H('div', { className: 'prism-row' },

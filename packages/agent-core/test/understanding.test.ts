@@ -255,6 +255,15 @@ test('未达门槛时按维度缺口出问句，到门槛后提示一次可以�
   assert.ok(f.body.endsWith('你最在意的是什么？'), f.body)
   const ready = await play(rows, [answer('先别急着定。')], { input: { riskStreaming: true, review, profileReady: true } })
   assert.match(ready.sent.body[0].system, /已可以去生成认知剖面/)
+  // 达标之后仍可继续了解，问题变成可选，不是从此不问。
+  const more = await play(rows, [ask('你最在意的是什么？', 'g1', '先别急着定。')], { input: { riskStreaming: true, independent: false, review, profileReady: true,
+    previewProgress: () => ({ ready: true, answered: [], announce: false }) } })
+  assert.ok(more.body.endsWith('你最在意的是什么？'), more.body)
+  const onlyAsk = await play(rows, [ask('你最在意的是什么？', 'g1')], { input: { riskStreaming: true, independent: false, review,
+    previewProgress: () => ({ ready: true, answered: [], announce: true }) } })
+  assert.equal(onlyAsk.out.source, 'model')
+  assert.match(onlyAsk.body, /^我已经大致了解你的情况，现在已可以生成认知剖面/)
+  assert.equal(onlyAsk.sent.body.length, 1)
   const notYet = await play(rows, [answer('先别急着定。')], { input: { riskStreaming: true, review } })
   assert.doesNotMatch(notYet.sent.body[0].system, /认知剖面/)
 })

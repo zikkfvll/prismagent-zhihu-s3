@@ -3,8 +3,9 @@
 import type { Board, Node } from '../../../packages/contracts/src/decision'
 import type { P1BetaClient, P1OnlineMatter } from '../api/p1Adapter.ts'
 import { recallFocus } from '../api/recall.ts'
-import { profileDraft } from '../api/p1Profile.ts'
+import { profileConfig, profileDraft, profileEnough } from '../api/p1Profile.ts'
 import { betaEvents } from './betaStore.ts'
+import { profileProgress } from './betaProgress.ts'
 import { MaterialViewer, useBetaFlags, verdictLabels, type Rt } from './betaFeatures.ts'
 
 type Layer = Board['layers'][number]['kind']
@@ -124,10 +125,8 @@ export function BetaProfile({ React, H, matter, beta, go }: Props) {
   const [viewing, setViewing] = React.useState<{ id: string; version?: number; start?: number; end?: number } | null>(null)
   const state = (matter.p1Decision ?? {}) as DecisionState
   const gate = state.gate
-  // 进度条与对话页的完成度圆环同源（快照的 understanding）；门槛里的 progress 只在整理时刷新，会滞后。
-  // 整理后的门槛分（gate.progress）更高时以它为准，避免按钮已可用、进度条仍停在对话的分数。
-  const understanding = (matter as { understanding?: number }).understanding
-  const score = Math.max(0, Math.min(100, Math.round(Math.max(understanding ?? 0, gate && !gate.stale ? gate.progress : 0))))
+  // 结构配置只决定是否需要整理，不能提高本人对话的理解度。
+  const { score, ready } = profileProgress(matter.p1Progress, matter.understanding)
   const board = state.board
   const running = state.task && (!state.task.status || state.task.status === 'running') && state.task.purpose === 'profile'
   // 生成没跑完（模型输出不完整、被中断）时服务端给 partial 且没有剖面：要明说，别让按钮静默恢复。
@@ -150,15 +149,16 @@ export function BetaProfile({ React, H, matter, beta, go }: Props) {
     asks.assumption && code === 'assumptions' || asks.condition && code === 'variables'
   const missing = gate ? [...new Set([...gate.blockers, ...gate.missing])].filter(code => !covered(code)) : []
   const needAssumption = asks.assumption
-  const filled = (!asks.lean || !!lean) && asks.reasons.every(r => !!reasonText[r.id]?.trim()) && (!asks.condition || !!conditionText.trim())
-  // 到 60% 且需要的几句都已从对话带入或补齐：「生成认知剖面」一键先整理再生成，不用先手动点整理。
-  const oneClick = blocked && filled && score >= 60
-  const prepare = () => beta!.prepareProfile(matter.id, {
+  const input = {
     ...(assumption.trim() && { assumption: assumption.trim() }),
     ...(asks.lean && lean && { lean }),
     ...(asks.reasons.length && { reasons: Object.fromEntries(asks.reasons.map(r => [r.id, reasonText[r.id]?.trim() ?? '']).filter(([, t]) => t)) }),
     ...(asks.condition && conditionText.trim() && { condition: conditionText.trim() }),
-  })
+  }
+  // 理解度达到 60% 就能一键整理并生成；倾向、前提、各条理由都是可选，只有连一条理由都没有时才请本人补一句。
+  const enough = profileEnough(profileConfig(draft, input, () => 'preview'))
+  const canGenerate = ready && (gate?.ready || enough)
+  const prepare = () => beta!.prepareProfile(matter.id, input)
   const layers = order.map(kind => ({ kind, nodes: board?.layers.find(l => l.kind === kind)?.nodes ?? [] }))
   const current = layers.find(l => l.kind === active)!
   const disabled = !beta || flags.readonly || !!busy
@@ -174,18 +174,18 @@ export function BetaProfile({ React, H, matter, beta, go }: Props) {
       H('h2', null, gate?.stale ? '原话有更新，需要重新整理' : '生成前的准备'),
       H('div', { className: 'prism-progress', role: 'progressbar', 'aria-label': '认知完成度', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': score },
         H('i', { style: { width: score + '%' } })),
-      H('small', null, '认知完成度 ' + score + '% · ' + (score >= 60 ? '已经大致了解你，可以生成剖面；还没聊到的部分会在剖面里标「待补充」。' : '聊到 60% 就能生成剖面。')),
+      H('small', null, '认知完成度 ' + score + '% · ' + (ready ? '已经大致了解你，剖面里没聊到的部分会标「待补充」。' : score >= 60 ? '请先回到对话，说说你想做什么决定。' : '聊到 60% 就能生成剖面。')),
       draft.routes.length >= 2 && H('p', null, (routes.length >= 2 ? '已整理的路线：' : '对话里的路线：') + draft.routes.map(r => r.label).join('、')),
       draft.routes.length < 2 && H('p', null, '对话里还没有整理出两条路线。回到对话说说你在考虑哪几个选择，或去岔路实验室手动添加。'),
-      blocked && !filled && missing.length > 0 && H('ul', { className: 'prism-gap-list' }, missing.slice(0, 5).map(code => H('li', { key: code }, gapText(code, state)))),
+      blocked && !enough && missing.length > 0 && H('ul', { className: 'prism-gap-list' }, missing.slice(0, 5).map(code => H('li', { key: code }, gapText(code, state)))),
       asks.lean && H('fieldset', { className: 'prism-field prism-lean-field' },
-        H('legend', null, '你目前更倾向哪条路线？'),
+        H('legend', null, '你目前更倾向哪条路线？（可选）'),
         draft.leanHint && H('small', null, '你在对话里说过：「' + draft.leanHint.text + '」'),
         H('div', { className: 'prism-row prism-choice-row' }, [...draft.routes, { id: 'none', label: '还没有倾向' }].map(route =>
           H('label', { key: route.id, className: 'prism-choice' },
             H('input', { type: 'radio', name: 'prism-lean-' + matter.id, value: route.id, checked: lean === route.id,
               onChange: () => setLeanChoice(route.id) }), route.label)))),
-      asks.reasons.map(route => H('label', { key: route.id, className: 'prism-field' }, '你考虑「' + route.label + '」的理由是什么？（一句话）',
+      asks.reasons.map(route => H('label', { key: route.id, className: 'prism-field' }, '你考虑「' + route.label + '」的理由是什么？（可选，一句话）',
         H('input', { value: reasonText[route.id] ?? '', maxLength: 300, placeholder: '例如：离父母近，接送有人帮忙',
           onChange: (e: { target: HTMLInputElement }) => setReasonText({ ...reasonText, [route.id]: e.target.value }) }),
         draft.looseReasons.length > 0 && H('span', { className: 'prism-row prism-reason-chips' },
@@ -196,7 +196,7 @@ export function BetaProfile({ React, H, matter, beta, go }: Props) {
       needAssumption && H('label', { className: 'prism-field' }, '补充一句前提（可选）',
         H('input', { value: assumption, maxLength: 300, placeholder: '例如：家里一年内不需要我负担开销',
           onChange: (e: { target: HTMLInputElement }) => setAssumption(e.target.value) })),
-      asks.condition && H('label', { className: 'prism-field' }, '什么情况变了，你的选择就会跟着变？（一句话）',
+      asks.condition && H('label', { className: 'prism-field' }, '什么情况变了，你的选择就会跟着变？（可选，一句话）',
         H('input', { value: conditionText, maxLength: 100, placeholder: '例如：孩子能在北京正常入学',
           onChange: (e: { target: HTMLInputElement }) => setConditionText(e.target.value) })),
       H('div', { className: 'prism-row' },
@@ -204,10 +204,10 @@ export function BetaProfile({ React, H, matter, beta, go }: Props) {
           disabled: disabled || draft.routes.length < 2,
           onClick: () => act('prepare', prepare) },
           busy === 'prepare' ? '整理中…' : '从对话整理路线与理由'),
-        H('button', { type: 'button', className: 'primary', disabled: disabled || !(gate?.ready || oneClick) || !!running,
+        H('button', { type: 'button', className: 'primary', disabled: disabled || !canGenerate || !!running,
           onClick: () => act('run', async () => { if (!gate?.ready) await prepare(); await beta!.runProfile(matter.id) }) },
           busy === 'run' || running ? '正在生成…' : '生成认知剖面')),
-      blocked && !filled && H('small', { className: 'prism-profile-next' }, '目前还差上面这几句（每句一句话即可），补上就能生成。')),
+      ready && draft.routes.length >= 2 && !canGenerate && H('small', { className: 'prism-profile-next' }, '再补一句理由和一个会影响选择的条件，就能生成剖面。')),
     running && H('p', { className: 'prism-dock-note', role: 'status' }, H('i', { className: 'prism-dot', 'aria-hidden': true }),
       event?.type === 'decision' && event.step ? `正在生成剖面 · 第 ${event.step} 步` : '正在生成剖面…',
       state.task && H('button', { type: 'button', className: 'text-link', disabled: !!busy,

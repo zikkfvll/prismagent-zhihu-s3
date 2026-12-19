@@ -10,6 +10,7 @@ import type { ApiOptions } from '../src/routes/types.ts'
 import { base, command, enter, http, pathFor, stream, task } from '../testing/beta-http.ts'
 import { invite, isolated, origin } from '../testing/isolation.ts'
 import { plan } from '../testing/pressure.ts'
+import { seededUnderstandingModel } from '../testing/decisions.ts'
 import { linkedDecisions, scenes } from '../testing/linked-decisions.ts'
 
 const [first,second] = plan.erase.messages
@@ -336,12 +337,14 @@ test('hot close settles an actual in-flight task receipt without projecting the 
 
 test('duplicate and cancellation can pass an occupied visitor slot, then task starts share one persistent hourly cap',async t=>{
   const entered=latch(), release=latch()
+  const secondId=randomUUID()
   let calls=0
   const {post,send,server,env,flags,host,owner,root,get}=await fixture(t,{
     async beforeModel({lane}) {
       if (lane==='body') { entered.resolve(); await release.promise }
     },
-    modelFor({lane}) {
+    modelFor({lane,scope}) {
+      if (scope.matterId===secondId) return lane==='side' ? seededUnderstandingModel() : undefined
       if (lane==='body') return {
         async *generate() { calls++; throw new Error('unexpected_dispatch') },
         discardReasoning(){},
@@ -361,17 +364,21 @@ test('duplicate and cancellation can pass an occupied visitor slot, then task st
   } finally { release.resolve() }
   assert.deepEqual((await running).body,(await duplicate).body)
   assert.equal(calls,0)
-  const init=command('decision_init',0,{text:scenes[0].text,config:scenes[0].config})
-  const second=pathFor(randomUUID())
+  const second=pathFor(secondId)
   const sendAt=(host:string,body:unknown)=>http(host,second+'/commands',{...owner,body})
-  assert.equal((await sendAt(host,init)).status,200)
+  const latest=command('chat',1,{text:scenes[0].text})
+  const basis={messageId:latest.requestId,version:1}
+  for (const cmd of [command('chat',0,{text:'我只有七周，担心导师反馈不及时。'}),latest,
+    command('decision_configure',2,{config:{...scenes[0].config,basis}})]) {
+    assert.equal((await sendAt(host,cmd)).status,200)
+  }
   const job=task()
   const start=await send(job)
   assert.equal(start.status,'paused')
-  const decision=command('decision_run',1,{purpose:'profile',tier:'quick',funding:'team',approvedCostLimit:300_000})
+  const decision=command('decision_run',3,{purpose:'profile',tier:'quick',funding:'team',approvedCostLimit:300_000})
   const result=await sendAt(host,decision)
   assert.equal(result.status,200)
-  const denied=await sendAt(host,task())
+  const denied=await sendAt(host,task(3))
   assert.equal(denied.status,429)
   assert.ok(Number(denied.headers['retry-after'])>3500)
   assert.equal((await sendAt(host,decision)).status,200)
@@ -381,7 +388,7 @@ test('duplicate and cancellation can pass an occupied visitor slot, then task st
   await server.close()
   const restarted=await startApi({...env,...flags},0)
   try {
-    assert.equal((await sendAt(restarted.origin,task())).status,429)
+    assert.equal((await sendAt(restarted.origin,task(3))).status,429)
     assert.equal((await sendAt(restarted.origin,decision)).status,200)
     assert.equal((await http(restarted.origin,root,owner)).body.messages[0].text,'仍然可以手动修订')
   } finally { await restarted.close() }

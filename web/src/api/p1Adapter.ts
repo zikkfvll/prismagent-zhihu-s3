@@ -159,7 +159,7 @@ export interface P1Progress {
   missing: string[]
   reason?: string
   /** T2c：六个理解维度（决策问题与选项、约束与资源、在意/担心、倾向及理由、关键前提、不确定与盲区）。字段以后端为准，缺省时不展示。 */
-  dimensions?: { key?: string; id?: string; label?: string; name?: string; score?: number; known?: string[]; missing?: string[]; next?: string[] }[]
+  dimensions?: { key: string; label: string; score: number; level: number; evidence: number; points: string[] }[]
 }
 
 export interface P1DecisionRoute {

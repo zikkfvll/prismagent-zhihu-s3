@@ -85,7 +85,7 @@ async function localProxy(host, port) {
 
 /**
  * 起一套内测预览。env 覆盖项只用于本机验收（例如临时打开 FEATURE_DECISIONS 对照）。
- * 默认：MODEL_MODE=fake，FEATURE_* 全部不设（即关闭），P2_MAX_ACTIVE_CHATS=1，库 prism_p1_beta。
+ * 默认：MODEL_MODE=fake，FEATURE_* 全部不设（即关闭），P2_MAX_ACTIVE_CHATS=1，库 prism_p1_beta_ci。
  */
 export async function startBetaPreview({ dist, invites = 4, env: extra = {}, options = {} } = {}) {
   assert(dist && existsSync(join(dist, 'index.html')), '先构建内测页面：node scripts/beta/build-pages.mjs --out <dir>')
@@ -99,7 +99,7 @@ export async function startBetaPreview({ dist, invites = 4, env: extra = {}, opt
   const control = join(run, 'control.json')
   await writeFile(control, JSON.stringify({ enabled: true, version: 'v1', stage: invites === 0 ? 'public' : 'team', invites: codes.map(hash) }), { mode: 0o600 })
   const env = {
-    MODEL_MODE: 'fake', ZHIHU_MODE: 'fake', P2_ISOLATED: 'true', P1_DB_NAME: 'prism_p1_beta',
+    MODEL_MODE: 'fake', ZHIHU_MODE: 'fake', P2_ISOLATED: 'true', P1_DB_NAME: 'prism_p1_beta_ci',
     P1_DB_PORT: process.env.P1_DB_PORT ?? '33134', P2_CONTROL_FILE: control, P2_TRUSTED_PROXY: '127.0.0.1',
     P2_LEGACY_ORIGIN: 'https://legacy.prism.test', P2_MAX_ACTIVE_CHATS: '1', ...extra,
   }

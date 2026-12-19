@@ -29,11 +29,10 @@ for (const x of scenarios) {
     },beforeExpert:async name=>{calls.push(name)}})
     const m=f.matter()
     const routes=x.config.routes.map(r=>({...r,accepted:false}))
-    const initial=await m.init(x,{...x.config,routes,lean:null})
+    const {basis}=await m.initProfile(x,{...x.config,routes,lean:null})
     const run={...quick,purpose:'profile',pauseBeforeReview:true}
     assert.equal((await m.view()).gate.ready,false)
     assert.equal((await m.post(run)).status,409)
-    const basis={messageId:initial.requestId,version:1}
     await m.send({kind:'decision_configure',config:{...x.config,basis}})
     assert.equal((await m.view()).gate.ready,true)
     const material=await m.send({kind:'material_add',text:x.material})
@@ -107,7 +106,7 @@ for (const x of scenarios) {
 
 test('撤回材料后另批独立核查不能复活旧剖面，纯问答剖面不受无关授权影响',async t=>{
   const x=scenarios[0], f=await fixture(t), m=f.matter()
-  await m.init(x)
+  await m.initProfile(x)
   const add=()=>m.send({kind:'material_add',text:x.material})
   const revoke=(id:string)=>m.send({kind:'material_revoke',id})
   const first=await add()
@@ -136,7 +135,7 @@ test('暂停与反方审查中可标已阅，驳回主张后级联撤下选用�
   const hold=blocker()
   const f=await fixture(t,{async beforeExpert(role){if (role==='review') await hold.hold()}})
   const m=f.matter()
-  await m.init(scenarios[0])
+  await m.initProfile(scenarios[0])
   await m.send({...quick,purpose:'profile',pauseBeforeReview:true})
   const {board,task}=await m.view()
   assert.ok(board && task)

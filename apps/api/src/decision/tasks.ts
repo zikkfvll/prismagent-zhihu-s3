@@ -16,7 +16,11 @@ import { liveBilling, liveModel, liveModelId, liveQuote } from '../adapters/live
 import { modelCredential } from '../model-access.ts'
 import { queuedSlot } from './queue.ts'
 import { materialsCurrent, temporarySources, withResearch } from './research.ts'
-import type { TaskContext, Options } from './types.ts'
+import { history } from '../routes/history.ts'
+import { projectLedger } from '../routes/ledger.ts'
+import { type TaskContext, type Options } from './types.ts'
+import { features } from '../routes/types.ts'
+import { read as readMatter } from '../routes/store.ts'
 
 const clock = {now:Date.now,sleep:(ms:number,signal:AbortSignal)=>delay(ms,undefined,{signal})}
 const fakePrice = {version:'local-1',period:'fake',miss:100,hit:2,output:400}
@@ -78,14 +82,28 @@ type Start = Extract<DecisionCommand,{kind:'decision_run'|'decision_resume'}>
 export interface Work {
   run:RunRecord, roles:Role[], approval?:Research, pause?:boolean
 }
-// 尝试限流前先挡掉未满足的前置条件；新任务落库时在本人锁内重验。
-export function preflight(env:NodeJS.ProcessEnv,scope:Scope,repo:DecisionRepository,c:Extract<Start,{kind:'decision_run'}>) {
+// 在当前事务内投影本人对话，不能用配置的结构分代替理解度。
+async function canGenerateProfile(ctx:TaskContext, repo:DecisionRepository, env:NodeJS.ProcessEnv) {
+  const config = repo.state?.config ?? null
+  if (!config?.basis) return false
+  const status = gate(ctx.scope, config, repo.latest)
+  if (status.stale) return false
+  const {progress} = await repo.read(async db => {
+    const local = {db, session:ctx.session, scope:ctx.scope}
+    const matter = await readMatter(local)
+    const {dialogue} = await history(local, matter, features(env), env.FEATURE_CLAIM_CHECK === 'true')
+    return projectLedger(local, matter, dialogue)
+  })
+  return profileReady(config, status, progress.ready)
+}
+
+export async function preflight(env:NodeJS.ProcessEnv,ctx:TaskContext,repo:DecisionRepository,c:Extract<Start,{kind:'decision_run'}>) {
   const s=requireState(repo.state)
-  const status=gate(scope,requireState(s.config),repo.latest)
-  requireState(repo.version===c.expectedVersion && !status.stale)
+  requireState(repo.version===c.expectedVersion)
   const approval='research' in c ? c.research:undefined
   requireFeature(env,!!approval)
-  if (c.purpose==='profile') requireState(profileReady(s.config,status))
+  if (c.purpose==='profile') requireState(await canGenerateProfile(ctx,repo,env))
+  else requireState(!gate(ctx.scope,requireState(s.config),repo.latest).stale)
   if (c.purpose==='experiment') requireState(s.scenarios.some(x=>x.id===c.scenarioId && canExplain(x)))
   if (c.purpose==='changes') requireState(s.comparison?.id===c.comparisonId && s.comparison.diffs.length)
   return approval
@@ -108,21 +126,21 @@ function compatible(env:NodeJS.ProcessEnv,run:RunRecord,job:NonNullable<Decision
   return true
 }
 
-export async function start(env:NodeJS.ProcessEnv,scope:Scope,repo:DecisionRepository,s:DecisionRecord,c:Start):Promise<Work> {
+export async function start(env:NodeJS.ProcessEnv,ctx:TaskContext,repo:DecisionRepository,s:DecisionRecord,c:Start):Promise<Work> {
+  const {scope}=ctx
   if (c.kind==='decision_resume') {
-    const status = gate(scope,requireState(s.config),repo.latest)
     const job=requireState(s.job)
     const run=await repo.runs.get(scope,c.runId)
     const roles=rolesFor(job.purpose,run.plan.length===3)
     requireFeature(env,roles.includes('research'))
-    if (!job.pause || job.purpose!=='profile' || s.board?.runId!==c.runId || !typedBoard(s.board) || !profileReady(s.config,status) ||
+    if (!job.pause || job.purpose!=='profile' || s.board?.runId!==c.runId || !typedBoard(s.board) || !await canGenerateProfile(ctx,repo,env) ||
       run.status!=='paused' || run.step!==roles.length || run.version!==c.runVersion ||
       run.pause?.runVersion!==run.version || run.pause.protocolHash!==pinOf(run)?.protocolHash ||
       !compatible(env,run,job,roles) || !await materialsCurrent(repo,scope,c.runId)) throw new Error('conflict')
     job.requestId=c.requestId
     return {run:await repo.runs.resume(target(run),c.requestId,randomUUID(),lease),roles}
   }
-  const approval=preflight(env,scope,repo,c)
+  const approval=await preflight(env,ctx,repo,c)
   if (approval && !await materialsCurrent(repo,scope,approval)) throw new Error('permission')
   const roles = rolesFor(c.purpose,!!approval)
   const profile={mode:'task',tier:c.tier,funding:c.funding} as RunProfile
@@ -241,7 +259,8 @@ export function tasks(env:NodeJS.ProcessEnv,options:Options) {
     async function current(beforeDispatch?:WriteGuard) {
       check()
       await withDecision(db,session,scope,options,async repo=>{
-        await accepted(repo,run,approval)
+        const state=await accepted(repo,run,approval)
+        if (beforeDispatch && state.job?.purpose==='profile') requireState(await canGenerateProfile(ctx,repo,env))
         // 在核对材料后再凭预留回执续租。数据库复核当前代次、持有者和活动总时限，
         // 已过期不能续租，任务总时限与材料授权期限也不会延长。
         if (beforeDispatch) await repo.runs.renew(beforeDispatch,lease)
@@ -375,12 +394,13 @@ export function tasks(env:NodeJS.ProcessEnv,options:Options) {
         if (!(error instanceof Error && ['read_only','permission'].includes(error.message))) throw error
         writable=false
       }
+      const profileAllowed = (role==='profile' || role==='review') && await canGenerateProfile(ctx,repo,env)
       const permitted=writable && job && compatible(env,run,job,roles) && enabled(env) && env.FEATURE_TASK_MODE==='true' &&
         (!roles.includes('research') || env.FEATURE_RETRIEVAL_CHAT==='true') &&
         run.matterVersion===repo.version && run.grantVersion===repo.grantVersion &&
         !run.budget.frozen && !pending.length && !run.latest && !run.budget.money.pending && !run.budget.money.reserved &&
-        (role==='profile' && roles.length===2 && profileReady(s.config,gate(scope,s.config,repo.latest)) ||
-         role==='review' && s.board?.runId===runId && typedBoard(s.board) && profileReady(s.config,gate(scope,s.config,repo.latest)) &&
+        (role==='profile' && roles.length===2 && profileAllowed ||
+         role==='review' && s.board?.runId===runId && typedBoard(s.board) && profileAllowed &&
           await materialsCurrent(repo,scope,runId) ||
          role==='experiment' && s.scenarios.some(x=>x.id===job.targetId && canExplain(x)) ||
          role==='changes' && s.comparison?.runId===runId && s.comparison.authorized && s.comparison.id===job.targetId)

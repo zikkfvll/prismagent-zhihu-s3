@@ -81,7 +81,7 @@ test('准备卡补齐倾向、两句理由、前提和一个条件后：通过�
 
 test('缺一项就仍不 ready：不填条件时 gate 报 variables，不填倾向时报 lean', async () => {
   for (const [input, code] of [
-    [{ lean: 'bbbb2222', assumption: '爸妈能帮忙', reasons: { aaaa1111: '教育资源好', bbbb2222: '不折腾' } }, 'variables'],
+    [{ lean: 'bbbb2222', reasons: { aaaa1111: '教育资源好', bbbb2222: '不折腾' } }, 'variables'],
     [{ assumption: '爸妈能帮忙', reasons: { aaaa1111: '教育资源好', bbbb2222: '不折腾' }, condition: '能正常入学' }, 'lean'],
   ]) {
     const s = server(snap)
@@ -114,4 +114,18 @@ test('账本已关联路线的倾向、理由与条件直接带入，不必再�
   assert.deepEqual(config.conditions[0].reasonIds, ['old', 'rs-2'])
   const g = gate(scope, { ...config, routes: config.routes.map(({ lean: _l, ...r }) => r), basis: { messageId: 'u3', version: 1 } }, latest)
   assert.equal(g.ready, true, JSON.stringify(g))
+})
+
+test('只靠对话原话就能凑出最小结构：缺倾向、前提和另一条路线的理由也能生成；完全没有理由时不能', async () => {
+  const { profileEnough } = await import('../src/api/p1Profile.ts')
+  const { profileReady } = await import('../../packages/capabilities/decision/src/index.ts')
+  const said = { ...ledger, facts: [...ledger.facts, { id: 'f-limit', slot: 'limit', text: '家庭年收入会降到20万', status: 'confirmed' }] }
+  const s = server({ ...snap, ledger: said })
+  await createP1AdapterClient({ fetch: s.fetch }).beta.prepareProfile('m1', {})
+  const { config } = parseDecision(s.calls.find(c => c.body?.kind === 'decision_configure').body)
+  assert.deepEqual(config.reasons.map(r => [r.routeId, r.text]), [['bbbb2222', '怕孩子在北京上学太折腾']])
+  assert.equal(config.conditions[0].label, '「家庭年收入会降到20万」')
+  assert.equal(config.lean, null)
+  assert.equal(profileReady(config, gate(scope, config, latest), true), true)
+  assert.equal(profileEnough(profileConfig(profileDraft({ ...said, reasons: [] }, null), {}, () => 'n')), false)
 })

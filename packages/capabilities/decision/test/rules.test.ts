@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import type { Config, Version } from '@prism/contracts/decision'
-import { adjust, blank, calculate, compare, configure, freeze, gate, parseDecision, undo } from '../src/index.ts'
+import { adjust, blank, calculate, compare, configure, freeze, gate, parseDecision, profileReady, undo } from '../src/index.ts'
 
 const raw = readFileSync(new URL('../../../../eval/fixtures/phase2/decisions.json',import.meta.url))
 assert.equal(createHash('sha256').update(raw).digest('hex'),'140bebc21a0410dbf43aac3163f0bdf89b768542e3a53c7c69b76c65468dfb48')
@@ -62,6 +62,26 @@ for (const {id,config,expectedWeeks} of scenarios) {
     assert.equal(first.draft.stance,'暂缓')
   })
 }
+test('剖面生成同时要求算法 B 理解度达到 60%，结构门槛不能单独放行',()=>{
+  const config = scenarios[0].config
+  const current = {...config,basis:{messageId:msg.id,version:msg.version}}
+  const status = gate(scope,current,msg)
+  assert.equal(status.ready,true)
+  assert.equal(profileReady(current,status,false),false)
+  assert.equal(profileReady(current,status,true),true)
+})
+test('理解度达标后，缺倾向、前提或某条路线的理由仍可生成；没有可挂理由的条件或原话过期则不可',()=>{
+  const config = scenarios[0].config, kept = config.conditions[0].reasonIds[0]
+  const sparse = {...config,basis:{messageId:msg.id,version:msg.version},lean:null,assumption:'',
+    reasons:config.reasons.filter(r=>r.id===kept),conditions:[{...config.conditions[0],reasonIds:[kept]}]}
+  const status = gate(scope,sparse,msg)
+  assert.equal(status.ready,false)
+  assert.equal(profileReady(sparse,status,true),true)
+  assert.equal(profileReady(sparse,status,false),false)
+  assert.equal(profileReady({...sparse,conditions:[]},status,true),false)
+  assert.equal(profileReady(sparse,{...status,stale:true},true),false)
+})
+
 test('命令只接受结构明确的本人输入',()=>{
   const config = scenarios[0].config
   const valid = {kind:'decision_init',config,text:'开始',topic:1,expectedVersion:0,requestId:'x'}

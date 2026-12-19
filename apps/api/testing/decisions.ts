@@ -6,6 +6,7 @@ import { sql } from 'kysely'
 import type { Config, Decision, DecisionReceipt, Draft, Job } from '@prism/contracts/decision'
 import { connect, migrateDecision, type Db } from '@prism/db'
 import { migrateRetrieval } from '@prism/retrieval'
+import type { Model } from '@prism/model'
 import type { FakeOptions } from '@prism/search-mcp'
 import { decisionOptions } from '../src/decision/index.ts'
 import type { Options } from '../src/decision/types.ts'
@@ -27,13 +28,37 @@ export function provider(id:'alpha'|'beta',text:string,respond?:FakeOptions['res
     addresses:['1.1.1.1'],robots:'allow' as const}],respond}
 }
 
+// split 时把一条消息按句号拆成两段原话，一轮就有两份不重叠的证据。
+export function seededUnderstandingModel(split=false):Model {
+  return {
+    async *generate(req) {
+      const payload=JSON.parse(req.messages[0].content) as {user_messages:{ref:string,text:string}[]}
+      const current=payload.user_messages.at(-1)
+      if (!current) throw new Error('missing_user_message')
+      const quotes=split ? current.text.split('。').filter(Boolean).slice(0,2) : [current.text]
+      const coverage=quotes.flatMap(q=>['p','c','v','l','a','u'].map(dim=>[dim,3,current.ref,q,q.slice(0,14)]))
+      yield {type:'text_delta' as const,text:JSON.stringify({boundaries:{corrections:[],refusals:[],reopened:[],stop_asking:false},ops:[],cov:coverage})}
+      yield {type:'usage' as const,providerRequestId:randomUUID(),usage:{inputMissTokens:40,inputHitTokens:0,outputTokens:20}}
+      yield {type:'done' as const,stopReason:'stop' as const}
+    },
+    discardReasoning() {},
+  }
+}
+
 export async function fixture(t:TestContext,overrides:Options={},extra:ApiOptions={}) {
   const env:NodeJS.ProcessEnv={...process.env,FEATURE_DECISIONS:'true',FEATURE_TASK_MODE:'true',
     FEATURE_RETRIEVAL_CHAT:'true',FEATURE_CLAIM_CHECK:'true',FEATURE_MEMORY_CHAT:'false'}
   const db=connect()
   try {await migrateDecision(db);await migrateRetrieval(db)}
   finally {await db.destroy()}
-  const open=()=>startApi(env,0,{...decisionOptions(env,overrides),...extra})
+  const open=()=>startApi(env,0,{
+    ...decisionOptions(env,overrides),
+    modelFor:({lane})=>lane==='side' ? seededUnderstandingModel() : undefined,
+    ...extra,
+    // 决策任务的故障注入不作用于准备账本的聊天。
+    safety:extra.safety?.reserve ? {...extra.safety,reserve:input=>input.profile.mode==='task'
+      ? extra.safety!.reserve!(input) : Promise.resolve(()=>{})} : extra.safety,
+  })
   let api=await open()
   t.after(()=>api.close())
   const session=async()=>{
@@ -61,9 +86,22 @@ export async function fixture(t:TestContext,overrides:Options={},extra:ApiOption
       if (!('kind' in cmd && cmd.kind==='material_add')) version=Math.max(version,receipt.version ?? 0)
       return receipt
     }
-    return {id,get,post,send,snapshot,version:()=>version,
+    const chat=async(text:string)=>{
+      const messageId=randomUUID()
+      await send({kind:'chat',requestId:messageId,text})
+      const {progress}=await snapshot()
+      return {basis:{messageId,version:1},progress}
+    }
+    return {id,get,post,send,snapshot,chat,version:()=>version,
       view:async():Promise<Decision>=>(await snapshot()).extensions.decision,
       init:(x:Case,config:Config=x.config)=>send({kind:'decision_init',text:x.text,config}),
+      initProfile:async(x:Case,config:Config=x.config)=>{
+        const first=await chat(`我只有${x.config.weekLimit}周，担心${x.config.conditions[0].label}会影响进度。`)
+        const {basis,progress}=await chat(x.text)
+        assert.ok(progress.ready && progress.understanding>=60)
+        await send({kind:'decision_configure',config:{...config,basis}})
+        return {basis,first:first.basis}
+      },
     }
   }
   const peer=async()=>{

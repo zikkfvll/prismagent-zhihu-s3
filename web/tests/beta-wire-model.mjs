@@ -34,7 +34,18 @@ export function ledgerModelFor(ctx) {
     async *generate(req, signal, first) {
       let content = {}
       try { content = JSON.parse(req.messages[0].content) } catch { /* 空账本 */ }
-      const body = { boundaries: { corrections: [], refusals: [], reopened: [], stop_asking: false }, ops: sideOps(content) }
+      const latest = content.user_messages?.at(-1)
+      const cov = []
+      // 两轮本人原话分别覆盖六个维度，账本负责逐字核验与计分。
+      for (const [dim, phrases] of Object.entries({
+        p: ['读研还是直接工作', '先就业还是继续读研'], c: ['预算只有三万元', '每月生活费两千元'],
+        v: ['我看重学习机会', '我也在意独立生活'], l: ['我更倾向读研', '我还是想先读研'],
+        a: ['前提是有奖学金', '家里能支持两年'], u: ['不确定能否录取', '导师名额还没定'],
+      })) {
+        const quote = phrases.find(text => latest?.text.includes(text))
+        if (quote) cov.push([dim, 3, latest.ref, quote, quote])
+      }
+      const body = { boundaries: { corrections: [], refusals: [], reopened: [], stop_asking: false }, ops: sideOps(content), cov }
       yield* fakeModel([{ events: [{ type: 'text_delta', text: JSON.stringify(body) }, usage(), { type: 'done', stopReason: 'stop' }] }])
         .generate(req, signal, first)
     },

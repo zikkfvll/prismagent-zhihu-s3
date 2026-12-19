@@ -104,7 +104,7 @@ export function decisionOptions(env:NodeJS.ProcessEnv,options:Options={}) {
             (active.matterVersion!==r.version || active.grantVersion!==r.grantVersion ||
             s.board?.runId===active.runId && !typedBoard(s.board) ||
             !await materialsCurrent(r,ctx.scope,active.runId))) await cancelRun(active)
-        work=await start(env,ctx.scope,r,s,c)
+        work=await start(env,ctx,r,s,c)
         out.runId=work.run.runId
         out.status='running'
         await r.save(s)
@@ -140,7 +140,7 @@ export function decisionOptions(env:NodeJS.ProcessEnv,options:Options={}) {
     command,ownsTask,recoverTask:worker.recover,abort:worker.abort,
     replay:(ctx:CommandContext)=>access(ctx,async r=>{
       const c=parse(ctx), old=await previous(r,c,ctx)
-      if (!old && c.kind==='decision_run') preflight(env,ctx.scope,r,c)
+      if (!old && c.kind==='decision_run') await preflight(env,ctx,r,c)
       return old
     }),
     snapshot:(ctx:Context)=>access(ctx,async r=>({decision:await snapshot(env,ctx,r)})),

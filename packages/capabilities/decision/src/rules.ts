@@ -48,14 +48,14 @@ export function gate(scope:Scope, c:Config|null, message?:{id:string,version:num
   return {ready:ready && !missing.length && progress >= 60,progress,blockers,missing,stale}
 }
 
-export function profileReady(c:Config|null, status:Decision['gate']) {
-  if (!c || status.stale || status.progress < 60 || status.blockers.length) return false
-  const accepted = c.routes.filter(r => r.accepted)
-  if (accepted.length < 2) return false
-  const reasons = c.reasons.filter(r => accepted.some(route => route.id === r.routeId))
-  if (accepted.some(route => !reasons.some(reason => reason.routeId === route.id && reason.text.trim()))) return false
-  // 剖面可以缺少前提，但至少要有一条能落到理由的条件，才能生成可核查的后三层。
-  return c.conditions.some(condition => condition.reasonIds.some(id => reasons.some(reason => reason.id === id)))
+// 理解度达到 60% 就能生成。这里只留剖面成图所需的最小结构：两条路线，加一条挂着理由的条件。
+// 倾向、前提、每条路线各自的理由都可以缺，缺的在剖面里标「待补充」。
+export function profileReady(c:Config|null, status:Pick<Decision['gate'],'stale'>, understandingReady:boolean) {
+  if (!understandingReady || !c?.basis || status.stale) return false
+  const accepted = new Set(c.routes.filter(r => r.accepted).map(r => r.id))
+  if (accepted.size < 2) return false
+  const reasons = new Set(c.reasons.filter(r => accepted.has(r.routeId) && r.text.trim()).map(r => r.id))
+  return c.conditions.some(x => x.reasonIds.some(id => reasons.has(id)))
 }
 
 // 试算不把 null 变成 0，也不将没有登记的影响当成“无影响”。

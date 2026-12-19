@@ -52,6 +52,40 @@ test('未获准的查询、越权材料、未知平台不外发；摘要只作�
   assert.deepEqual([search,reads],[2,1])
 })
 
+test('结构完整但理解度不足，重复原话不能解锁剖面',async t=>{
+  const calls:string[]=[]
+  const f=await fixture(t,{async beforeExpert(role){calls.push(role)}})
+  const m=f.matter()
+  const first=await m.chat(x.text)
+  const {basis,progress}=await m.chat(x.text)
+  assert.equal(progress.understanding,first.progress.understanding)
+  assert.ok(progress.understanding>0 && progress.understanding<60)
+  await m.send({kind:'decision_configure',config:{...x.config,basis}})
+  assert.equal((await m.view()).gate.ready,true)
+  assert.equal((await m.post({...quick,purpose:'profile'})).status,409)
+  assert.deepEqual(calls,[])
+  assert.equal((await m.view()).task,undefined)
+})
+
+test('理解达标但缺前提，剖面显示待补充，严格门槛仍关闭',async t=>{
+  const m=(await fixture(t)).matter()
+  await m.initProfile(x,{...x.config,assumption:''})
+  assert.equal((await m.send({...quick,purpose:'profile'})).status,'done')
+  const state=await m.view()
+  assert.equal(state.gate.ready,false)
+  assert.equal(state.board?.layers[1].nodes[0].text,'关键前提：待补充')
+})
+
+test('撤回较早证据后，最新配置未过期也必须重新达到理解度门槛',async t=>{
+  const m=(await fixture(t)).matter()
+  const {first}=await m.initProfile(x)
+  await m.send({kind:'edit',messageId:first.messageId,sourceVersion:first.version,text:'撤回之前的时间限制。'})
+  const snap=await m.snapshot()
+  assert.equal(snap.extensions.decision.gate.ready,true)
+  assert.ok(snap.progress.understanding<60 && !snap.progress.ready)
+  assert.equal((await m.post({...quick,purpose:'profile'})).status,409)
+})
+
 for (const search of [false,true]) {
   test((search?'MCP':'模型')+' 首次槽位拒绝保留重试提示与零费用终态，不留活动槽',async t=>{
     let dispatch=0,reservations=0
@@ -63,7 +97,8 @@ for (const search of [false,true]) {
       throw Object.assign(new Error(status===429?'rate_limited':'read_only'),{statusCode:status,retryAfter:7})
     }}})
     const m=f.matter()
-    await m.init(x)
+    if (search) await m.init(x)
+    else await m.initProfile(x)
     const cmd={...quick,requestId:randomUUID(),...search?{purpose:'research',research:approval}:{purpose:'profile'}}
     const denied=await m.post(cmd)
     assert.equal(denied.status,status)
@@ -88,7 +123,8 @@ for (const search of [false,true]) {
         if (rows.length) throw Object.assign(new Error('read_only'),{statusCode:503})
       }})
     const m=f.matter()
-    await m.init(x)
+    if (search) await m.init(x)
+    else await m.initProfile(x)
     const cmd=search?{...quick,purpose:'research',research:approval}:{...quick,purpose:'profile'}
     const result=await m.send(cmd)
     armed=false
@@ -108,7 +144,7 @@ test('热关闭阻止新专家和迟到剖面，旧试算与账目可读',async 
   let attempts=0
   const f=await fixture(t,{async beforeExpert(){attempts++;await pause.hold()}})
   const m=f.matter()
-  await m.init(x)
+  await m.initProfile(x)
   await m.send({kind:'decision_freeze'})
   const plan={...quick,purpose:'profile'}
   const running=m.send(plan)
@@ -175,7 +211,7 @@ for (const phase of ['review','paused','done']) {
     const pause=blocker()
     const f=await fixture(t,{async beforeExpert(role){if (phase==='review' && role==='review') await pause.hold()}})
     const m=f.matter()
-    await m.init(x)
+    await m.initProfile(x)
     const material=await m.send({kind:'material_add',text:x.material})
     const research={...approval,sites:[],materials:[material]}
     const running=m.send({...quick,purpose:'profile',research,pauseBeforeReview:phase==='paused'})
@@ -214,7 +250,7 @@ test('预留后派发滑窗拒绝，答复 429 和重试时间，零用量入账
     })},
   }})
   const m=f.matter()
-  await m.init(x)
+  await m.initProfile(x)
   const cmd={...quick,purpose:'profile',requestId:randomUUID()}
   const denied=await m.post(cmd)
   assert.equal(denied.status,429)

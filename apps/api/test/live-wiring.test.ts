@@ -12,6 +12,7 @@ import { serve } from '../src/serve.ts'
 import { startApi } from '../src/start.ts'
 import { base, command, enter, http, pathFor } from '../testing/beta-http.ts'
 import { rehearsal } from '../testing/isolation.ts'
+import { seededUnderstandingModel } from '../testing/decisions.ts'
 import { scenes } from '../testing/linked-decisions.ts'
 
 test('providerConfig 与 maxActiveChats 校验：默认 fake，live 必须带密钥且不回显', () => {
@@ -130,26 +131,26 @@ test('MODEL_MODE=live 放行手动决策命令、阻断模型专家、注入模�
   const entered = new Promise<void>(r => { resolveEntered = r })
   const release = new Promise<void>(r => { resolveRelease = r })
   let heldOnce = false
+  let holdChat = false
   const lanes: string[] = []
   const usage = () => ({ type: 'usage' as const, providerRequestId: randomUUID(), usage: { inputMissTokens: 50, inputHitTokens: 0, outputTokens: 15 } })
   const api = await startApi(env, 0, {
     decision: { expertModel: role => offlineModel(role, {}) },
     async beforeModel(ctx) {
       lanes.push(ctx.lane)
-      if (ctx.lane === 'body' && !heldOnce) {
+      if (ctx.lane === 'body' && holdChat && !heldOnce) {
         heldOnce = true
         resolveEntered()
         await release
       }
     },
     modelFor(ctx) {
-      if (ctx.lane === 'side') {
-        return fakeModel([{ events: [{ type: 'text_delta', text: JSON.stringify({ boundaries: { corrections: [], refusals: [], reopened: [], stop_asking: false }, ops: [] }) }, usage(), { type: 'done', stopReason: 'stop' }] }])
-      }
+      if (ctx.lane === 'side') return seededUnderstandingModel(true)
       if (ctx.lane === 'guard') {
-        return fakeModel([{ events: [{ type: 'text_delta', text: JSON.stringify({ s: [], q: { st: 0, sr: 'ok', rf: 0, rr: 'ok', ot: 1, na: 1, qr: 'ok' }, fq: null, ro: [] }) }, usage(), { type: 'done', stopReason: 'stop' }] }])
+        return fakeModel(Array.from({ length: 3 }, () => ({ events: [{ type: 'text_delta' as const, text: JSON.stringify({ s: [], q: { st: 0, sr: 'ok', rf: 0, rr: 'ok', ot: 1, na: 1, qr: 'ok' }, fq: null, ro: [] }) }, usage(), { type: 'done' as const, stopReason: 'stop' as const }] })))
       }
-      return fakeModel([{ events: [{ type: 'tool_call', index: 0, callId: randomUUID(), name: 'ask_user', argsJson: JSON.stringify({ target: 'g1', segments: [], question: '你最看重哪一点？' }) }, usage(), { type: 'done', stopReason: 'tool_calls' }] }])
+      // 本人已经答过预选的缺口时会换题再问一次，同一条车道可能连续调用。
+      return fakeModel(Array.from({ length: 3 }, () => ({ events: [{ type: 'tool_call' as const, index: 0, callId: randomUUID(), name: 'ask_user', argsJson: JSON.stringify({ target: 'g1', segments: [], question: '你最看重哪一点？' }) }, usage(), { type: 'done' as const, stopReason: 'tool_calls' as const }] })))
     },
   })
   t.after(() => api.close())
@@ -168,19 +169,25 @@ test('MODEL_MODE=live 放行手动决策命令、阻断模型专家、注入模�
   const { text, config } = scenes[0]
   const initRes = await http(api.origin, decPath + '/commands', { ...guestA, body: command('decision_init', 0, { text, config }) })
   assert.equal(initRes.status, 200, initRes.body?.error)
+  const latestId=randomUUID()
+  const seeded=await http(api.origin,decPath+'/commands',{...guestA,body:command('chat',1,{requestId:latestId,text:'我只有七周。担心导师反馈不及时。'})})
+  assert.equal(seeded.status,200,seeded.body?.error)
   const snap = await http(api.origin, decPath, guestA)
   assert.equal(snap.status, 200)
+  assert.ok(snap.body.progress.understanding>=60 && snap.body.progress.ready)
+  const configured=await http(api.origin,decPath+'/commands',{...guestA,body:command('decision_configure',snap.body.version,{config:{...config,basis:{messageId:latestId,version:1}}})})
+  assert.equal(configured.status,200,configured.body?.error)
   assert.equal(snap.body.extensions.decision.enabled, true)
   const runRes = await http(api.origin, decPath + '/commands', {
     ...guestA,
-    body: command('decision_run', 1, { purpose: 'profile', tier: 'quick', funding: 'team', approvedCostLimit: 200_000 }),
+    body: command('decision_run', configured.body.version, { purpose: 'profile', tier: 'quick', funding: 'team', approvedCostLimit: 200_000 }),
   })
   assert.equal(runRes.status, 200, runRes.body?.error)
   assert.equal(runRes.body.status, 'done')
   const afterProfile = await http(api.origin, decPath, guestA)
   assert.equal(afterProfile.body.extensions.decision.board.layers.length, 5)
-
   // 1 并发：guestA 对话在途时，guestB 的对话收到 429，/api/internal/drain 报告 activeChats=1
+  holdChat=true
   const chatA = http(api.origin, pathFor(randomUUID()) + '/commands', {
     ...guestA,
     body: command('chat', 0, { text: '先读研还是先工作？' }),

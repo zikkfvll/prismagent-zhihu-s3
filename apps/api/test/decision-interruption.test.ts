@@ -13,7 +13,7 @@ for (const x of scenarios) {
       if (name==='review') await pause.hold()
     }},{safety:{async reserve() {inflight++;return ()=>{inflight--}}}})
     const m=f.matter()
-    await m.init(x)
+    await m.initProfile(x)
     const run={...quick,purpose:'profile',requestId:randomUUID()}
     const first=m.send(run)
     await pause.started
@@ -51,8 +51,7 @@ for (const x of scenarios) {
     const seen:string[]=[]
     const f=await fixture(t,{async beforeExpert(role){seen.push(role)}})
     const m=f.matter()
-    const opened=await m.init(x)
-    const basis={messageId:opened.requestId,version:1}
+    const {basis}=await m.initProfile(x)
     const plan={...quick,purpose:'profile'}
     await m.send(plan)
     const board=(await m.view()).board!
@@ -124,7 +123,7 @@ test('失联运行过租约后扫尾释放活动槽；原尝试晚到仅补票',
   const pause=blocker(), proposed:string[]=[]
   const f=await fixture(t,{beforeExpert:async name=>{proposed.push(name);await pause.hold()}})
   const m=f.matter()
-  await m.init(scenarios[0])
+  await m.initProfile(scenarios[0])
   const cmd={...quick,purpose:'profile',requestId:randomUUID()}
   const pending=m.send(cmd)
   await pause.started
@@ -152,7 +151,7 @@ test('跨 API 取消当场定稿回执，原执行者晚到不再交付临时原
   const f=await fixture(t,{providers:{alpha:provider('alpha',x.web[0])},
     async beforeExpert(name){if (name==='review') await hold.hold()}})
   const peer=await f.peer(), cookie=await f.session(), m=f.matter(randomUUID(),cookie)
-  await m.init(x)
+  await m.initProfile(x)
   const research={query:x.query,approved:true,sites:['alpha.example'],materials:[]}
   const cmd={...quick,purpose:'profile',requestId:randomUUID(),research}
   const running=m.send(cmd)
