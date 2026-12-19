@@ -15,6 +15,7 @@ import { sql } from 'kysely'
 import { startApi } from '../../apps/api/src/start.ts'
 import { migrateIsolation } from '../../apps/api/src/isolation/index.ts'
 import { directory } from '../../apps/api/testing/isolation.ts'
+import { seededUnderstandingModel } from '../../apps/api/testing/decisions.ts'
 import { pagesHandler } from './p1-preview.mjs'
 
 const root = join(import.meta.dirname, '../..')
@@ -156,7 +157,11 @@ async function startPreview(browser) {
   }
 
   async function start() {
-    api = await startApi(env, 0, { decision: { beforeExpert: faults.beforeExpert, providers } })
+    api = await startApi(env, 0, {
+      decision: { beforeExpert: faults.beforeExpert, providers },
+      // 剖面按理解度放行。旁路模型只为本人原话产出覆盖证据，账本照常逐字核验与计分。
+      modelFor: ({ lane }) => lane === 'side' ? seededUnderstandingModel() : undefined,
+    })
     serve = pagesHandler({
       port: Number(new URL(api.origin).port),
       proxyHeaders: request => ({

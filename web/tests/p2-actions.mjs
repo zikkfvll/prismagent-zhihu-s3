@@ -63,6 +63,17 @@ export function actions({ page, preview, viewport, scene, caseId }) {
     assert.equal(reply.version, (await read()).version)
     return reply
   }
+  // 剖面须先有对话形成的理解度。两轮原话后再确认配置，配置以第二轮为依据。
+  const converse = async (config = scene.config, requestId = randomUUID()) => {
+    matterId = randomUUID()
+    resources.add(matterId)
+    const text = '我只有' + scene.config.weekLimit + '周，担心' + scene.config.conditions[0].label + '会影响进度。'
+    await send({ kind: 'chat', topic: 1, expectedVersion: 0, requestId: randomUUID(), text })
+    const { topic, version } = await read()
+    await send({ kind: 'chat', topic, expectedVersion: version, requestId, text: scene.text })
+    assert((await read()).progress.understanding >= 60)
+    await seed('decision_configure', { config: { ...config, basis: { messageId: requestId, version: 1 } } })
+  }
   const init = async (config = scene.config) => {
     matterId = randomUUID()
     resources.add(matterId)
@@ -160,7 +171,7 @@ export function actions({ page, preview, viewport, scene, caseId }) {
     return state
   }
   return {
-    page, scene, viewport, preview, open, layout, init, read, seed, send, trigger, act, start, shown, interrupt, writeDraft,
+    page, scene, viewport, preview, open, layout, init, converse, read, seed, send, trigger, act, start, shown, interrupt, writeDraft,
     matter, resources, activate, id: () => matterId, writes: () => writes,
     follow() { matterId = new URL(page.url()).hash.split('/')[2]; assert(matterId); resources.add(matterId) },
   }

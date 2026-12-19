@@ -49,9 +49,10 @@ export async function manual(repo:DecisionRepository,s:DecisionRecord,c:Manual,s
   if (!repo.version) throw new Error('not_found')
   if (c.kind==='decision_configure') {
     requireState(!gate(scope,c.config,repo.latest).stale)
-    configure(s,c.config)
-    delete s.boardGrant
-    delete s.researchGrant
+    if (!configure(s,c.config)) {
+      delete s.boardGrant
+      delete s.researchGrant
+    }
     return
   }
   if (!config) throw new Error('conflict')

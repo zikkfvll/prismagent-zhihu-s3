@@ -49,7 +49,11 @@ const snap = { matterId: 'm1', topic: 1, version: 5, messages, answers: [], ledg
 const scope = { userId: 'u', matterId: 'm1', topicRevision: 1 }
 const latest = { id: 'u3', version: 1 }
 
-test('倾向原文按路线名预选；只作预选，不自动当成已确认', () => {
+test('倾向原文按路线名对上；否定句和说不清的不猜', () => {
+  const shop = [{ id: 'go', label: '扩店' }, { id: 'stay', label: '暂不扩店' }]
+  assert.equal(matchRoute('我更倾向扩店', shop), 'go')
+  assert.equal(matchRoute('我倾向暂不扩店', shop), 'stay')
+  assert.equal(matchRoute('我不想扩店', [shop[0], { id: 'x', label: '转做线上' }]), undefined)
   assert.equal(matchRoute('从北京搬回老家石家庄', ledger.routes), 'bbbb2222')
   assert.equal(matchRoute('都可以', ledger.routes), undefined)
   const draft = profileDraft(ledger, null)
@@ -80,11 +84,12 @@ test('准备卡补齐倾向、两句理由、前提和一个条件后：通过�
 })
 
 test('缺一项就仍不 ready：不填条件时 gate 报 variables，不填倾向时报 lean', async () => {
-  for (const [input, code] of [
-    [{ lean: 'bbbb2222', reasons: { aaaa1111: '教育资源好', bbbb2222: '不折腾' } }, 'variables'],
-    [{ assumption: '爸妈能帮忙', reasons: { aaaa1111: '教育资源好', bbbb2222: '不折腾' }, condition: '能正常入学' }, 'lean'],
+  const silent = { ...snap, ledger: { ...ledger, facts: [] } }
+  for (const [input, code, from] of [
+    [{ lean: 'bbbb2222', reasons: { aaaa1111: '教育资源好', bbbb2222: '不折腾' } }, 'variables', snap],
+    [{ assumption: '爸妈能帮忙', reasons: { aaaa1111: '教育资源好', bbbb2222: '不折腾' }, condition: '能正常入学' }, 'lean', silent],
   ]) {
-    const s = server(snap)
+    const s = server(from)
     const client = createP1AdapterClient({ fetch: s.fetch })
     await client.beta.prepareProfile('m1', input)
     const body = parseDecision(s.calls.find(c => c.body?.kind === 'decision_configure').body)
@@ -116,7 +121,7 @@ test('账本已关联路线的倾向、理由与条件直接带入，不必再�
   assert.equal(g.ready, true, JSON.stringify(g))
 })
 
-test('只靠对话原话就能凑出最小结构：缺倾向、前提和另一条路线的理由也能生成；完全没有理由时不能', async () => {
+test('只靠对话原话就能凑出最小结构：缺前提和另一条路线的理由也能生成；完全没有理由时不能', async () => {
   const { profileEnough } = await import('../src/api/p1Profile.ts')
   const { profileReady } = await import('../../packages/capabilities/decision/src/index.ts')
   const said = { ...ledger, facts: [...ledger.facts, { id: 'f-limit', slot: 'limit', text: '家庭年收入会降到20万', status: 'confirmed' }] }
@@ -125,7 +130,8 @@ test('只靠对话原话就能凑出最小结构：缺倾向、前提和另一�
   const { config } = parseDecision(s.calls.find(c => c.body?.kind === 'decision_configure').body)
   assert.deepEqual(config.reasons.map(r => [r.routeId, r.text]), [['bbbb2222', '怕孩子在北京上学太折腾']])
   assert.equal(config.conditions[0].label, '家庭年收入会降到20万')
-  assert.equal(config.lean, null)
+  // 本人说过更倾向哪条，就按原话记下，不再写成「待补充」。
+  assert.equal(config.lean, 'bbbb2222')
   assert.equal(profileReady(config, gate(scope, config, latest), true), true)
   assert.equal(profileEnough(profileConfig(profileDraft({ ...said, reasons: [] }, null), {}, () => 'n')), false)
 })
@@ -145,4 +151,12 @@ test('同一件事的两种说法只补成一个条件', () => {
   const said = [{ key: 'assumptions', quotes: ['公司别总加班', '前提是公司别总加班'] }]
   const config = profileConfig(profileDraft(ledger, null, said), {}, () => 'n' + Math.random())
   assert.deepEqual(config.conditions.map(c => c.label), ['公司别总加班'])
+})
+
+test('要去问的打算和已经发生的经历不当成可变条件；只剩它们时才用来兜底', () => {
+  const said = [{ key: 'assumptions', quotes: ['花店开了三年', '招得到会做咖啡的兼职'] }, { key: 'unknowns', quotes: ['这两点都要先问清楚', '不知道房东是否同意续租'] }]
+  const config = profileConfig(profileDraft(ledger, null, said), {}, () => 'n' + Math.random())
+  assert.deepEqual(config.conditions.map(c => c.label), ['招得到会做咖啡的兼职', '不知道房东是否同意续租'])
+  const only = profileConfig(profileDraft(ledger, null, [{ key: 'assumptions', quotes: ['花店开了三年'] }]), {}, () => 'n')
+  assert.deepEqual(only.conditions.map(c => c.label), ['花店开了三年'])
 })

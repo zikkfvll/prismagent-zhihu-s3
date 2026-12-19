@@ -105,7 +105,31 @@ export type ProfileInput = ReturnType<typeof profileData>['prompt']
 
 // 推断内容只能用输入里出现过的数字，也不能带链接。不合格的单条丢弃，不连累整份剖面。
 function grounded(text:string,known:string) {
-  return !/https?:|www\./i.test(text) && (text.match(/\d+(?:\.\d+)?/g) ?? []).every(n=>known.split(/[^\d.]+/).includes(n))
+  return !/https?:|www\./i.test(text) && (text.match(/\d+(?:\.\d+)?/g) ?? []).every(n=>known.split(/[^\d.]+/).includes(n)) &&
+    amounts(text,true).every(n=>amounts(known).includes(n))
+}
+
+const digits = '零一二三四五六七八九'
+const units:Record<string,number> = {成:10,十:10,百:100,千:1000,万:1e4,亿:1e8}
+// 末位省略单位时按上一级的十分之一读：两万四是 24000，四千五是 4500，一百零五仍是 105。
+function chinese(s:string):number {
+  for (const unit of ['亿','万','千','百','十']) {
+    const at = s.lastIndexOf(unit)
+    if (at < 0) continue
+    const head = s.slice(0,at), tail = s.slice(at+1)
+    const short = tail.length===1 && unit!=='十' && tail!=='零'
+    return (head ? chinese(head) : 1)*units[unit] + (short ? digits.indexOf(tail)*units[unit]/10 : chinese(tail))
+  }
+  return s ? Math.max(0,digits.indexOf(s.at(-1)!)) : 0
+}
+// 按数值比对，2.4万 与 两万四 是同一个数。“一个月”“两条路线”这类单个数字是日常说法，不当数据核对。
+function amounts(text:string,chineseOnly=false):number[] {
+  const plain = text.normalize('NFKC').replace(/十分|万一|千万(?=别|不|要|记)|百分之/g,' ')
+  const arabic = chineseOnly ? [] : [...plain.matchAll(/(\d+(?:\.\d+)?)\s*([成十百千万亿]?)/g)]
+    .map(([,n,unit]) => Math.round(Number(n)*(units[unit] ?? 1)*100)/100)
+  const written = (plain.match(/(?<![\d.]\s*)[零〇一二两三四五六七八九十百千万亿]+成?/g) ?? []).filter(x=>/[成十百千万亿]/.test(x))
+    .map(x=>x.replaceAll('〇','零').replaceAll('两','二')).map(x=>x.endsWith('成') ? chinese(x.slice(0,-1))*10 : chinese(x))
+  return [...arabic,...written]
 }
 
 export function profile(config:Config,runId:string,claim:string,sources:Source[],said:readonly string[]=[]):Expert<Output> {

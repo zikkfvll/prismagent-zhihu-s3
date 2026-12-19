@@ -140,3 +140,16 @@ test('推断出的前提和盲区要锚定本人原话，编造数字、链接�
   const bad=first.verify({items:[{...item,blind:'会多花20万元'}]})
   assert.ok(bad.kind==='profile' && !bad.board.layers[3].nodes[0].text.includes('20万'))
 })
+
+test('中文数量和阿拉伯数字一样核对：本人说过的换写法可用，算出来的新金额丢弃',()=>{
+  const said=['月租6000，押三付三，想留2.4万周转，客流掉了四成，预算十五万。']
+  const item={ref:'c0',reason:'r0',quote:config.reasons[0].text,risk:'premise'}
+  const own=(blind:string)=>{
+    const out=profile(config,source.runId,'先看看。',[],said).verify({items:[{...item,blind}]})
+    assert.ok(out.kind==='profile')
+    return out.board.layers[3].nodes[0].text===blind
+  }
+  for (const text of ['周转金只有两万四','两万四千不够付押金','十五万里没算装修','先付六千','一个月内要定，两条路都受影响','万一房东不续租','千万别漏算押金'])
+    assert.ok(own(text),text)
+  for (const text of ['一次要拿出三万六','六月要付一万八千元','客流会掉六成','一百零五天才回本','要多花二十万']) assert.ok(!own(text),text)
+})

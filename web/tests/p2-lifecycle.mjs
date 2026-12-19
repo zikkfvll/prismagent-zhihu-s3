@@ -171,8 +171,8 @@ run(1, '前台限时原文自动清除，切页后的迟到结果不可见', asy
 })
 
 run(2, '一个步骤的模拟额度保留已核对的剖面和尚未完成的审查', async ctx => {
-  const { page, init, open, start, act, activate } = ctx
-  await init()
+  const { page, converse, open, start, act, activate } = ctx
+  await converse()
   await open()
   await activate(button(page, '地质勘探'))
   const run = await start(button(page, '生成认知剖面'), async dialog => {
@@ -225,14 +225,14 @@ run(3, '先提供材料再直接进入试算保留已有授权和首条原话', 
 })
 
 run(4, '同名标识仍回到对应依据，标为已阅不打断暂停中的审查', async ctx => {
-  const { page, scene, seed, open, activate, start, act } = ctx
+  const { page, scene, converse, open, activate, start, act } = ctx
   // Use the same frozen text and routes, with overlapping identifiers in different domains.
   const config = structuredClone(scene.config)
   const requestId = randomUUID()
   const aliases = new Map(config.reasons.map(({ id }, i) => [id, i ? 'assumption' : requestId]))
   for (const reason of config.reasons) reason.id = aliases.get(reason.id)
   for (const item of config.conditions) item.reasonIds = item.reasonIds.map(id => aliases.get(id))
-  await seed('decision_init', { requestId, text: scene.text, config })
+  await converse(config, requestId)
   await open()
   await activate(button(page, '地质勘探'))
   const launch = await start(button(page, '生成认知剖面'), async dialog => {
@@ -280,7 +280,7 @@ run(4, '同名标识仍回到对应依据，标为已阅不打断暂停中的审
   assert(blind.basis.includes(claim.id))
   const linked = step(page, blind.id)
   await activate(linked.getByText('核对原始主张'))
-  assert((await linked.innerText()).includes(scene.text))
+  assert((await linked.innerText()).includes(claim.text))
   await activate(button(page, '原始主张'))
   await activate(button(main, '驳回'))
   const changed = await act('decision_node', button(main, '确认驳回'), { nodeId: claim.id, action: 'reject' })

@@ -1554,9 +1554,12 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
         await sendDecisionCommand(matterId, snap => {
           const prev = snap.extensions?.decision?.config as P1DecisionConfig | undefined
           const pool = routeListFromSnapshot(matterId, snap)
+          // 只是带着同一组路线进实验室时，路线和倾向原样沿用，剖面才不会因此作废。
+          const same = prev && !('routes' in command) && prev.routes.length === command.routeIds.length &&
+            prev.routes.every(r => r.accepted && command.routeIds.includes(r.id))
           const pickedRoutes = 'routes' in command
             ? command.routes.map(r => ({ id: r.id, label: r.text, accepted: true, lean: false }))
-            : pool
+            : same ? prev.routes.map(r => ({ ...r, lean: r.id === prev.lean })) : pool
                 .filter(r => r.status === 'accepted' && command.routeIds.includes(r.id))
                 .map(r => ({ id: r.id, label: r.label, accepted: true, lean: r.lean }))
           const conditions = 'conditions' in command

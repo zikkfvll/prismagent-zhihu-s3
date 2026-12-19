@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import type { Config, Version } from '@prism/contracts/decision'
+import type { Board, Config, Node, Version } from '@prism/contracts/decision'
 import { adjust, blank, calculate, compare, configure, freeze, gate, parseDecision, profileReady, undo } from '../src/index.ts'
 
 const raw = readFileSync(new URL('../../../../eval/fixtures/phase2/decisions.json',import.meta.url))
@@ -128,4 +128,37 @@ test('未取值、未选中、同名选项与 Unicode 文本按各自所属的�
   a.effects=effects.slice(1)
   assert.ok(diff().some(d=>d.after===null && d.before==='有利'))
   assert.equal(old.config.conditions[0].effects?.[0].values[0],'favor')
+})
+
+test('进实验室、加变量、改名或删除条件都不清空剖面；路线、理由、倾向或依据变了才作废',()=>{
+  const config={...structuredClone(scenarios[0].config),basis:{messageId:msg.id,version:msg.version}}
+  const [a,b]=config.conditions
+  const node=(id:string,basisKind:Node['basisKind'],basis:string[],conditionId?:string):Node=>
+    ({id,text:id,basisKind,basis,conditionId,selectable:!!conditionId,...(conditionId && {review:{verdict:'pass',support:'',counter:'',scope:'',reason:''}})})
+  const pair=(prefix:string,basis:string[])=>[a,b].map((c,i)=>node(prefix+i,'node',[...basis.map(x=>x+i)],c.id))
+  const board:Board={id:'board',runId:'run',missing:[a.label+'的关联仍需核查'],layers:[
+    {kind:'claim',nodes:[node('claim','message',[msg.id])]},{kind:'assumption',nodes:[node('premise','assumption',['assumption'])]},
+    {kind:'evidence',nodes:[node('why0','reason',['r']),node('why1','reason',['q'])]},
+    {kind:'blind',nodes:pair('blind',['why'])},{kind:'variable',nodes:pair('var',['blind'])}]}
+  const after=(next:Config)=>{
+    const s=blank()
+    configure(s,structuredClone(config))
+    s.board=structuredClone(board)
+    s.research=[]
+    assert.equal(configure(s,next),!!s.board)
+    assert.equal(!!s.research,!!s.board)
+    return s.board
+  }
+  const layer=(x:Board|undefined,i:number)=>x!.layers[i].nodes
+  assert.deepEqual(after(structuredClone(config)),board)
+  assert.deepEqual(after({...config,variables:[{id:'v',label:'新变量',kind:'binary',initial:null,value:null}] as unknown as Config['variables']}),board)
+  const renamed=after({...config,conditions:[{...a,label:'换个名字'},b]})
+  assert.deepEqual(layer(renamed,4).map(n=>[n.text,n.selectable,!!n.review]),[['换个名字',false,false],['var1',true,true]])
+  assert.deepEqual(renamed!.missing,['换个名字已由你修改，尚未重新核查'])
+  const removed=after({...config,conditions:[b]})
+  assert.deepEqual([3,4].map(i=>layer(removed,i).map(n=>n.id)),[['blind1'],['var1']])
+  assert.deepEqual(removed!.missing,[])
+  assert.deepEqual(layer(after({...config,conditions:[]}),4),[])
+  for (const next of [{...config,lean:'unsure'},{...config,assumption:'另一个前提'},{...config,basis:{messageId:'m2',version:1}},
+    {...config,routes:config.routes.map((r,i)=>i?r:{...r,label:'另一条路'})},{...config,conditions:[{...a,reasonIds:[]},b]}]) assert.equal(after(next),undefined)
 })

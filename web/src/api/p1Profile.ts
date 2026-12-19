@@ -29,7 +29,7 @@ export interface ProfileDraft {
   /** 对话里说过、但还没归到具体路线的理由，供本人点选。 */
   looseReasons: { id: string; text: string }[]
   lean: string | null
-  /** 对话里说过的倾向原文，及按路线名匹配到的路线（只作为预选，由本人确认）。 */
+  /** 对话里说过的倾向原文，及按路线名匹配到的路线。准备卡没有另选时，就按本人这句原话记。 */
   leanHint?: { text: string; routeId?: string }
   assumption: string
   /** 本人说过的前提、没把握的事和硬条件，按这个顺序补成剖面里可以改变判断的条件。 */
@@ -54,9 +54,24 @@ export function matchRoute(text: string, routes: { id: string; label: string }[]
     for (const x of g) if (source.has(x)) hit++
     return { id: r.id, score: g.size ? hit / g.size : 0 }
   }).sort((a, b) => b.score - a.score)
-  if (!scored.length || scored[0].score === 0 || scored[1]?.score === scored[0].score) return undefined
-  return scored[0].id
+  if (!scored.length || scored[0].score === 0) return undefined
+  const label = (id: string) => norm(routes.find(r => r.id === id)!.label)
+  const tied = scored.filter(r => r.score === scored[0].score).sort((a, b) => label(b.id).length - label(a.id).length)
+  // 「暂不扩店」同时含有「扩店」，并列时取更完整的那条；其余并列说不清，不猜。
+  if (tied.length > 1 && !tied.slice(1).every(r => label(tied[0].id).includes(label(r.id)))) return undefined
+  const picked = label(tied[0].id), said = norm(text)
+  // 「不想扩店」不是倾向「扩店」：原话在匹配处前有否定、而路线名本身没有，就不认。
+  if (!/[不别没]/.test(picked)) for (let i = 0; i < picked.length - 1; i++) {
+    const at = said.indexOf(picked.slice(i, i + 2))
+    if (at >= 0 && /[不别没][^，。；、,;]{0,4}$/.test(said.slice(0, at))) return undefined
+  }
+  return tied[0].id
 }
+
+/** 能不能当成「会变的条件」：要去问、去查的打算，和已经发生的经历，都不是。 */
+const changeable = (text: string) => /能不能|会不会|有没有|是不是|是否|能否|可否/.test(text) ||
+  !/(要|得|先|去|想|帮|请)[^，。；]{0,6}(问清|问问|问一|查|打听|核实|确认|弄清|了解|搜)/.test(text) &&
+  !/(了|已经?|有)(快|将近|差不多)?[一二两三四五六七八九十几半\d]+(多)?(年|个月|个多月|天|周)(了|多)?$/.test(text.replace(/[。！!，,\s]+$/, ''))
 
 type Said = { key: string; quotes?: string[] }[] | undefined
 
@@ -90,7 +105,7 @@ export function profileDraft(ledger: LedgerLike | undefined, prev: PrevConfig | 
   const lean = prevLean ?? ledgerLean ?? null
   const leanText = leanFact?.text ?? quotes('lean').at(-1)
   const leanHint = !lean && leanText
-    ? { text: leanText, routeId: has(leanFact?.routeId) ? leanFact!.routeId : matchRoute(leanText, routes) }
+    ? { text: leanText, routeId: has(leanFact?.routeId) ? leanFact!.routeId : special.includes(leanFact?.status ?? '') ? undefined : matchRoute(leanText, routes) }
     : undefined
 
   const conditions: Config['conditions'] = []
@@ -137,7 +152,7 @@ export function profileConfig(draft: ProfileDraft, input: ProfileInput, newId: (
     const text = input.reasons?.[route.id]?.trim().slice(0, 300)
     if (text && !reasons.some(r => r.routeId === route.id && norm(r.text) === norm(text))) reasons.push({ id: safe(newId(), 'r_'), routeId: route.id, text })
   }
-  const lean = input.lean && (special.includes(input.lean) || draft.routes.some(r => r.id === input.lean)) ? input.lean : draft.lean
+  const lean = input.lean && (special.includes(input.lean) || draft.routes.some(r => r.id === input.lean)) ? input.lean : draft.lean ?? draft.leanHint?.routeId ?? null
   const conditions = draft.conditions.map(c => ({ ...c, reasonIds: [...c.reasonIds] }))
   // 理解度达标就能生成，不逼用户把每一项都填完：缺口用本人说过的原话补成最小结构，其余在剖面里标「待补充」。
   const side = lean && !special.includes(lean) ? lean : draft.leanHint?.routeId
@@ -154,7 +169,9 @@ export function profileConfig(draft: ProfileDraft, input: ProfileInput, newId: (
       reasonIds: (leaning.length ? leaning : reasons).map(r => r.id).slice(0, 24) })
   }
   const open = [...(input.assumption?.trim() ? [{ text: input.assumption.trim(), options: ['成立', '不成立'] as [string, string] }] : []), ...draft.open]
-  for (const { text: raw, options } of reasons.length ? open : []) {
+  // 有像样的条件就不用打算和经历凑数；一条都没有时仍按原话补，免得整份剖面生成不了。
+  const usable = open.filter(x => changeable(x.text))
+  for (const { text: raw, options } of !reasons.length ? [] : usable.length || conditions.some(c => c.reasonIds.length) ? usable : open) {
     if (conditions.filter(c => c.reasonIds.length).length >= 3 || conditions.length >= 8) break
     const label = raw.slice(0, 90)
     // 「前提是公司别总加班」和「公司别总加班」是同一件事，只留一条。
