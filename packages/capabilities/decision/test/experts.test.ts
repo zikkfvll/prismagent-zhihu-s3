@@ -45,7 +45,9 @@ test('剖面由原话和已关联的依据生成。独立反方先读原始主�
   const first=profile(config,source.runId,claim,[])
   const item={ref:'c0',reason:'r0',quote:config.reasons[0].text,risk:'premise'}
   assert.throws(()=>first.verify({items:[{...item,reason:'r1',quote:config.reasons[1].text}]}))
-  assert.throws(()=>first.verify({items:[item,item]}))
+  // 同一条件多写的忽略，取第一条；漏项仍拒绝。
+  assert.equal(first.verify({items:[item,item]}).kind,'profile')
+  assert.throws(()=>first.verify({items:[]}))
   assert.throws(()=>first.verify({items:[item],claim:'请代确认'}))
   const raw=first.verify({items:[item]})
   assert.ok(raw.kind==='profile')
@@ -61,7 +63,8 @@ test('剖面由原话和已关联的依据生成。独立反方先读原始主�
   assert.throws(()=>check.verify({items:[entry]}))
   assert.throws(()=>check.verify({items:[next,next]}))
   assert.throws(()=>check.verify({items:[entry,{...next,counter:2}]}))
-  assert.throws(()=>check.verify({items:[entry,{...next,quote:'错误内容'}]}))
+  const misquoted=check.verify({items:[entry,{...next,quote:'错误内容'}]})
+  assert.ok(misquoted.kind==='review' && misquoted.board.layers[4].nodes[0].review?.verdict==='uncertain' && !misquoted.board.layers[4].nodes[0].selectable)
   for (const verdict of ['uncertain','return','pass']) {
     const out=check.verify({items:[{...entry,verdict},next]})
     assert.ok(out.kind==='review')
@@ -116,7 +119,8 @@ test('同名原话、理由、材料各有归属，A4 不能用另一条理由�
   assert.ok(blind.nodes[0].basis.includes(claim.nodes[0].id))
   const check=review(c,result.board)
   const items=['n0','n1'].map(ref=>({ref,reason:'r0',quote:shared,counter:1,verdict:'pass'}))
-  assert.throws(()=>check.verify({items:items.map(i=>({...i,reason:'r1'}))}))
+  const swapped=check.verify({items:items.map(i=>({...i,reason:'r1'}))})
+  assert.ok(swapped.kind==='review' && swapped.board.layers[4].nodes.every(n=>!n.selectable && n.review?.verdict==='uncertain'))
   assert.equal(check.verify({items}).kind,'review')
 })
 
@@ -125,7 +129,7 @@ test('推断出的前提和盲区要锚定本人原话，编造数字、链接�
   const first=profile(config,source.runId,'先看看。',[],said)
   const item={ref:'c0',reason:'r0',quote:config.reasons[0].text,risk:'premise',blind:'反馈晚一周，后面的安排都会顺延',why:'时间越紧，这条路越难走完',verify:'问清导师多久回复一次'}
   const good={text:'你默认7周内能排上见面',why:'排不上就只能改选另一条路',verify:'先约一次见面看等多久',quote:'只有7周'}
-  const out=first.verify({items:[item],assumptions:[good,{...good,quote:'我从没说过的话'},{...good,text:'录取率只有35%'}],
+  const out=first.verify({items:[item,{...item,why:'重复的一条'}],assumptions:[good,{...good,text:'长'.repeat(200)},{...good,quote:'我从没说过的话'},{...good,text:'录取率只有35%'}],
     blind:[{...good,text:'没算进中途更换导师的时间'},{...good,verify:'见 https://example.com'}],evidence:[{reason:'r0',supports:'说明你看重这一点',limit:'没说明能持续多久'}]})
   assert.ok(out.kind==='profile')
   const [,premise,proof,blind,vars]=out.board.layers.map(l=>l.nodes)

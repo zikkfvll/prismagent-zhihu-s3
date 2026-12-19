@@ -1764,8 +1764,12 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
           let state: 'failed' | undefined
           try {
             if (!dec?.gate?.ready || dec.gate.stale) await beta.prepareProfile(id)
-            await beta.runProfile(id)
-            if (!(await fetchSnapshot(id)).extensions?.decision?.board) state = 'failed'
+            // 模型输出偶尔不完整：自动再试一次，仍不行才请本人重试。
+            for (let attempt = 0; attempt < 2; attempt++) {
+              await beta.runProfile(id).catch(error => { if (attempt) throw error })
+              if ((await fetchSnapshot(id)).extensions?.decision?.board) { state = undefined; break }
+              state = 'failed'
+            }
           } catch { state = 'failed' }
           if (state) boardRuns.set(id, state)
           else boardRuns.delete(id)

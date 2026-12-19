@@ -12,7 +12,7 @@ const insight = record({text:note,why:note,verify:note,quote})
 const outcomes = {
   research:record({items:z.array(record({ref:id,quote,relation:z.enum(['supports','opposes','uncertain'])})).max(6)}),
   profile:record({items:z.array(record({ref:id,reason:id,quote,risk:z.enum(['premise','evidence','alternative']),
-    blind:note.optional(),why:note.optional(),verify:note.optional()})).min(1).max(8),
+    blind:note.optional(),why:note.optional(),verify:note.optional()})).min(1).max(24),
     assumptions:z.array(insight).max(4).optional(),blind:z.array(insight).max(4).optional(),
     evidence:z.array(record({reason:id,supports:note,limit:note})).max(6).optional()}),
   review:record({items:z.array(record({ref:id,reason:id,quote,counter:z.union([z.literal(0),z.literal(1)]),
@@ -54,6 +54,23 @@ function complete<T extends {ref:string}>(list:T[],refs:string[]) {
   requireState(list.length === refs.length && new Set(list.map(x=>x.ref)).size === refs.length)
   const byRef = new Map(list.map(i=>[i.ref,i]))
   return refs.map(ref=>requireState(byRef.get(ref)))
+}
+
+// 真实模型常给同一目标多写一条，或某条写超长。多余的忽略，选填内容不合格就只丢那一条；漏项、错引仍整份拒绝。
+function located(text:string,quote:string) {
+  try { locateQuote(text,quote); return true } catch { return false }
+}
+const once = <T extends {ref:string}>(list:T[]) => list.filter((x,i)=>list.findIndex(y=>y.ref===x.ref)===i)
+function tidy(args:unknown) {
+  if (!args || typeof args!=='object') return args
+  const raw = args as Record<string,unknown>
+  const rows = (key:string) => Array.isArray(raw[key]) ? raw[key] as Record<string,unknown>[] : []
+  const keep = (x:Record<string,unknown>,key:string) => note.safeParse(x[key]).success
+  return {...raw,
+    items:rows('items').map(x=>Object.fromEntries(Object.entries(x).filter(([key])=>!['blind','why','verify'].includes(key) || keep(x,key)))),
+    assumptions:rows('assumptions').filter(x=>insight.safeParse(x).success).slice(0,4),
+    blind:rows('blind').filter(x=>insight.safeParse(x).success).slice(0,4),
+    evidence:rows('evidence').filter(x=>['reason','supports','limit'].every(key=>keep(x,key))).slice(0,6)}
 }
 
 export function research(query:string, read:Reading[]):Expert<Output> {
@@ -99,8 +116,8 @@ export function profile(config:Config,runId:string,claim:string,sources:Source[]
   const links = sources.filter(x=>x.status==='original')
   const evidence = links.map((s,i)=>({ref:'s'+i,relation:s.relation}))
   return {...spec('profile'),data:[{...prompt,said:quotes,evidence}],verify(args){
-    const parsed = outcomes.profile.parse(args)
-    const items = complete(parsed.items,conditions.map(x=>x.ref))
+    const parsed = outcomes.profile.parse(tidy(args))
+    const items = complete(once(parsed.items),conditions.map(x=>x.ref))
     const node = (key:string,text:string,basisKind:NonNullable<Node['basisKind']>,basis:string[],conditionId?:string):Node =>
       ({id:digest([runId,key]),text,basisKind,basis,conditionId,selectable:false})
     // 主张写清在选什么、倾向哪边，不拿最后一句闲话顶替。
@@ -116,13 +133,19 @@ export function profile(config:Config,runId:string,claim:string,sources:Source[]
       return [{...node(key+i,x.text,basisKind,basis),origin:'ai',why:x.why,verify:x.verify,quote:x.quote.trim()}]
     })
     const proof:Node[] = [], blind:Node[] = [], variables:Node[] = []
+    function proofOf(r:typeof reasons[number]) {
+      const old = proof.find(p=>p.basis[0]===r.id)
+      if (old) return old
+      const about = parsed.evidence?.find(x=>x.reason===r.ref)
+      const made:Node = {...node('r:'+r.id,r.text,'reason',[r.id]),...(ok(about?.supports) && {why:about!.supports}),...(ok(about?.limit) && {verify:about!.limit})}
+      proof.push(made)
+      return made
+    }
     for (const [i,item] of items.entries()) {
       const c = conditions[i], conditionId = config.conditions[Number(c.ref.slice(1))].id
       const r = requireState(reasons.find(x=>x.ref===item.reason && c.reasons.includes(x.ref)))
-      locateQuote(r.text,item.quote)
-      const about = parsed.evidence?.find(x=>x.reason===r.ref)
-      const source = {...node('e'+i,item.quote,'reason',[r.id]),...(ok(about?.supports) && {why:about!.supports}),...(ok(about?.limit) && {verify:about!.limit})}
-      proof.push(source)
+      // 证据层每条理由只列一次，文字用本人原话全文，不采信模型的摘句。
+      const source = proofOf(r)
       const doubt = {premise:'若此前提不成立',evidence:'若这条依据只适用于部分情况',alternative:'若改成“'+c.options[1]+'”'}[item.risk]
       const own = ok(item.blind)
       const detail = {...(ok(item.why) && {why:item.why}),...(ok(item.verify) && {verify:item.verify}),quote:r.text}
@@ -132,10 +155,7 @@ export function profile(config:Config,runId:string,claim:string,sources:Source[]
       variables.push({...node('v'+i,c.label,'node',[challenge.id,source.id],conditionId),...detail})
     }
     // 没被条件用到的理由也是本人说过的依据，照样列出来。
-    for (const r of reasons) if (!proof.some(p=>p.basis[0]===r.id)) {
-      const about = parsed.evidence?.find(x=>x.reason===r.ref)
-      proof.push({...node('r:'+r.id,r.text,'reason',[r.id]),...(ok(about?.supports) && {why:about!.supports}),...(ok(about?.limit) && {verify:about!.limit})})
-    }
+    for (const r of reasons) proofOf(r)
     for (const [i,s] of links.entries()) {
       const state=({supports:'支持',opposes:'反对',uncertain:'待核实'})[s.relation ?? 'uncertain']
       proof.push(node('s'+i,s.provider==='personal'?'材料核对 · '+state:'临时网页仅限当次核查，须在授权时限内查看','source',[s.id]))
@@ -161,20 +181,18 @@ export function review(config:Config,input:Board):Expert<Output> {
     return {ref:'n'+i,text:n.text,condition:'c'+config.conditions.findIndex(c=>c.id===n.conditionId),support:proof.text,supportRef}
   })
   return {...spec('review'),data:[{claim,...prompt},{targets:rows}],verify(args){
-    const results = complete(outcomes.review.parse(args).items,rows.map(r=>r.ref))
+    const results = complete(once(outcomes.review.parse(args).items),rows.map(r=>r.ref))
     const board=structuredClone(input), targets=candidates(board)
     board.missing=config.routes.filter(r=>r.accepted && !config.reasons.some(x=>x.routeId===r.id && x.text.trim()))
       .map(r=>'「'+r.label+'」的理由：待补充')
     for (const [i,result] of results.entries()) {
       const c = requireState(conditions.find(x=>x.ref===rows[i].condition))
       const r = requireState(reasons.find(x=>x.ref===result.reason && c.reasons.includes(x.ref)))
-      locateQuote(r.text,result.quote)
-      if (result.verdict==='pass') {
-        requireState(result.reason===rows[i].supportRef)
-        locateQuote(rows[i].support,result.quote)
-      }
-      const node = targets[i], {verdict,counter} = result
-      node.review = {verdict, support:result.quote, counter:c.label+'若为“'+c.options[counter]+'”，需复核理由是否仍成立。',
+      // 引文对不上或换了理由来放行时，一律降为存疑、不能带入实验室，也不让一条错引废掉整份审查。
+      const sound = located(r.text,result.quote) &&
+        (result.verdict!=='pass' || result.reason===rows[i].supportRef && located(rows[i].support,result.quote))
+      const node = targets[i], {counter} = result, verdict = sound ? result.verdict : 'uncertain'
+      node.review = {verdict, support:sound ? result.quote : rows[i].support, counter:c.label+'若为“'+c.options[counter]+'”，需复核理由是否仍成立。',
         scope:'仅适用于本题中已确认的两个取值',
         reason:{pass:'已核对关联依据与反例，可以试算',return:'关联依据与目标不符，需重新确认',uncertain:'证据不足，暂不带入'}[verdict]}
       if (verdict !== 'pass') board.missing.push(c.label+'的关联仍需核查')

@@ -182,6 +182,8 @@ export function closedSegments(raw: string, offset: number, target?: string) {
 }
 
 export function stripMessageRefs(text: string, refs: ReadonlySet<string>): string {
+  // 模型偶尔把工具参数名写进正文，如 [cites:m3]。
+  text = text.replace(/[ \t]*[\[【(（]cites?\s*[:：][^\]】)）\n]{0,40}[\]】)）]/gi,'')
   if (!refs.size) return text
   return text.replace(/（([mus]\d+)）/g,(match,ref:string) => refs.has(ref) ? '' : match)
     .replace(/([ \t]*)\[([mus]\d+)\]([ \t]*)/g, (match, before: string, ref: string, after: string, offset: number, whole: string) => {
