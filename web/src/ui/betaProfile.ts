@@ -26,7 +26,7 @@ type DecisionState = {
   config?: { routes: { id: string; label: string; accepted: boolean }[]; reasons?: { id: string; routeId: string; text: string }[]; assumption?: string; lean?: string | null } | null
   gate?: { ready: boolean; progress: number; blockers: string[]; missing: string[]; stale: boolean }
   board?: Board
-  task?: { runId: string; purpose: string; status?: string } | null
+  task?: { runId: string; purpose: string; status?: string; missing?: string[] } | null
 }
 
 type Props = Rt & { matter: P1OnlineMatter; beta?: P1BetaClient; go: (page: 'chat' | 'lab') => void }
@@ -130,6 +130,8 @@ export function BetaProfile({ React, H, matter, beta, go }: Props) {
   const score = Math.max(0, Math.min(100, Math.round(Math.max(understanding ?? 0, gate && !gate.stale ? gate.progress : 0))))
   const board = state.board
   const running = state.task && (!state.task.status || state.task.status === 'running') && state.task.purpose === 'profile'
+  // 生成没跑完（模型输出不完整、被中断）时服务端给 partial 且没有剖面：要明说，别让按钮静默恢复。
+  const unfinished = !board && !busy && state.task?.purpose === 'profile' && (state.task.status === 'partial' || state.task.status === 'cancelled')
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key); setError('')
     try { await fn() } catch (e) { setError(e instanceof Error ? e.message : '没有完成，请重试。') } finally { setBusy('') }
@@ -210,6 +212,8 @@ export function BetaProfile({ React, H, matter, beta, go }: Props) {
       state.task && H('button', { type: 'button', className: 'text-link', disabled: !!busy,
         onClick: () => act('cancel', () => beta!.cancelProfile(matter.id, state.task!.runId)) }, '取消')),
     error && H('p', { role: 'alert', className: 'prism-sheet-error' }, error),
+    !error && unfinished && H('p', { role: 'alert', className: 'prism-sheet-error' },
+      (state.task!.status === 'cancelled' ? '剖面生成已停止。' : '这次剖面没有生成完整。') + (state.task!.missing?.[0] ? state.task!.missing[0].replace(/[。.]$/, '') + '。' : '') + '可以再点一次「生成认知剖面」。'),
     board && !gate?.stale && H('div', { className: 'prism-profile-body' },
       H('nav', { className: 'prism-layer-nav', 'aria-label': '剖面五层' }, layers.map((layer, i) =>
         H('button', { key: layer.kind, type: 'button', 'aria-current': active === layer.kind ? 'step' : undefined, onClick: () => setActive(layer.kind) },
