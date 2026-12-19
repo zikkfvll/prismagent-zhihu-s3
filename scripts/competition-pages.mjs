@@ -101,7 +101,9 @@ function ledgerDialogueEdits(mobile) {
 function recallEdits(ui) {
   const edits = [
     ['message.reflection&&H("p",{className:"ai-text reflection"},message.reflection),',
-     'H(RecallAnswer,{React:y,H,matter,message,beta:competition?.beta}),'],
+     'H(RecallAnswer,{React:y,H,matter,message,beta:competition?.beta},'],
+    ['generating&&H("span",{className:"caret","aria-hidden":true})),',
+     'generating&&H("span",{className:"caret","aria-hidden":true}))),'],
     ['function PrismChatMessage({message,live,phase,reveal,openEvidence,children}) {',
      'function PrismChatMessage({matter,message,live,phase,reveal,openEvidence,children}) {'],
     ['return H(PrismChatMessage,{key:message.id,message:',

@@ -34,6 +34,8 @@
   border-color: var(--primary, #1f5a43);
 }
 .prism-cite::after {
+  /* 收起的原话预览不应把出处所在的对话区撑出横向滚动。 */
+  display: none;
   content: '「' attr(data-quote) '」';
   position: absolute;
   bottom: calc(100% + 6px);
@@ -58,11 +60,13 @@
 }
 /* 触屏没有悬停，点一下就直接定位到原话；不显示气泡，免得停留在原处压住「修改回答」。 */
 .prism-cite:focus-visible::after {
+  display: block;
   opacity: 1;
   translate: -50% 0;
 }
 @media (hover: hover) and (pointer: fine) {
   .prism-cite:hover::after {
+    display: block;
     opacity: 1;
     translate: -50% 0;
   }

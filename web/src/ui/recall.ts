@@ -22,16 +22,16 @@ function goBack(origin: HTMLElement) {
   origin.focus({ preventScroll: true })
 }
 
-/** AI 提问前的分段：复述与「已记下」回执，每个引用是一个可点的角标。 */
-export function RecallAnswer(props: Rt & { matter: RecallMatter; message: RecallMessage; beta?: P1BetaClient }) {
-  const { React, H, matter, message, beta } = props
+/** 两端共用同一顺序：复述和回执、原站正文、核查与出处。 */
+export function RecallAnswer(props: Rt & { matter: RecallMatter; message: RecallMessage; beta?: P1BetaClient; children?: ReactNode }) {
+  const { React, H, matter, message, beta, children } = props
   const p1 = (matter as P1OnlineMatter).p1Beta ? matter as P1OnlineMatter : undefined
   const { segments, end } = fold(turnEvents(matter, message))
   if (end?.type === 'fallback') return H(React.Fragment, null,
     H('p', { className: 'prism-recall-system' }, p1 ? '系统提示 · 不是 AI 的回答' : '系统提示 · 程序生成，不是 AI 的回答'),
-    p1 && H(BetaTurnStatus, { React, H, matter: p1, message, beta }))
+    p1 && H(BetaTurnStatus, { React, H, matter: p1, message, beta }), children)
   const extras = p1 && H(BetaAnswerExtras, { key: 'extras', React, H, matter: p1, message, beta })
-  if (!segments.length) return extras || null
+  if (!segments.length) return H(React.Fragment, null, children, extras)
   let n = 0
   const parts = segments.map(segment => {
     const states = segment.cites.map(cite => citeState(matter, cite))
@@ -54,9 +54,10 @@ export function RecallAnswer(props: Rt & { matter: RecallMatter; message: Recall
       : H('span', { key: segment.idx, className: 'prism-recall-seg', 'data-stale': old ? '' : undefined }, ...body)
   })
   const items = parts.filter((_, i) => segments[i].text !== message.reflection)
-  return H('div', { className: 'prism-recall-answer' }, parts.filter((_, i) => segments[i].text === message.reflection),
+  const lead = H('div', { className: 'prism-recall-answer' }, parts.filter((_, i) => segments[i].text === message.reflection),
     items.length > 0 && H('p', { className: 'prism-recall-receipt' }, '已记下：',
-      items.flatMap((part, i) => i ? ['、', part] : [part])), extras)
+      items.flatMap((part, i) => i ? ['、', part] : [part])))
+  return H(React.Fragment, null, lead, children, extras)
 }
 
 /** 用户气泡里的原话：被引用时滚到视野中、精确标出引用的那一段，并能回到引用处。 */
