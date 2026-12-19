@@ -14,7 +14,7 @@ import { listMaterials, readMaterial, withMaterials, type Materials, type Origin
 import { memoryBinding, memoryOrigins, purpose } from '../adapters/memory.ts'
 import { projectLedger } from './ledger.ts'
 import { history, publicAnswer } from './history.ts'
-import { cleanQueries, searchConfig, searchEnabled, withProvenance } from '../adapters/search.ts'
+import { cleanQueries, searchConfig, searchEnabled, staleYear, withProvenance } from '../adapters/search.ts'
 import { grantVersion, read } from './store.ts'
 import { features, type ApiOptions, type Context, type Event, type Features, type Reserve } from './types.ts'
 import { randomUUID } from 'node:crypto'
@@ -139,7 +139,7 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
         // 这一轮带着用户批准后联网搜到的来源：告诉模型它们在材料里，先查再答，只用 s 代号引用，不凭记忆写外部事实。
         input.capability = `当前日期为 ${today}。本轮已按用户批准联网搜索，结果放在材料里（s 代号）。回答涉及房价、薪资、政策等外部事实时，先用 search_materials 查材料（一到两次就够，每次换一个角度），随后立刻调用 answer，只用 s 代号引用；材料里没有的，如实说没查到，不要凭记忆补。搜索摘要只是线索，不是网页原话。`
       } else if (flags.webSearch) {
-        input.capability = `当前日期为 ${today}。若需提出联网搜索词（request_permission purpose=search），请结合当前日期，不要臆造过去年份（如 2024、2025）；每条搜索词 2-100 字，最多 5 条，不得包含 site:/inurl:/intitle:/filetype: 等高级算子。`
+        input.capability = `当前日期为 ${today}（服务端时间）。若需提出联网搜索词（request_permission purpose=search），默认不写年份；确需年份时只用 ${today.slice(0,4)} 或用户原话里出现过的年份，不要凭记忆写更早的年份。每条搜索词 2-100 字，最多 5 条，不得包含 site:/inurl:/intitle:/filetype: 等高级算子。`
       } else {
         delete input.capability
       }
@@ -245,7 +245,8 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
         ? (options.claimChecker === rawClaimChecker ? deliveryClaimChecker() : options.claimChecker)
         : claimCheckEnabled ? deliveryClaimChecker() : undefined
       const result = await runChat(run,ports,{...input,signal,riskStreaming:liveMode,materialCount:materials?.count,taskMode:flags.taskMode,
-        validSearchQueries:queries => !!cleanQueries(queries,searchConfig(env,options.webSearch).maxQueries),
+        validSearchQueries:queries => !!cleanQueries(queries,searchConfig(env,options.webSearch).maxQueries) &&
+          !staleYear(queries,clock.now(),matter.messages.slice(-6).map(m => m.text)),
         webSearch:searchEnabled(env) && settings.originals === undefined, searchResults:settings.originals !== undefined,
         claimChecker:checker,publish:event,countTokens:liveMode ? liveTokenCount : s => Buffer.byteLength(s)})
       if (denied) throw denied

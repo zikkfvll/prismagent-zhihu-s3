@@ -89,6 +89,18 @@ export function cleanQueries(raw: unknown, max: number) {
   }
   return out.length && out.length <= max ? out : undefined
 }
+// 授权卡阶段的搜索词校验：模型常臆造过去年份（如今年是 2026 却搜「2024 年政策」）。
+// 词里出现早于今年的年份，且本人最近的原话里没提过这个年份时，判为不可用，不外发也不出授权卡。
+export function staleYear(queries: readonly string[], nowMs: number, userTexts: readonly string[]) {
+  const year = new Date(nowMs + 8 * 3_600_000).getUTCFullYear()
+  const said = new Set(userTexts.flatMap(t => [...t.matchAll(/(?<!\d)(19\d{2}|20\d{2})(?!\d)/g)].map(m => m[1])))
+  for (const q of queries) {
+    for (const m of q.matchAll(/(?<!\d)(19\d{2}|20\d{2})(?!\d)/g)) {
+      if (Number(m[1]) < year && !said.has(m[1])) return m[1]
+    }
+  }
+  return undefined
+}
 const hostOf = (url: string) => new URL(url).hostname
 // 展示用链接：去掉片段和跟踪参数，其余原样。
 function cleanUrl(raw: string) {

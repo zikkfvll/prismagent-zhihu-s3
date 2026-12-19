@@ -2,19 +2,19 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { sql } from 'kysely'
-import { searchLedger } from '@prism/db'
+import { connect, migrateDecision, searchLedger } from '@prism/db'
 import { fakeProvider } from '@prism/search-mcp'
 import { checkAnswerClaims } from '../src/adapters/claim-check.ts'
+import { staleYear } from '../src/adapters/search.ts'
 import { startApi } from '../src/start.ts'
-import { barrier, first, fixture } from '../testing/wiring.ts'
+import { barrier, first, fixture, scripted } from '../testing/wiring.ts'
 
 test('材料列表返回文件名或开头 30 字摘要、字数与加入时间，删除后清理元数据', async t => {
   const { send, snapshot, server } = await fixture(t)
   const pastedText = '这是一段超过三十个字的粘贴材料内容，用于验证列表摘要会被准确截断在三十字以内并统计字数。'
   const pasted = await send({ kind: 'material_add', requestId: 'mat-paste', expectedVersion: 0, text: pastedText })
-  assert.equal(pasted.chars, Array.from(pastedText).length)
-  assert.equal(Array.from(pasted.excerpt).length, 30)
-  assert.ok(pasted.createdAt > 0)
+  // 粘贴回执保持 {id,version}（决策调研直接引用它），元数据看快照列表。
+  assert.deepEqual(pasted, { id: 'mat-paste', version: 1 })
 
   const mdContent = '# 方案对比\n年薪与通勤记录'
   const uploaded = await send({
@@ -159,6 +159,8 @@ test('决策调研在 FEATURE_WEB_SEARCH=true 且配置搜索源时复用 T3 真
   const prevDec = process.env.FEATURE_DECISIONS
   process.env.FEATURE_WEB_SEARCH = 'true'
   process.env.FEATURE_DECISIONS = 'true'
+  const mdb = connect()
+  try { await migrateDecision(mdb) } finally { await mdb.destroy() }
   t.after(() => {
     process.env.FEATURE_WEB_SEARCH = prev
     process.env.FEATURE_DECISIONS = prevDec
@@ -211,4 +213,43 @@ test('决策调研在 FEATURE_WEB_SEARCH=true 且配置搜索源时复用 T3 真
   assert.equal(reqs.length, 1, '决策调研应记入同一 search_request 账本')
   const ledger = await searchLedger(f.server.db).get(owner, 'dec_' + run.runId.slice(0, 56))
   assert.equal(ledger?.state, 'done')
+})
+
+test('搜索词偏旧年份：早于今年且本人没提过的年份不出授权卡、不外发；本人提过的年份照常', async t => {
+  const now = Date.UTC(2026, 11, 19)
+  assert.equal(staleYear(['2024年 公积金 新政'], now, ['公积金新政']), '2024')
+  assert.equal(staleYear(['2023 考研 分数线'], now, ['我2023年考过一次']), undefined)
+  assert.equal(staleYear(['2026 考研 分数线', '考研 报录比'], now, []), undefined)
+  assert.equal(staleYear(['电话 13020241234'], now, []), undefined)
+
+  const prev = process.env.FEATURE_WEB_SEARCH
+  process.env.FEATURE_WEB_SEARCH = 'true'
+  t.after(() => { process.env.FEATURE_WEB_SEARCH = prev })
+  const calls: string[] = []
+  const year = new Date(Date.now() + 8 * 3_600_000).getUTCFullYear()
+  let queries = [`${year - 2}年 博物馆周六`]
+  const f = await fixture(t, {
+    modelFor: ({ lane }) => lane === 'body' ? scripted(() => ({ name: 'request_permission', args: { request: {
+      purpose: 'search', reason: '是否同意联网搜索这些词？', search: { queries, platforms: ['web'] } } } })) : undefined,
+    webSearch: { providers: () => [fakeProvider({ provider: 'deepseek', records: [], respond: async () => { calls.push('x'); return 'ok' as const } })], now: () => Date.now() },
+  })
+  const stale = await f.send(first)
+  assert.notEqual(stale.reply.name, 'request_permission')
+  assert.equal(calls.length, 0)
+  queries = [`${year}年 博物馆周六`]
+  const fresh = await f.send({ ...first, requestId: 'fresh', expectedVersion: 1, text: '帮我查一下博物馆周六开不开' })
+  assert.equal(fresh.reply.name, 'request_permission')
+  assert.deepEqual(fresh.reply.args.search.queries, queries)
+  assert.equal(calls.length, 0)
+})
+
+test('整轮主张核查汇总：任一句冲突才冲突；全为偏好/支持不判依据不足；有未核实事实句才依据不足', () => {
+  const quote = '方案乙通勤时间35分钟。'
+  const src = [{ id: 's2', version: 1, quote, start: 0, end: quote.length }]
+  const mixed = checkAnswerClaims('方案乙通勤时间35分钟。综合来看，两个方案各有取舍。', src)
+  assert.deepEqual(mixed.claims.map(c => c.verdict), ['supported', 'preference'])
+  assert.equal(mixed.verdict, 'supported')
+  assert.equal(checkAnswerClaims('建议先列预算。综合来看，两个方案各有取舍。', []).verdict, 'preference')
+  assert.equal(checkAnswerClaims('方案乙通勤时间35分钟。公司明年起提供住房补贴。', src).verdict, 'insufficient')
+  assert.equal(checkAnswerClaims('方案乙通勤时间50分钟。综合来看，两个方案各有取舍。', src).verdict, 'contradicted')
 })

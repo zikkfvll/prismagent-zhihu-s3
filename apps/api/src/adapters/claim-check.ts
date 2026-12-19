@@ -71,7 +71,12 @@ export { rawClaimChecker }
 function conversational(text:string) {
   if (/[0-9%％]|因为|由于|据说|数据显示|已经|一定|必然|保证|事实是|意味着|显示|规定|为期/.test(text)) return false
   return /^(?:我建议|建议|不妨|可以先|你可以|可先|最好先|试着|请先|先把|先算|先列|先看|先确认|先核对|先比较|先了解|先记账|我的判断是|我认为|我会优先)/.test(text) ||
-    /^[^。；！]*[?？]$/.test(text)
+    /^[^。；！]*[?？]$/.test(text) || evaluative(text)
+}
+
+// 不带数字、时间或因果断言的总结性评价（各有取舍、取决于你更看重什么）没有可核实的事实。
+function evaluative(text:string) {
+  return /^(?:综合来看|总的来看|总体来看|整体来看|总之|总结一下|归根结底|说到底)|各有(?:取舍|利弊|优劣|优缺点|千秋)|取决于你|看你(?:更)?(?:看重|在意)|没有标准答案/.test(text)
 }
 
 export function checkAnswerClaims(text: string, citations: readonly ResolvedSource[]): ClaimCheckSummary {
@@ -81,7 +86,7 @@ export function checkAnswerClaims(text: string, citations: readonly ResolvedSour
     .filter(Boolean)
 
   if (!sentences.length) {
-    return { verdict: 'insufficient', claims: [] }
+    return { verdict: 'preference', claims: [] }
   }
 
   const snapshot = new Map<string, EvidenceSource>()
@@ -115,10 +120,23 @@ export function checkAnswerClaims(text: string, citations: readonly ResolvedSour
     return matched
   }
 
+  // 多条引用时，句子只要被其中一组相关引文完整支持就算支持；只有所有相关引文都给出冲突才判冲突，其余拿不准一律 insufficient。
+  const judge = (id: string, sentence: string, scoped: { ref: string; quote: string }[]) => {
+    const combined = verifyClaim({ id, text: sentence, cites: scoped }, snapshot)
+    if (scoped.length <= 1 || combined.verdict === 'supported' || combined.verdict === 'non_factual') return combined
+    const singles = scoped.map(c => verifyClaim({ id, text: sentence, cites: [c] }, snapshot))
+    const ok = singles.find(r => r.verdict === 'supported')
+    if (ok) return ok
+    if (combined.verdict === 'contradicted' && singles.some(r => r.verdict !== 'contradicted')) {
+      return singles.find(r => r.verdict === 'insufficient') ?? { ...combined, verdict: 'insufficient' as const }
+    }
+    return combined
+  }
+
   const claims: ClaimCheckItem[] = sentences.map((sentence, idx) => {
     if (conversational(sentence)) return {text:sentence,verdict:'preference',reason:'advice_or_question'}
     const scopedCites = relevantCites(sentence)
-    const res = verifyClaim({ id: `s${idx + 1}`, text: sentence, cites: scopedCites }, snapshot)
+    const res = judge(`s${idx + 1}`, sentence, scopedCites)
     const verdict = mapVerdict(res.verdict)
     const flaggedSpans = res.findings.flatMap(f => f.claimSpan ? [{ start: f.claimSpan.start, end: f.claimSpan.end }] : [])
     return {
@@ -129,12 +147,13 @@ export function checkAnswerClaims(text: string, citations: readonly ResolvedSour
     }
   })
 
+  // 整轮汇总：任一句冲突才判冲突；建议、追问与评价句不算待核事实；
+  // 只有存在需核实的事实句且没核实时才 insufficient；其余按有无被支持的事实句给 supported 或 preference。
   const verdict: PublicVerdict =
     claims.some(c => c.verdict === 'contradicted') ? 'contradicted'
       : claims.some(c => c.verdict === 'insufficient') ? 'insufficient'
         : claims.some(c => c.verdict === 'supported') ? 'supported'
-          : claims.some(c => c.verdict === 'preference') ? 'preference'
-            : 'insufficient'
+          : 'preference'
 
   return { verdict, claims }
 }

@@ -129,7 +129,9 @@ export async function materialCommand(db:Db,scope:Scope,c:MaterialCommand,author
     const chars = Array.from(decoded.text).length
     return decoded.filename
       ? {id:c.requestId,version:1,filename:decoded.filename,excerpt,chars,createdAt:recordedAt,encoding:decoded.encoding,bytes:decoded.bytes}
-      : {id:c.requestId,version:1,excerpt,chars,createdAt:recordedAt}
+      // 粘贴材料的回执保持 {id,version}：客户端会把它原样放进决策调研的 materials，契约只收这两个字段。
+      // 摘要、字数、加入时间由快照 materials 列表提供。
+      : {id:c.requestId,version:1}
   }
   if (c.kind !== 'material_delete' && c.kind !== 'material_revoke') throw new DataError('invalid')
   const gate = isolation(db)

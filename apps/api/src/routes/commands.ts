@@ -304,7 +304,7 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     if (!old) return
     if (c.kind === 'material_add') {
       const item = (await listMaterials(db, ctx.scope)).find(m => m.id === c.requestId)
-      return item ?? {id:c.requestId,version:1}
+      return item?.filename ? item : {id:c.requestId,version:item?.version ?? 1}
     }
     if (materials.includes(c.kind)) return {id:c.id}
     if (c.kind === 'chat_cancel') return {requestId:c.requestId,runId:old.runId,source:'cancelled'}
