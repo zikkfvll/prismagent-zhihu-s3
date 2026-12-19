@@ -157,7 +157,8 @@ export function profileConfig(draft: ProfileDraft, input: ProfileInput, newId: (
   for (const { text: raw, options } of reasons.length ? open : []) {
     if (conditions.filter(c => c.reasonIds.length).length >= 3 || conditions.length >= 8) break
     const label = raw.slice(0, 90)
-    if (!conditions.some(c => norm(c.label).includes(norm(raw.slice(0, 90))))) conditions.push({ id: safe(newId(), 'c_'), label, options: [...options], reasonIds: reasons.map(r => r.id).slice(0, 24) })
+    // 「前提是公司别总加班」和「公司别总加班」是同一件事，只留一条。
+    if (!conditions.some(c => norm(c.label).includes(norm(label)) || norm(label).includes(norm(c.label)))) conditions.push({ id: safe(newId(), 'c_'), label, options: [...options], reasonIds: reasons.map(r => r.id).slice(0, 24) })
   }
   return {
     routes: draft.routes.map(r => ({ id: r.id, label: r.label, accepted: true, lean: r.id === lean })),

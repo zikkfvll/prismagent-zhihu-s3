@@ -140,3 +140,9 @@ test('剖面条件优先用本人说过的前提和没把握的事，最多补�
   const again = profileConfig(profileDraft(base, { ...config, routes: config.routes }, said), {}, () => 'n' + n++)
   assert.equal(again.conditions.length, 3)
 })
+
+test('同一件事的两种说法只补成一个条件', () => {
+  const said = [{ key: 'assumptions', quotes: ['公司别总加班', '前提是公司别总加班'] }]
+  const config = profileConfig(profileDraft(ledger, null, said), {}, () => 'n' + Math.random())
+  assert.deepEqual(config.conditions.map(c => c.label), ['公司别总加班'])
+})
