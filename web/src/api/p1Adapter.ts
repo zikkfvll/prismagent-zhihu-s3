@@ -10,6 +10,7 @@ import { betaEvents, type BetaEvent } from '../ui/betaStore.ts'
 import { notifyBetaAccessCheck } from '../ui/betaAccess.ts'
 import { uid } from '@prism/shared/domain/id'
 import { scenarioGuides } from '@prism/shared/domain/scenarios'
+import { profileConfig, profileDraft, type ProfileInput } from './p1Profile.ts'
 import type { Config as P1DecisionConfig, LabVariable as P1LabVariable, Scenario as P1ContractScenario } from '@prism/contracts/decision'
 import {
   addCustomVariable, applyRouteCommand, buildDecisionConfig, buildLabV2State,
@@ -2196,23 +2197,19 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       }
     },
     /** 从对话账本整理出剖面需要的路线、理由、倾向与前提，写成决策配置（本人点按钮才写）。 */
-    prepareProfile: (matterId: string, input: { assumption?: string } = {}) => sendDecisionCommand(matterId, snap => {
-      const prev = snap.extensions?.decision?.config as (P1DecisionConfig & { reasons?: { id: string; routeId: string; text: string }[]; assumption?: string; lean?: string | null }) | undefined
-      const ledger = snap.ledger
-      const prevRoutes = prev?.routes.filter(r => r.accepted) ?? []
-      const routes = (prevRoutes.length >= 2 ? prevRoutes : (ledger?.routes ?? []))
-        .map(r => ({ id: r.id, label: r.label })).slice(0, 3)
-      if (routes.length < 2) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '还没有两条可比较的路线，请先在对话里说说你在考虑哪些选择。' })
-      const reasons = prev?.reasons?.length ? prev.reasons : (ledger?.reasons ?? [])
-        .filter(r => r.routeId && routes.some(p => p.id === r.routeId)).map(r => ({ id: r.id, routeId: r.routeId!, text: r.text }))
-      const lean = prev?.lean ?? ledger?.routes.find(r => r.lean && routes.some(p => p.id === r.id))?.id ?? null
+    prepareProfile: (matterId: string, input: ProfileInput = {}) => sendDecisionCommand(matterId, snap => {
+      const prev = snap.extensions?.decision?.config as P1DecisionConfig | undefined
+      const draft = profileDraft(snap.ledger, prev)
+      if (draft.routes.length < 2) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '还没有两条可比较的路线，请先在对话里说说你在考虑哪些选择。' })
+      const next = profileConfig(draft, input, uid)
       const base = buildDecisionConfig({
-        routes: routes.map(r => ({ id: r.id, label: r.label, accepted: true, lean: r.id === lean })),
-        previous: prev,
+        routes: next.routes,
+        previous: prev ? { ...prev, reasons: next.reasons, conditions: next.conditions } : { routes: [], lean: null, reasons: next.reasons, assumption: '', conditions: next.conditions },
         basis: latestBasis(snap),
       })
-      return { kind: 'decision_configure', config: { ...base, reasons: reasons.slice(0, 24),
-        assumption: (input.assumption ?? prev?.assumption ?? '').trim().slice(0, 300), lean } }
+      // 周数规则只在每个条件都有周数时成立；新补的条件没有周数，就整体不带周数。
+      const conditions = base.weekLimit === undefined ? base.conditions.map(({ weeks: _weeks, ...c }) => c) : base.conditions
+      return { kind: 'decision_configure', config: { ...base, conditions, lean: next.lean, assumption: next.assumption } }
     }),
     runProfile: (matterId: string) => betaCommand(matterId, () => ({ kind: 'decision_run', purpose: 'profile', tier: 'quick', funding: 'team', approvedCostLimit: 300_000 }), 180_000),
     cancelProfile: (matterId: string, runId: string) => betaCommand(matterId, () => ({ kind: 'decision_cancel', runId })),

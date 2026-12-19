@@ -1,0 +1,146 @@
+// 五层剖面生成前的准备：把对话账本（路线、倾向、理由、条件）和上次整理的配置合成 decision_configure，
+// 并算出还缺哪几项，让准备卡只问缺的那几句。后端门槛（gate）不变：这里只负责把本人已说过、或在准备卡上补的内容带上。
+import type { Config } from '@prism/contracts/decision'
+
+type LedgerLike = {
+  routes?: { id: string; label: string; lean?: boolean }[]
+  facts?: { id: string; slot: string; text: string; status: string; routeId?: string }[]
+  reasons?: { id: string; text: string; routeId?: string }[]
+  conditions?: { id: string; name: string; values: [string, string]; routes: string[] }[]
+}
+
+type PrevConfig = Partial<Pick<Config, 'routes' | 'reasons' | 'conditions' | 'lean' | 'assumption'>>
+
+export type LeanChoice = string | 'none'
+
+export interface ProfileInput {
+  /** 本人在准备卡上选的倾向：路线 id 或 'none'（明确没有倾向）。 */
+  lean?: LeanChoice
+  /** 每条路线补一句理由。 */
+  reasons?: Record<string, string>
+  assumption?: string
+  /** 一句「什么变了会改变判断」，作为关联理由的条件。 */
+  condition?: string
+}
+
+export interface ProfileDraft {
+  routes: { id: string; label: string }[]
+  reasons: { id: string; routeId: string; text: string }[]
+  /** 对话里说过、但还没归到具体路线的理由，供本人点选。 */
+  looseReasons: { id: string; text: string }[]
+  lean: string | null
+  /** 对话里说过的倾向原文，及按路线名匹配到的路线（只作为预选，由本人确认）。 */
+  leanHint?: { text: string; routeId?: string }
+  assumption: string
+  conditions: Config['conditions']
+  /** 对话账本里的条件所涉及的路线：理由补上后按路线关联。 */
+  conditionRoutes: Record<string, string[]>
+  needs: { lean: boolean; reasons: string[]; assumption: boolean; condition: boolean }
+}
+
+const special = ['none', 'declined', 'unsure']
+const safe = (raw: string, prefix: string) => /^[A-Za-z0-9_-]{1,64}$/.test(raw) ? raw : (prefix + raw.replace(/[^A-Za-z0-9_-]/g, '')).slice(0, 64)
+const norm = (s: string) => s.normalize('NFKC').replace(/\s+/g, '').trim()
+
+/** 按两字片段重合度把一句倾向原文对到路线名；只有唯一最高分时才给出。 */
+export function matchRoute(text: string, routes: { id: string; label: string }[]) {
+  const grams = (s: string) => { const t = norm(s); const out = new Set<string>(); for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2)); return out }
+  const source = grams(text)
+  const scored = routes.map(r => {
+    const g = grams(r.label)
+    let hit = 0
+    for (const x of g) if (source.has(x)) hit++
+    return { id: r.id, score: g.size ? hit / g.size : 0 }
+  }).sort((a, b) => b.score - a.score)
+  if (!scored.length || scored[0].score === 0 || scored[1]?.score === scored[0].score) return undefined
+  return scored[0].id
+}
+
+export function profileDraft(ledger: LedgerLike | undefined, prev: PrevConfig | null | undefined): ProfileDraft {
+  const prevRoutes = (prev?.routes ?? []).filter(r => r.accepted)
+  const routes = (prevRoutes.length >= 2 ? prevRoutes : (ledger?.routes ?? []))
+    .map(r => ({ id: r.id, label: r.label })).slice(0, 3)
+  const has = (id?: string) => !!id && routes.some(r => r.id === id)
+
+  const reasons: ProfileDraft['reasons'] = []
+  const seen = new Set<string>()
+  const add = (r: { id: string; routeId: string; text: string }) => {
+    const key = r.routeId + '\0' + norm(r.text)
+    if (!has(r.routeId) || !r.text.trim() || seen.has(key) || reasons.some(x => x.id === r.id)) return
+    seen.add(key)
+    reasons.push({ id: r.id, routeId: r.routeId, text: r.text })
+  }
+  for (const r of prev?.reasons ?? []) add(r)
+  for (const r of ledger?.reasons ?? []) if (r.routeId) add({ id: safe(r.id, 'r_'), routeId: r.routeId, text: r.text })
+  const looseReasons = (ledger?.reasons ?? []).filter(r => !has(r.routeId)).map(r => ({ id: r.id, text: r.text }))
+
+  const leanFact = ledger?.facts?.find(f => f.slot === 'lean')
+  const prevLean = prev?.lean && (special.includes(prev.lean) || has(prev.lean)) ? prev.lean : null
+  const ledgerLean = ledger?.routes?.find(r => r.lean && has(r.id))?.id
+    ?? (leanFact?.status === 'confirmed' && has(leanFact.routeId) ? leanFact.routeId : undefined)
+    ?? (leanFact?.status === 'none' ? 'none' : undefined)
+  const lean = prevLean ?? ledgerLean ?? null
+  const leanHint = !lean && leanFact?.text
+    ? { text: leanFact.text, routeId: has(leanFact.routeId) ? leanFact.routeId : matchRoute(leanFact.text, routes) }
+    : undefined
+
+  const conditions: Config['conditions'] = []
+  const conditionRoutes: Record<string, string[]> = {}
+  const labels = new Set<string>()
+  const routeReasons = (ids: string[]) => reasons.filter(r => ids.includes(r.routeId)).map(r => r.id).slice(0, 24)
+  for (const c of prev?.conditions ?? []) {
+    if (labels.has(norm(c.label))) continue
+    labels.add(norm(c.label))
+    conditions.push({ ...c, reasonIds: c.reasonIds.filter(id => reasons.some(r => r.id === id)) })
+  }
+  for (const c of ledger?.conditions ?? []) {
+    const linked = c.routes.filter(has)
+    const id = safe(c.id, 'c_')
+    if (!c.name.trim() || labels.has(norm(c.name)) || conditions.some(x => x.id === id) || norm(c.values[0]) === norm(c.values[1])) continue
+    if (conditions.length >= 8) break
+    labels.add(norm(c.name))
+    conditionRoutes[id] = linked.length ? linked : routes.map(r => r.id)
+    conditions.push({ id, label: c.name.slice(0, 100), options: [c.values[0].slice(0, 100), c.values[1].slice(0, 100)],
+      reasonIds: routeReasons(conditionRoutes[id]) })
+  }
+
+  const assumption = (prev?.assumption ?? '').trim()
+  return {
+    routes, reasons, looseReasons, lean, leanHint, assumption, conditions, conditionRoutes,
+    needs: {
+      lean: !lean,
+      reasons: routes.filter(r => !reasons.some(x => x.routeId === r.id)).map(r => r.id),
+      assumption: !assumption,
+      condition: !conditions.some(c => c.reasonIds.length || conditionRoutes[c.id]?.length),
+    },
+  }
+}
+
+/** 准备卡上补的内容并入草稿，得到要提交的配置（路线、倾向、理由、前提、条件）。 */
+export function profileConfig(draft: ProfileDraft, input: ProfileInput, newId: () => string) {
+  const reasons = [...draft.reasons]
+  for (const route of draft.routes) {
+    const text = input.reasons?.[route.id]?.trim().slice(0, 300)
+    if (text && !reasons.some(r => r.routeId === route.id && norm(r.text) === norm(text))) reasons.push({ id: safe(newId(), 'r_'), routeId: route.id, text })
+  }
+  const lean = input.lean && (special.includes(input.lean) || draft.routes.some(r => r.id === input.lean)) ? input.lean : draft.lean
+  const conditions = draft.conditions.map(c => ({ ...c, reasonIds: [...c.reasonIds] }))
+  // 对话里的条件在理由补上后，按它涉及的路线关联到这些理由。
+  for (const c of conditions) {
+    const linked = draft.conditionRoutes[c.id]
+    if (linked) c.reasonIds = [...new Set([...c.reasonIds, ...reasons.filter(r => linked.includes(r.routeId)).map(r => r.id)])].slice(0, 24)
+  }
+  const text = input.condition?.trim().slice(0, 100)
+  if (text && !conditions.some(c => norm(c.label) === norm(text)) && conditions.length < 8) {
+    const leaning = lean && !special.includes(lean) ? reasons.filter(r => r.routeId === lean) : []
+    conditions.push({ id: safe(newId(), 'c_'), label: text, options: ['成立', '不成立'],
+      reasonIds: (leaning.length ? leaning : reasons).map(r => r.id).slice(0, 24) })
+  }
+  return {
+    routes: draft.routes.map(r => ({ id: r.id, label: r.label, accepted: true, lean: r.id === lean })),
+    lean,
+    reasons: reasons.slice(0, 24),
+    assumption: (input.assumption?.trim() || draft.assumption).slice(0, 300),
+    conditions: conditions.slice(0, 8),
+  }
+}
