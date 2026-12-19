@@ -1,3 +1,4 @@
+import { statesLean, statesNoLean } from './stance.ts'
 import { locateQuote } from '@prism/tools/registry'
 import { planDecision, plausibleOutcomes, sensitivity, type Criterion, type Problem } from './decision.ts'
 import type { ContextRow, FactRow, RowBase } from './context.ts'
@@ -58,7 +59,10 @@ export function statedSlots(rows: readonly ContextRow[]) {
   for (const r of rows) {
     if (r.kind !== 'message' || r.role !== 'user' || r.material) continue
     if (/[^，。！？、\s]+还是[^，。！？、\s]+/.test(r.text)) slots.add('routes')
-    if (/(?:我|本人)(?:目前|现在|暂时|确实)?(?:更|比较|没有|没什么|并无|不想说|不愿说|暂时没有)?(?:倾向|偏好|偏向)|(?:没有|暂无|没什么|无)倾向/.test(r.text)) slots.add('lean')
+    // 这里只做提问前的预筛，不提前消费需要 mark 操作核对的状态，也不改变提问代号。
+    const named = /倾向|偏好|宁可|宁愿|更愿意|(?<!不)偏向/.test(r.text)
+    if (/(?:我|本人)(?:不想说|不愿说)(?:倾向|偏好|偏向)/.test(r.text) ||
+      named && (statesLean(r.text,0,r.text.length) || statesNoLean(r.text,0,r.text.length))) slots.add('lean')
   }
   return [...slots]
 }

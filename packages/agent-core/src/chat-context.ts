@@ -1,3 +1,4 @@
+import { statesLean, statesNoLean } from './stance.ts'
 import { chatEndTools } from '@prism/contracts/actions/deepseek'
 import type { ToolSpec } from '@prism/model'
 import type { ContextRow, FactRow } from './context.ts'
@@ -84,7 +85,8 @@ export function chatReview(data: readonly ContextRow[], fixed: ContextRow[], opt
   const rows = fixed.filter(r => !state.corrections.some(c => c.target === r.id || r.kind === 'fact' && c.slot === r.slot))
   for (const c of state.corrections) if (c.slot) rows.push({ ...users[0], id:c.source.objectKey!, kind:'fact', slot:c.slot, text:c.new, state:c.pending ? 'pending' : 'known' })
   const lean = users.findLast(r => statedSlots([r]).includes('lean'))
-  if (lean && /(?:没有|暂无|没什么|无)倾向/.test(lean.text) && !fixed.some(r => r.kind === 'fact' && r.slot === 'lean')) {
+  if (lean && statesNoLean(lean.text,0,lean.text.length) && !statesLean(lean.text,0,lean.text.length) &&
+    /(?:没有|暂无|没什么|无)倾向/.test(lean.text) && !fixed.some(r => r.kind === 'fact' && r.slot === 'lean')) {
     rows.push({ ...lean, kind: 'fact', slot: 'lean', state: 'none' })
   }
   // 维度问题只冷却最近两轮，之后仍可针对没讲清的部分换个角度再问；规则问题问过一次就不再问。

@@ -1,5 +1,5 @@
 import { sql } from 'kysely'
-import { assess, gapValue, opCoverage, sameRoute, statedSlots, understand, type ContextRow, type CoverageItem, type DimensionView, type FactRow } from '@prism/agent-core'
+import { assess, gapValue, opCoverage, routeNamed, sameRoute, statedSlots, understand, type ContextRow, type CoverageItem, type DimensionView, type FactRow } from '@prism/agent-core'
 import { opObjectKey, type HistoryEntry } from '@prism/agent-core/run-store'
 import { DataError, type Db, type Session } from '@prism/db'
 import { userId } from './store.ts'
@@ -333,7 +333,6 @@ export function foldLedger(scope: Context['scope'], messages: { id: string; vers
   const routes = new Map<string, LedgerRoute>()
   const facts = new Map<FactRow['slot'], LedgerFact>()
   const reasons = new Map<string, LedgerReason>()
-  const notes = new Set<string>()
   const conditions = new Map<string, LedgerCondition>()
   const corrections = new Map<string, LedgerCorrection>()
   const refusals = new Map<string, { item: LedgerRefusal; original: string }>()
@@ -363,7 +362,7 @@ export function foldLedger(scope: Context['scope'], messages: { id: string; vers
     const last = turns.at(-1)
     if (!last || routes.size < 2) return
     const lean = turns.some(t => t.items.some(x => x.dim === 'lean' && x.level >= 2 && x.source && citeOf('', x.source)))
-    const review = assess(ledgerRows([], true), { suppressed: lean ? ['lean'] : [] })
+    const review = assess(ledgerRows([]), { suppressed: lean ? ['lean'] : [] })
     last.value = gapValue(review.open.map(g => g.evsi ?? g.impact))
   }
   for (const row of stepRows) {
@@ -474,7 +473,6 @@ export function foldLedger(scope: Context['scope'], messages: { id: string; vers
           const text = String(a.text ?? '')
           if (!text) break
           const routeId = typeof a.route === 'string' ? a.route : undefined
-          if (op.op === 'add_note') notes.add(objectKey)
           // 内容可逐字直录，不代表路线归属已确认。快照只有一个状态，取更保守的一项。
           const pending = !direct || op.effects?.some(e => e.part === 'assignment' && e.mode === 'confirm')
           reasons.set(objectKey, { id: objectKey, text, routeId, status: pending ? 'pending' : 'confirmed', source: cite })
@@ -523,7 +521,10 @@ export function foldLedger(scope: Context['scope'], messages: { id: string; vers
             source: cite,
           })
           if (slot && newValue) {
-            facts.set(slot, { id: objectKey, slot, text: newValue, status: direct ? 'confirmed' : 'pending', source: cite })
+            // 改口写的是文字。能唯一对应到现有路线才挂上，否则只留文字待确认。
+            const routeId = slot === 'lean' ? routeNamed(newValue, [...routes.values()])?.id : undefined
+            const confirmed = direct && (slot !== 'lean' || !!routeId)
+            facts.set(slot, { id: objectKey, slot, text: newValue, status: confirmed ? 'confirmed' : 'pending', routeId, source: cite })
           }
           break
         }
@@ -553,21 +554,14 @@ export function foldLedger(scope: Context['scope'], messages: { id: string; vers
   settle()
 
   // 把有效账本行还原为 ContextRow[]，调用已导出的 assess() 计算缺口。
-  // infer：仅用于估计就绪度。未绑定路线的理由，若其原话所在消息只提到一条路线，就按那条路线计。
-  function ledgerRows(base: ContextRow[], infer = false) {
+  // 就绪度和快照都只使用核对过的归属，未分配的理由不按消息里的路线名补猜。
+  function ledgerRows(base: ContextRow[]) {
     const rows: ContextRow[] = [...base]
     for (const r of routes.values()) {
       rows.push({ scope, id: r.id, version: 1, kind: 'route', text: r.label })
     }
-    const mentioned = (r: LedgerReason) => {
-      // 普通笔记提到某路线，不等于已经交代该路线的理由。
-      if (notes.has(r.id)) return
-      const text = r.source ? messagesById.get(r.source.messageId)?.text ?? '' : ''
-      const hits = [...routes.values()].filter(x => text.includes(x.label))
-      return hits.length === 1 ? hits[0].id : undefined
-    }
     for (const r of reasons.values()) {
-      const routeId = r.routeId && routes.has(r.routeId) ? r.routeId : infer ? mentioned(r) : undefined
+      const routeId = r.routeId && routes.has(r.routeId) ? r.routeId : undefined
       rows.push({ scope, id: r.id, version: 1, kind: 'reason', text: r.text, routeId, specific: r.text.length >= 6 })
     }
     for (const c of conditions.values()) {
