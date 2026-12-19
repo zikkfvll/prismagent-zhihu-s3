@@ -38,6 +38,11 @@ async function listen(server) {
   return server.address().port
 }
 const close = server => new Promise(resolve => server.close(resolve))
+// 只清空本机测试库的限流滑窗快照（rate.windows），保留密钥和删除清单。
+async function clearRate(journalDir) {
+  const windows = join(journalDir, 'rate.windows')
+  if (existsSync(windows)) await writeFile(windows, '[]', { mode: 0o600 })
+}
 
 // No DNS or external upstream. Give each guest its own loopback source address.
 // The tunnel accepts CONNECT to this one TLS preview and cannot reach other hosts.
@@ -124,18 +129,17 @@ async function startPreview(browser) {
     P1_DB_NAME: 'prism_p1_beta', P1_DB_PORT: process.env.P1_DB_PORT ?? '33084', P2_CONTROL_FILE: control,
     P2_TRUSTED_PROXY: '127.0.0.1', P2_LEGACY_ORIGIN: 'https://legacy.prism.test',
   }
-  let mysqlVersion
+  let mysqlVersion, journalDir
   const db = connect(env)
   try {
     const { rows: [mysql] } = await sql`select version() as version`.execute(db)
     assert.match(mysql.version, /^8\.4\./)
     await migrateIsolation(db)
     mysqlVersion = mysql.version
-    env.P2_JOURNAL_DIR = await directory(db)
+    env.P2_JOURNAL_DIR = journalDir = await directory(db)
     // 每个浏览器套件是独立场景。上一套件留下的全站派发滑窗（每分钟 60 次）会让紧接着的套件被真实限流拒绝。
     // 只清空本机测试库的滑窗快照，保留密钥和删除清单。
-    const windows = join(env.P2_JOURNAL_DIR, 'rate.windows')
-    if (existsSync(windows)) await writeFile(windows, '[]', { mode: 0o600 })
+    await clearRate(journalDir)
   } finally { await db.destroy() }
 
   const tls = execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
@@ -214,6 +218,13 @@ async function startPreview(browser) {
       } catch (error) { await finish(); throw error }
     },
     async restart() { await api.close(); await start() },
+    // 每条独立用例从空的限流滑窗开始：先停本机测试服务，再清本机测试库的滑窗快照，最后重新启动。
+    // 全站每分钟 60 次派发、同址每分钟 5 次进站等真实限额都不变，用例内的请求照常受限。
+    async resetRate() {
+      await api.close()
+      await clearRate(journalDir)
+      await start()
+    },
     async close() { await close(pages); await api.close() },
   }
 }

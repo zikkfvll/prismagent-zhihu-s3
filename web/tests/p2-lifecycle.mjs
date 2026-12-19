@@ -18,6 +18,9 @@ function run(index, name, check) {
   const viewport = matrix.viewports[index % matrix.viewports.length]
   const caseId = [engine, 'lifecycle', index, viewport.width].join('-')
   test(caseId + ' · ' + name, { timeout: 100_000 }, async () => {
+    // 每条用例都从空的限流滑窗开始：换新访客后旧滑窗不应影响下一条独立用例，
+    // 本机所有访客共用一个回环地址时也不会因同址每分钟 5 次进站而被 429 拒绝。
+    await preview.resetRate()
     const guest = await preview.guest(index, viewport)
     const ctx = actions({ page: guest.page, preview, viewport, scene: scenarios[index % scenarios.length], caseId })
     try {
