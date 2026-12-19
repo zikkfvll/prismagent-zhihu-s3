@@ -767,11 +767,11 @@ export function connect(ui, adapter, mobile = false, p1, backend = 'legacy') {
     ui = replaceOnce(ui, '(0,w.jsx)(`h1`,{className:`sr-only`,children:`PrismAgent`})', 'H("section",{"aria-label":"站点标题"},H("h1",{className:"sr-only"},"PrismAgent"))')
     ui = replaceOnce(ui, 'H(ModelSettings,', 'false&&H(ModelSettings,')
     ui = replaceOnce(ui, 'H("h2",null,"我记住了什么"),',
-      'H("h2",null,"我记住了什么"),open&&H(BetaDecision,{React:y,H,matter,commit:competition.decisionStep}),open&&H(BetaMemoryPanel,{React:y,H,matter,beta:competition.beta}),')
+      'open&&H(BetaProgressHost,{matter,score,close:()=>setOpen(false)}),H("h2",null,"我记住了什么"),open&&H(BetaDecision,{React:y,H,matter,commit:competition.decisionStep}),open&&H(BetaMemoryPanel,{React:y,H,matter,beta:competition.beta}),')
     // 收口批次：输入框旁的「＋」（材料、任务），对话底部的读材料 / 联网授权 / 任务进度，剖面页换成五层认知剖面。
     ui = replaceOnce(ui, 'H("div",{className:"answer-actions"},', 'H("div",{className:"answer-actions"},H(BetaComposerTools,{React:y,H,matter,beta:competition.beta}),')
     ui = replaceOnce(ui, 'H("button",{type:"button",className:"answer-submit",', 'H("button",{type:"button",className:"answer-submit","aria-label":sendState==="sending"?"发送中":"' + (mobile ? '发送' : '提交') + '",')
-    ui = replaceOnce(ui, 'H("div",{className:"answer-paper",', 'H(BetaDockStatus,{React:y,H,matter,beta:competition.beta}),H("div",{className:"answer-paper",')
+    ui = replaceOnce(ui, 'H("div",{className:"answer-paper",', 'H(BetaDockStatus,{React:y,H,matter,beta:competition.beta}),H(BetaMemoryHint,{React:y,H}),H("div",{className:"answer-paper",')
     ui = replaceOnce(ui, 'H(E===`chat`?Un:E===`board`?yi:Nr)', 'H(E===`chat`?Un:E===`board`?BetaBoardHost:Nr)')
     ui = replaceOnce(ui, 'slot!=="routes"&&slot!=="reason"', 'slot!=="routes"')
     // UX-11：页面已有 h1（sr-only），顶栏重复的「PrismAgent」/「认知勘探」只做视觉，不再让读屏读两遍。
@@ -799,7 +799,7 @@ const p1Entry=p1Route();
 window.addEventListener("hashchange",()=>{if(p1Entry!==p1Route())location.reload()});
 if(p1Entry)document.head.append(Object.assign(document.createElement("link"),{rel:"stylesheet",href:"./v21/${p1.css}"}));
 const competition=p1Entry?null:createCompetitionClient();` : 'const competition=createCompetitionClient();'
-  return `import {blindReviewKey,blindVerificationLimit,labVerificationNotes,readBlindVerification,writeBlindVerification,recordedLeaning,savedJudgmentTitle,defaultLabConditionIds,routeConditionSuggestions,routeLabVariables,LabScenarioWorkspace,LabVariableMetadata,ModelSettings,setCompetitionReact,ExplanationDetails,LabResultExplanation,ChangeComparison,createCompetitionClient,observeWorkspace,commandRevision,labGuide,uid,onlineDataPanel,useExperimentRecords,waitForReview,waitForMatterSeq,exampleWeeks,filterQuestionOptions,boardLimitText,canGenerateBoard,hasCurrentBoard,canOpenBoard,missingCoreSlots,progress,isPending,layerOf,pendingSlotOf,evidenceRelation,evidenceLimitation,EVIDENCE_FOLD,EvidenceComparison,savedEvidenceComparison,BoardWaitLayer,lockedLayers,LOCK_HINT,presentLabConditions,RouteLedger,ConditionLedger,LedgerCompareTable,LedgerNotebookReasons,LedgerReasonEdit,TopicBasisBanner,TopicChangeChoices,duplicateScenarioNotice,ReviseAnswer,withThinking,V2LabVariables,V2LabFillValues,V2LabPlans,RecallAnswer,RecallMissing,RecallText,RecallValue,canRevise,recordRevision${backend === 'p1' ? ',BetaAccessGate,BetaDecision,BetaComposerTools,BetaDockStatus,BetaMemoryPanel,BetaProfile' : ''}} from "./${adapter}";\nsetCompetitionReact(()=>y);${boot}
+  return `import {blindReviewKey,blindVerificationLimit,labVerificationNotes,readBlindVerification,writeBlindVerification,recordedLeaning,savedJudgmentTitle,defaultLabConditionIds,routeConditionSuggestions,routeLabVariables,LabScenarioWorkspace,LabVariableMetadata,ModelSettings,setCompetitionReact,ExplanationDetails,LabResultExplanation,ChangeComparison,createCompetitionClient,observeWorkspace,commandRevision,labGuide,uid,onlineDataPanel,useExperimentRecords,waitForReview,waitForMatterSeq,exampleWeeks,filterQuestionOptions,boardLimitText,canGenerateBoard,hasCurrentBoard,canOpenBoard,missingCoreSlots,progress,isPending,layerOf,pendingSlotOf,evidenceRelation,evidenceLimitation,EVIDENCE_FOLD,EvidenceComparison,savedEvidenceComparison,BoardWaitLayer,lockedLayers,LOCK_HINT,presentLabConditions,RouteLedger,ConditionLedger,LedgerCompareTable,LedgerNotebookReasons,LedgerReasonEdit,TopicBasisBanner,TopicChangeChoices,duplicateScenarioNotice,ReviseAnswer,withThinking,V2LabVariables,V2LabFillValues,V2LabPlans,RecallAnswer,RecallMissing,RecallText,RecallValue,canRevise,recordRevision${backend === 'p1' ? ',BetaAccessGate,BetaDecision,BetaComposerTools,BetaDockStatus,BetaMemoryPanel,BetaProfile,BetaProgress,BetaMemoryHint' : ''}} from "./${adapter}";\nsetCompetitionReact(()=>y);${boot}
 function filteredReviewData(matter) {
   const data=matter.geoV2?.annotations?.[reviewKey]?.review ?? {};
   if(!data.premises?.length) return data;
@@ -807,7 +807,7 @@ function filteredReviewData(matter) {
   return {...data,premises:data.premises.filter(row=>!pending.has(row.id)&&!isPending(row))};
 }
 const exampleNotice="本事项使用预先生成的示例回答";
-${backend === 'p1' ? 'function BetaBoardHost(){const c=S();return y.createElement(BetaProfile,{React:y,H:y.createElement,matter:c.m,beta:competition?.beta,go:c.go})}\n' : ''}
+${backend === 'p1' ? 'function BetaBoardHost(){const c=S();return y.createElement(BetaProfile,{React:y,H:y.createElement,matter:c.m,beta:competition?.beta,go:c.go})}\nfunction BetaProgressHost(props){const c=S();return y.createElement(BetaProgress,{React:y,H:y.createElement,...props,go:c.go})}\n' : ''}
 ${mobile ? '' : `function UnassociatedReasons({reasons}) {
   const {m:matter,run}=x();
   if (!reasons.length) return null;

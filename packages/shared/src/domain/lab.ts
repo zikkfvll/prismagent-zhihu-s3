@@ -290,7 +290,7 @@ export function V2LabCheckCustom(variable: any, value: any): ReviewReason {
     id:variable.id,text:variable.label+" · "+criteria,state,basis:"用户设定",
     context:rule.operator==="confirmed"
       ? (isSet?"已记录「"+value+"」，其影响仍需核实。":"补充这项现实限制，再核实它会阻断哪些步骤。")
-      : "当前 "+V2LabVariableText(variable,value)+"，按自设条件检验。",
+      : isSet?"本次设定为「"+V2LabVariableText(variable,value)+"」":"本次尚未设定取值",
   };
 }
 

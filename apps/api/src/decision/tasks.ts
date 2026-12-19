@@ -8,7 +8,7 @@ import { digest } from '@prism/agent-core/run-store'
 import type { DecisionCommand, DecisionReceipt, Job, Plan, Research, Source } from '@prism/contracts/decision'
 import { mysqlRunStore, withDecision, type DecisionRecord, type DecisionRepository } from '@prism/db'
 import {
-  canExplain, changes, experiment, expertProtocol, gate, profile, requireState, research, review, typedBoard, version,
+  canExplain, changes, experiment, expertProtocol, gate, profileReady, profile, requireState, research, review, typedBoard, version,
   type Output, type Role,
 } from '@prism/decision'
 import { offlineModel } from './model.ts'
@@ -85,7 +85,7 @@ export function preflight(env:NodeJS.ProcessEnv,scope:Scope,repo:DecisionReposit
   requireState(repo.version===c.expectedVersion && !status.stale)
   const approval='research' in c ? c.research:undefined
   requireFeature(env,!!approval)
-  if (c.purpose==='profile') requireState(status.ready)
+  if (c.purpose==='profile') requireState(profileReady(s.config,status))
   if (c.purpose==='experiment') requireState(s.scenarios.some(x=>x.id===c.scenarioId && canExplain(x)))
   if (c.purpose==='changes') requireState(s.comparison?.id===c.comparisonId && s.comparison.diffs.length)
   return approval
@@ -115,7 +115,7 @@ export async function start(env:NodeJS.ProcessEnv,scope:Scope,repo:DecisionRepos
     const run=await repo.runs.get(scope,c.runId)
     const roles=rolesFor(job.purpose,run.plan.length===3)
     requireFeature(env,roles.includes('research'))
-    if (!job.pause || job.purpose!=='profile' || s.board?.runId!==c.runId || !typedBoard(s.board) || !status.ready ||
+    if (!job.pause || job.purpose!=='profile' || s.board?.runId!==c.runId || !typedBoard(s.board) || !profileReady(s.config,status) ||
       run.status!=='paused' || run.step!==roles.length || run.version!==c.runVersion ||
       run.pause?.runVersion!==run.version || run.pause.protocolHash!==pinOf(run)?.protocolHash ||
       !compatible(env,run,job,roles) || !await materialsCurrent(repo,scope,c.runId)) throw new Error('conflict')
@@ -379,8 +379,8 @@ export function tasks(env:NodeJS.ProcessEnv,options:Options) {
         (!roles.includes('research') || env.FEATURE_RETRIEVAL_CHAT==='true') &&
         run.matterVersion===repo.version && run.grantVersion===repo.grantVersion &&
         !run.budget.frozen && !pending.length && !run.latest && !run.budget.money.pending && !run.budget.money.reserved &&
-        (role==='profile' && roles.length===2 && gate(scope,s.config,repo.latest).ready ||
-         role==='review' && s.board?.runId===runId && typedBoard(s.board) && gate(scope,s.config,repo.latest).ready &&
+        (role==='profile' && roles.length===2 && profileReady(s.config,gate(scope,s.config,repo.latest)) ||
+         role==='review' && s.board?.runId===runId && typedBoard(s.board) && profileReady(s.config,gate(scope,s.config,repo.latest)) &&
           await materialsCurrent(repo,scope,runId) ||
          role==='experiment' && s.scenarios.some(x=>x.id===job.targetId && canExplain(x)) ||
          role==='changes' && s.comparison?.runId===runId && s.comparison.authorized && s.comparison.id===job.targetId)

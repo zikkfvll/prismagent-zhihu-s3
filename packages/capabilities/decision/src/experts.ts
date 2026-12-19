@@ -83,7 +83,7 @@ export function profile(config:Config,runId:string,claim:string,sources:Source[]
     const node = (key:string,text:string,basisKind:NonNullable<Node['basisKind']>,basis:string[],conditionId?:string):Node =>
       ({id:digest([runId,key]),text,basisKind,basis,conditionId,selectable:false})
     const statement = node('claim',claim,'message',[basis.messageId])
-    const premise = node('premise',config.assumption,'assumption',['assumption'])
+    const premise = node('premise',config.assumption.trim() || '关键前提：待补充','assumption',['assumption'])
     const proof:Node[] = [], blind:Node[] = [], variables:Node[] = []
     for (const [i,item] of items.entries()) {
       const c = conditions[i], conditionId = config.conditions[Number(c.ref.slice(1))].id

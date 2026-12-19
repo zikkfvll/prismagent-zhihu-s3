@@ -10,6 +10,7 @@ import { betaEvents, type BetaEvent } from '../ui/betaStore.ts'
 import { notifyBetaAccessCheck } from '../ui/betaAccess.ts'
 import { uid } from '@prism/shared/domain/id'
 import { scenarioGuides } from '@prism/shared/domain/scenarios'
+import { profileConfig, profileDraft, type ProfileInput } from './p1Profile.ts'
 import type { Config as P1DecisionConfig, LabVariable as P1LabVariable, Scenario as P1ContractScenario } from '@prism/contracts/decision'
 import {
   addCustomVariable, applyRouteCommand, buildDecisionConfig, buildLabV2State,
@@ -157,6 +158,8 @@ export interface P1Progress {
   blockers: string[]
   missing: string[]
   reason?: string
+  /** T2c：六个理解维度（决策问题与选项、约束与资源、在意/担心、倾向及理由、关键前提、不确定与盲区）。字段以后端为准，缺省时不展示。 */
+  dimensions?: { key?: string; id?: string; label?: string; name?: string; score?: number; known?: string[]; missing?: string[]; next?: string[] }[]
 }
 
 export interface P1DecisionRoute {
@@ -302,6 +305,8 @@ export interface P1BetaState {
 
 export type P1OnlineMatter = OnlineMatter & {
   p1Decision?: P1DecisionExtension
+  /** 服务端理解进度原样保留（含后续按维度的得分与要点），进度面板据此用大白话列出还可以补充什么。 */
+  p1Progress?: P1Progress
   p1Recall?: P1RecallPayload
   p1Version?: number
   p1Topic?: number
@@ -702,6 +707,7 @@ export function snapshotToMatter(
     generation: undefined,
 
     p1Decision: dec,
+    p1Progress: snap.progress,
     p1Version: snap.version,
     p1Topic: snap.topic,
     p1Recall: {
@@ -770,6 +776,9 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
   // 写入或服务端推来变更后加一：之前发出的读取可能早于这次变更，不能拿来顶替新的读取。
   const writeEpochs = new Map<string, number>()
   const bumpEpoch = (matterId: string) => writeEpochs.set(matterId, (writeEpochs.get(matterId) ?? 0) + 1)
+  /** 快照是在哪个写入代次读到的：本地唤醒时若之后没有新的写入，直接复用，不再多等一次往返。 */
+  const freshEpochs = new Map<string, number>()
+  const cachedFresh = (matterId: string) => freshEpochs.get(matterId) === (writeEpochs.get(matterId) ?? 0) ? snapshots.get(matterId) : undefined
   let inflightSession: Promise<void> | undefined
   let inflightDirectory: Promise<View> | undefined
   const recordFailure = (matterId: string, requestId: string, failure: P1TurnFailure) => {
@@ -922,6 +931,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       const snap = res.data as P1Snapshot
       if ((snapshots.get(matterId)?.version ?? -1) > snap.version) return snapshots.get(matterId)!
       snapshots.set(matterId, snap)
+      freshEpochs.set(matterId, epoch)
       if (snap.messages.length) optimisticMatters.delete(matterId)
       if (snap.features) updateBetaFlags({ memory: !!snap.features.memory, retrieval: !!snap.features.retrieval,
         taskMode: !!snap.features.taskMode, webSearch: !!snap.features.webSearch && !!snap.features.retrieval })
@@ -1781,14 +1791,14 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       return { type: 'snapshot', seq, matter: snapshotToMatter(blankSnap, seq, matterOptions(matterId)) }
     }
 
-    const emitCurrentSnapshot = async (): Promise<OnlineMatterEvent | null> => {
+    const emitCurrentSnapshot = async (reuse = false): Promise<OnlineMatterEvent | null> => {
       // 新事项还没被服务端确认时，用本地占位画面，不去读一个必然 404 的地址（UX-08）。
       if (unconfirmedOpenings.has(matterId)) {
         const blank = blankPending()
         if (blank) return blank
       }
       try {
-        const snap = await fetchSnapshot(matterId, signal)
+        const snap = (reuse && cachedFresh(matterId)) || await fetchSnapshot(matterId, signal)
         const seq = nextSeq(matterId)
         const matter = snapshotToMatter(snap, seq, matterOptions(matterId))
         return { type: 'snapshot', seq, matter }
@@ -1870,7 +1880,8 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
               localWake.then(() => ({ kind: 'wake' as const })),
             ])
             if (raced.kind === 'wake') {
-              const refreshed = await emitCurrentSnapshot()
+              // 本地命令刚写完并已读回快照时直接复用（一轮对话少等一次往返）。
+              const refreshed = await emitCurrentSnapshot(true)
               if (refreshed) {
                 yield refreshed
                 if (refreshed.type === 'gone') return
@@ -2196,23 +2207,19 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
       }
     },
     /** 从对话账本整理出剖面需要的路线、理由、倾向与前提，写成决策配置（本人点按钮才写）。 */
-    prepareProfile: (matterId: string, input: { assumption?: string } = {}) => sendDecisionCommand(matterId, snap => {
-      const prev = snap.extensions?.decision?.config as (P1DecisionConfig & { reasons?: { id: string; routeId: string; text: string }[]; assumption?: string; lean?: string | null }) | undefined
-      const ledger = snap.ledger
-      const prevRoutes = prev?.routes.filter(r => r.accepted) ?? []
-      const routes = (prevRoutes.length >= 2 ? prevRoutes : (ledger?.routes ?? []))
-        .map(r => ({ id: r.id, label: r.label })).slice(0, 3)
-      if (routes.length < 2) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '还没有两条可比较的路线，请先在对话里说说你在考虑哪些选择。' })
-      const reasons = prev?.reasons?.length ? prev.reasons : (ledger?.reasons ?? [])
-        .filter(r => r.routeId && routes.some(p => p.id === r.routeId)).map(r => ({ id: r.id, routeId: r.routeId!, text: r.text }))
-      const lean = prev?.lean ?? ledger?.routes.find(r => r.lean && routes.some(p => p.id === r.id))?.id ?? null
+    prepareProfile: (matterId: string, input: ProfileInput = {}) => sendDecisionCommand(matterId, snap => {
+      const prev = snap.extensions?.decision?.config as P1DecisionConfig | undefined
+      const draft = profileDraft(snap.ledger, prev)
+      if (draft.routes.length < 2) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '还没有两条可比较的路线，请先在对话里说说你在考虑哪些选择。' })
+      const next = profileConfig(draft, input, uid)
       const base = buildDecisionConfig({
-        routes: routes.map(r => ({ id: r.id, label: r.label, accepted: true, lean: r.id === lean })),
-        previous: prev,
+        routes: next.routes,
+        previous: prev ? { ...prev, reasons: next.reasons, conditions: next.conditions } : { routes: [], lean: null, reasons: next.reasons, assumption: '', conditions: next.conditions },
         basis: latestBasis(snap),
       })
-      return { kind: 'decision_configure', config: { ...base, reasons: reasons.slice(0, 24),
-        assumption: (input.assumption ?? prev?.assumption ?? '').trim().slice(0, 300), lean } }
+      // 周数规则只在每个条件都有周数时成立；新补的条件没有周数，就整体不带周数。
+      const conditions = base.weekLimit === undefined ? base.conditions.map(({ weeks: _weeks, ...c }) => c) : base.conditions
+      return { kind: 'decision_configure', config: { ...base, conditions, lean: next.lean, assumption: next.assumption } }
     }),
     runProfile: (matterId: string) => betaCommand(matterId, () => ({ kind: 'decision_run', purpose: 'profile', tier: 'quick', funding: 'team', approvedCostLimit: 300_000 }), 180_000),
     cancelProfile: (matterId: string, runId: string) => betaCommand(matterId, () => ({ kind: 'decision_cancel', runId })),

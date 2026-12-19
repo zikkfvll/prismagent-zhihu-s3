@@ -64,15 +64,38 @@ export function BetaTurnStatus({ React, H, matter, message, beta }: Props & { me
 }
 
 // ---------- 回答出处：主张核查、记忆、材料、网页 ----------
+/** 逐句核查的大白话标签：有引用且核实 → 已核实；与依据冲突 → 存疑；需要用户补充的问句 → 信息有待获取；
+ *  其余是 AI 的建议或判断：没有可核实的事实时写「AI 建议」，含事实但缺依据时写「AI 建议（依据不足）」。 */
+export function claimLabel(claim: { text: string; verdict: P1ClaimVerdict; reason?: string }) {
+  if (claim.verdict === 'contradicted') return { tone: 'contradicted', text: '存疑' }
+  if (claim.verdict === 'supported') return { tone: 'supported', text: '已核实' }
+  if (/[?？]\s*$/.test(claim.text)) return { tone: 'question', text: '信息有待获取' }
+  if (claim.verdict === 'insufficient') return { tone: 'insufficient', text: 'AI 建议（依据不足）' }
+  return { tone: 'advice', text: 'AI 建议' }
+}
+
+export function claimRows(check: NonNullable<P1Answer['claimCheck']>) {
+  const rows = (check.claims ?? []).map(claim => ({ ...claim, label: claimLabel(claim) }))
+  const contradicted = rows.filter(row => row.label.tone === 'contradicted').length
+  return { rows, contradicted }
+}
+
+// 每条回答只挂一个小标签「核查 · N 句」，逐句明细默认收起，点开才看；有存疑时标签醒目，但仍默认收起。
 function ClaimBadge({ H, answer }: Rt & { answer: P1Answer }) {
   const check = answer.claimCheck
   if (!check) return null
-  const flagged = (check.claims ?? []).filter(c => c.verdict === 'contradicted' || c.verdict === 'insufficient')
-  return H('div', { className: 'prism-claim' },
-    H('span', { className: 'prism-claim-badge', 'data-verdict': check.verdict, title: '主张核查：' + verdictLabels[check.verdict] },
-      '主张核查 · ' + verdictLabels[check.verdict]),
-    flagged.length > 0 && H('ul', { className: 'prism-claim-list' }, flagged.slice(0, 3).map((claim, i) =>
-      H('li', { key: i, 'data-verdict': claim.verdict }, H('mark', null, claim.text), ' · ' + verdictLabels[claim.verdict]))))
+  const { rows, contradicted } = claimRows(check)
+  if (!rows.length) return check.verdict === 'contradicted'
+    ? H('div', { className: 'prism-claim' }, H('span', { className: 'prism-claim-badge', 'data-verdict': 'contradicted' }, '核查 · 存疑'))
+    : null
+  const label = '核查 · ' + rows.length + ' 句' + (contradicted ? ' · 存疑 ' + contradicted + ' 句' : '')
+  return H('details', { className: 'prism-claim' },
+    H('summary', { 'aria-label': label + '，展开逐句核查' },
+      H('span', { className: 'prism-claim-badge', 'data-verdict': contradicted ? 'contradicted' : 'summary' }, label)),
+    H('ul', { className: 'prism-claim-list' }, rows.slice(0, 8).map((row, i) =>
+      H('li', { key: i, 'data-tone': row.label.tone },
+        H('span', { className: 'prism-claim-tag' }, row.label.text),
+        row.label.tone === 'contradicted' ? H('mark', null, row.text) : H('span', null, row.text)))))
 }
 
 function MemoryCite({ React, H, matter, beta, cite }: Props & { cite: P1Citation }) {

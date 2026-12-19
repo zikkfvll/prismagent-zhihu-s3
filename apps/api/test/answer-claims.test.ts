@@ -19,3 +19,13 @@ test('正反问不能当成否定，也不能当成已决定的证明',()=>{
   assert.equal(checkAnswerClaims('你在考虑是否搬到公司附近。',source).verdict,'supported')
   assert.equal(checkAnswerClaims('你决定搬到公司附近。',source).verdict,'insufficient')
 })
+
+test('追问即使带「因为」也不算待核事实；问句里夹带数字或断言时仍核对',()=>{
+  const quote='我目前更倾向回石家庄，主要是怕孩子在北京上学太折腾。'
+  const source=[{id:'m1',version:1,quote,start:0,end:quote.length}]
+  const asked=checkAnswerClaims('你倾向于回石家庄，主要是因为什么？',source)
+  assert.deepEqual(asked.claims.map(c=>[c.verdict,c.reason]),[['preference','advice_or_question']])
+  assert.equal(asked.verdict,'preference')
+  assert.equal(checkAnswerClaims('数据显示北京学位紧张，你还要留下吗？',[]).verdict,'insufficient')
+  assert.equal(checkAnswerClaims('房租每月9000元，你能接受吗？',[]).verdict,'insufficient')
+})

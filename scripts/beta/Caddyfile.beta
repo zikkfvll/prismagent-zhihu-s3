@@ -1,8 +1,12 @@
 https://beta.prism.dayjufen.top {
 	# TEMPORARY_IP_TLS
 	root * /opt/prismagent-api/current/pages
+	# 静态资源 /v21/ 文件名带内容摘要，可长期缓存；入口页、接口和其余路径一律不缓存。
+	@hashed path_regexp ^/v21/[a-f0-9]{20}\.[a-z0-9]+$
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+	@fresh not path_regexp ^/v21/[a-f0-9]{20}\.[a-z0-9]+$
+	header @fresh Cache-Control "no-store"
 	header {
-		Cache-Control "no-store"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"
 		X-Frame-Options "DENY"
@@ -24,6 +28,8 @@ https://beta.prism.dayjufen.top {
 		respond 404
 	}
 	handle {
+		# 只压缩静态页；接口的流式响应不经过 encode，避免缓冲。
+		encode zstd gzip
 		file_server
 	}
 }
