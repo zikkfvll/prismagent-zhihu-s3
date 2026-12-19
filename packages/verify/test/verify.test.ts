@@ -304,3 +304,26 @@ test('测试集 SHA-256 完整且与本包源码及其他留出集 8 字中文�
     assert.equal(t.strippedOverlap.length, 0, `stripped overlap in ${t.name}: ${t.strippedOverlap.join(', ')}`)
   }
 })
+
+test('两数差值/合计与低重叠极性不误报 contradicted（拿不准给 insufficient）', () => {
+  const snap = {
+    s1: { sourceId: 'doc-diff', version: 1, text: '方案甲年薪62万元，方案乙年薪48万元，通勤35分钟。' },
+  }
+  const diff = verifyClaim(
+    { id: 'd1', text: '方案甲与方案乙年薪相差14万元。', cites: [{ ref: 's1', quote: '方案甲年薪62万元，方案乙年薪48万元' }] },
+    snap,
+  )
+  assert.equal(diff.verdict, 'supported')
+
+  const noCue = verifyClaim(
+    { id: 'd2', text: '方案甲涉及14万元。', cites: [{ ref: 's1', quote: '方案甲年薪62万元，方案乙年薪48万元' }] },
+    snap,
+  )
+  assert.equal(noCue.verdict, 'insufficient')
+
+  const hedge = verifyClaim(
+    { id: 'd3', text: '方案乙通勤35分钟，不太久。', cites: [{ ref: 's1', quote: '方案乙年薪48万元，通勤35分钟' }] },
+    snap,
+  )
+  assert.equal(hedge.verdict, 'supported')
+})

@@ -2,8 +2,14 @@ import { createHash } from 'node:crypto'
 import { sql } from 'kysely'
 import type { Db } from './index.ts'
 import { up } from '../migrations/search_001.ts'
+import { up as upSources } from '../migrations/t4b_search_sources.ts'
+import { up as upMaterialMeta } from '../migrations/t4b_material_meta.ts'
 
-export async function migrateSearch(db: Db) { await up(db as never) }
+export async function migrateSearch(db: Db) {
+  await up(db as never)
+  await upSources(db as never)
+  await upMaterialMeta(db as never)
+}
 
 export type SearchState = 'running' | 'done' | 'empty' | 'cancelled' | 'revoked' | 'failed'
 export type AttemptState = 'reserved' | 'settled' | 'pending' | 'empty' | 'failed' | 'skipped'
@@ -16,6 +22,16 @@ export interface SearchRequest {
 export interface SearchAttempt {
   seq: number, provider: string, platform: 'web' | 'zhihu', queryDigest: string, stepNo: number, state: AttemptState,
   heldMicros: number, paidMicros: number, resultCount: number, error: string | null,
+}
+export interface SearchSourceMeta {
+  id: string, title: string, url: string, site: string, siteName: string | null, provider: string,
+  platform: 'web' | 'zhihu', publishedAt: number | null, fetchedAt: number, expiresAt: number, query: string,
+}
+export interface SearchAnswerRecord {
+  runId: string
+  text: string
+  cited: { ref: string, sourceId: string }[]
+  question?: string
 }
 export interface OpenInput {
   ownerId: string, requestId: string, matterId: string, topic: number, permissionRunId: string, grantVersion: number,
@@ -112,6 +128,67 @@ export function searchLedger(db: Db) {
         and carrier_run_id=${carrierRunId} and state='running'`.execute(db)
       for (const r of rows) await interrupted(ownerId, r.request_id as string, now)
       return rows.length
+    },
+    async saveSources(ownerId: string, requestId: string, sources: readonly SearchSourceMeta[]) {
+      const clip = (s: string, max: number) => Array.from(s).slice(0, max).join('')
+      for (const [seq, src] of sources.entries()) {
+        await sql`insert into search_source (owner_id,request_id,source_id,seq,title,url,site,site_name,provider,platform,
+          published_at,fetched_at,expires_at,query) values (${ownerId},${requestId},${clip(src.id, 64)},${seq},
+          ${clip(src.title, 512)},${clip(src.url, 1024)},${clip(src.site, 255)},${src.siteName ? clip(src.siteName, 255) : null},
+          ${clip(src.provider, 40)},${src.platform},${src.publishedAt},${src.fetchedAt},${src.expiresAt},${clip(src.query, 200)})
+          on duplicate key update seq=values(seq),title=values(title),url=values(url),site=values(site),
+          site_name=values(site_name),provider=values(provider),platform=values(platform),published_at=values(published_at),
+          fetched_at=values(fetched_at),expires_at=values(expires_at),query=values(query)`.execute(db)
+      }
+    },
+    async saveAnswer(ownerId: string, requestId: string, answer: SearchAnswerRecord) {
+      await sql`insert into search_answer (owner_id,request_id,run_id,answer_text,cited_source_ids,question)
+        values (${ownerId},${requestId},${answer.runId},${answer.text},${JSON.stringify(answer.cited)},${answer.question ?? null})
+        on duplicate key update run_id=values(run_id),answer_text=values(answer_text),
+          cited_source_ids=values(cited_source_ids),question=values(question)`.execute(db)
+    },
+    async listByMatter(ownerId: string, matterId: string, topic: number) {
+      const { rows: reqRows } = await sql<Row>`select * from search_request
+        where owner_id=${ownerId} and matter_id=${matterId} and topic=${topic} order by created_at`.execute(db)
+      const map = new Map<string, { row: SearchRequest, sources: SearchSourceMeta[], answer?: SearchAnswerRecord }>()
+      if (!reqRows.length) return map
+      for (const r of reqRows) map.set(r.request_id as string, { row: request(r), sources: [] })
+      const { rows: srcRows } = await sql<Row>`select s.* from search_source s
+        join search_request r on r.owner_id=s.owner_id and r.request_id=s.request_id
+        where r.owner_id=${ownerId} and r.matter_id=${matterId} and r.topic=${topic}
+        order by s.request_id, s.seq`.execute(db)
+      for (const s of srcRows) {
+        const entry = map.get(s.request_id as string)
+        if (!entry) continue
+        entry.sources.push({
+          id: s.source_id as string,
+          title: s.title as string,
+          url: s.url as string,
+          site: s.site as string,
+          siteName: (s.site_name as string | null) ?? null,
+          provider: s.provider as string,
+          platform: s.platform as 'web' | 'zhihu',
+          publishedAt: s.published_at === null || s.published_at === undefined ? null : num(s.published_at),
+          fetchedAt: num(s.fetched_at),
+          expiresAt: num(s.expires_at),
+          query: s.query as string,
+        })
+      }
+      const { rows: ansRows } = await sql<Row>`select a.* from search_answer a
+        join search_request r on r.owner_id=a.owner_id and r.request_id=a.request_id
+        where r.owner_id=${ownerId} and r.matter_id=${matterId} and r.topic=${topic}`.execute(db)
+      for (const a of ansRows) {
+        const entry = map.get(a.request_id as string)
+        if (!entry) continue
+        const rawCited = typeof a.cited_source_ids === 'string' ? JSON.parse(a.cited_source_ids) : a.cited_source_ids
+        entry.answer = {
+          runId: a.run_id as string,
+          text: a.answer_text as string,
+          cited: Array.isArray(rawCited) ? rawCited : [],
+          ...(a.question ? { question: a.question as string } : {}),
+        }
+      }
+      return map
     },
   }
 }

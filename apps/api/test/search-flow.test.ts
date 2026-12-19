@@ -101,7 +101,9 @@ test('重复请求不重复外发也不重扣：同一请求号重放、同一�
   const approved = {...second,searchApproval:reply.runId}
   await r.send(approved)
   const before = await r.buckets()
-  assert.equal((await r.send(approved)).source,'stale')
+  const replayed = await r.send(approved)
+  assert.equal(replayed.source,'model')
+  assert.equal(replayed.search?.state,'done')
   assert.equal(r.calls.length,2)
   assert.deepEqual(await r.buckets(),before)
   // 账本层：已处理过的请求号再进入，只回读，不派发。
@@ -350,4 +352,31 @@ test('账本：同请求号只能收尾一次；超时认领把外发中的记�
   assert.equal(await ledger.close(owner,'ledger-1','done',{paidMicros:0,pendingMicros:0,sourceCount:0}),false)
   assert.equal((await ledger.get(owner,'ledger-1'))?.state,'failed')
   assert.equal((await ledger.attempts(owner,'ledger-1'))[0].state,'pending')
+})
+
+test('网页来源刷新后持久可见，不存网页正文/摘要，撤权后按授权版本失效显示',async t => {
+  const r = await rig(t)
+  const reply = await r.ask()
+  const answer = await r.send({...second,searchApproval:reply.runId})
+  assert.equal(answer.search.state,'done')
+  const snap = await r.snapshot()
+  const persisted = snap.answers.find((a:{requestId:string}) => a.requestId === second.requestId)
+  assert.ok(persisted,'刷新后快照应保留带网页来源的回答')
+  assert.equal(persisted.search?.state,'done')
+  assert.equal(persisted.search?.sources?.length,2)
+  assert.ok(persisted.citations[0]?.origin?.url)
+  assert.equal(persisted.citations[0]?.origin?.query,'博物馆周六')
+  // search_source 只存元数据，不存网页摘要/正文。
+  const srcDump = JSON.stringify((await sql`select * from search_source where owner_id=${await r.owner()}`.execute(r.server.db)).rows)
+  assert.doesNotMatch(srcDump,/公告称周六仅开放月影展厅|有人整理了开放时间/)
+  // 撤权后这些出处按授权版本失效显示，不暴露旧链接和摘录。
+  await r.send({kind:'search_revoke',expectedVersion:2})
+  const after = await r.snapshot()
+  const revoked = after.answers.find((a:{requestId:string}) => a.requestId === second.requestId)
+  assert.ok(revoked)
+  assert.equal(revoked.search?.state,'revoked')
+  assert.equal(revoked.search?.sources?.[0]?.revoked,true)
+  assert.equal(revoked.search?.sources?.[0]?.url,'')
+  assert.equal(revoked.citations[0]?.origin?.revoked,true)
+  assert.equal(revoked.citations[0]?.quote,'')
 })

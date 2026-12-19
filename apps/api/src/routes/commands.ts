@@ -302,7 +302,10 @@ export function commands(db:Db,env:NodeJS.ProcessEnv,options:ApiOptions,emit:(ct
     if (c.kind.startsWith('decision_')) return options.replay?.(ctx)
     const old=await receipt(ctx)
     if (!old) return
-    if (c.kind === 'material_add') return {id:c.requestId,version:1}
+    if (c.kind === 'material_add') {
+      const item = (await listMaterials(db, ctx.scope)).find(m => m.id === c.requestId)
+      return item?.filename ? item : {id:c.requestId,version:item?.version ?? 1}
+    }
     if (materials.includes(c.kind)) return {id:c.id}
     if (c.kind === 'chat_cancel') return {requestId:c.requestId,runId:old.runId,source:'cancelled'}
     if (old.runId && c.kind.startsWith('task_')) return engine.inspect(ctx,old.runId)

@@ -154,14 +154,16 @@ function SourceCite({ React, H, matter, beta, cite, open }: Props & { cite: P1Ci
 }
 
 function WebOriginCard({ H, origin, quote }: Rt & { origin: P1WebOrigin; quote?: string }) {
-  const expired = origin.expiresAt !== undefined && Date.now() > origin.expiresAt
+  const revoked = !!origin.revoked
+  const expired = !revoked && origin.expiresAt !== undefined && Date.now() > origin.expiresAt
   const site = origin.siteName || origin.site || (origin.platform === 'zhihu' ? '知乎' : '公开网页')
   const fetched = origin.fetchedAt ? new Date(origin.fetchedAt).toLocaleString('zh-CN', { hour12: false }) : ''
   return H('div', { className: 'prism-web-card' },
     H('strong', null, origin.title || site),
     H('small', null, site + (fetched ? ' · 抓取于 ' + fetched : '')),
-    quote && H('p', null, H('q', null, quote), H('small', null, ' · 来自搜索摘要')),
-    expired ? H('small', null, '来源已过期')
+    !revoked && quote && H('p', null, H('q', null, quote), H('small', null, ' · 来自搜索摘要')),
+    revoked ? H('small', null, '联网授权已撤回，来源已失效')
+      : expired ? H('small', null, '来源已过期')
       : /^https?:\/\//i.test(origin.url) && H('a', { href: origin.url, target: '_blank', rel: 'noopener noreferrer' }, '打开来源'))
 }
 
@@ -417,14 +419,22 @@ export function BetaMemoryPanel({ React, H, matter, beta }: Props) {
       H('h3', { id: 'prism-mat-title' }, '材料'),
       !state.materials.length && !state.revokedMaterials.length && H('small', null, '还没有材料。可以在输入框旁的「＋」里粘贴或上传 .txt / .md。'),
       state.materials.length > 0 && H('ul', { className: 'prism-memory-list', 'aria-label': '本事项材料' },
-        state.materials.map((item, i) => H('li', { key: item.id },
-          H('span', null, '材料 ' + (i + 1) + ' · 第 ' + item.version + ' 版'),
-          H('button', { type: 'button', className: 'text-link', onClick: () => setViewing(item) }, '查看原文'),
-          H('button', { type: 'button', className: 'text-link', disabled: blocked, onClick: () => run('revoke:' + item.id, () => beta.revokeMaterial(matter.id, item.id)) }, '撤权'),
-          confirm === item.id
-            ? H('button', { type: 'button', className: 'text-link', disabled: blocked,
-                onClick: () => void run('mdel:' + item.id, () => beta.deleteMaterial(matter.id, item.id)).then(() => setConfirm('')) }, '确认删除原文')
-            : H('button', { type: 'button', className: 'text-link', disabled: blocked, onClick: () => setConfirm(item.id) }, '删除')))),
+        state.materials.map((item, i) => {
+          const title = item.filename || item.excerpt || ('材料 ' + (i + 1))
+          const meta = [
+            item.chars !== undefined ? `${item.chars} 字` : '',
+            item.createdAt ? new Date(item.createdAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '',
+            '第 ' + item.version + ' 版',
+          ].filter(Boolean).join(' · ')
+          return H('li', { key: item.id },
+            H('span', null, title + (meta ? '（' + meta + '）' : '')),
+            H('button', { type: 'button', className: 'text-link', onClick: () => setViewing(item) }, '查看原文'),
+            H('button', { type: 'button', className: 'text-link', disabled: blocked, onClick: () => run('revoke:' + item.id, () => beta.revokeMaterial(matter.id, item.id)) }, '撤权'),
+            confirm === item.id
+              ? H('button', { type: 'button', className: 'text-link', disabled: blocked,
+                  onClick: () => void run('mdel:' + item.id, () => beta.deleteMaterial(matter.id, item.id)).then(() => setConfirm('')) }, '确认删除原文')
+              : H('button', { type: 'button', className: 'text-link', disabled: blocked, onClick: () => setConfirm(item.id) }, '删除'))
+        })),
       state.revokedMaterials.length > 0 && H('ul', { className: 'prism-memory-list', 'aria-label': '已撤权材料' },
         state.revokedMaterials.map(item => H('li', { key: item.id }, H('span', null, '已撤权的材料（不再被读取）'),
           H('button', { type: 'button', className: 'text-link', disabled: blocked, onClick: () => run('mdel:' + item.id, () => beta.deleteMaterial(matter.id, item.id)) }, '彻底删除'))))),

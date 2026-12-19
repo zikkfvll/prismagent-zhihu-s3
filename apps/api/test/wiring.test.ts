@@ -84,7 +84,10 @@ test('已鉴权特性与首传材料，空事项不伪造本人消息，首轮�
   const empty = await snapshot()
   assert.equal(empty.version,0)
   assert.deepEqual(empty.messages,[])
-  assert.deepEqual(empty.materials,[added])
+  // 快照材料列表在 id/version 之外带开头 30 字摘要、字数、加入时间（不含全文）。
+  assert.deepEqual(empty.materials.map(({id,version}:{id:string,version:number}) => ({id,version})),[added])
+  assert.equal(Array.from(empty.materials[0].excerpt as string).length,30)
+  assert.ok(empty.materials[0].chars > 30 && empty.materials[0].createdAt > 0)
   assert.equal((await post({...job,expectedVersion:0})).status,400)
   const answer = await send({...first,text:'图书馆'})
   assert.equal(answer.citations[0].messageId,'paper')

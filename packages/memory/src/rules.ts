@@ -57,6 +57,14 @@ function expand(base: Fact, value: string, window: Window) {
   } satisfies Field & Window
 }
 
+function freeText(clause: string, quote: string): Field | null {
+  const candidate = trimClause(clause)
+  const raw = candidate && quote.includes(candidate) ? candidate : quote.trim()
+  const value = raw.length <= 512 ? raw : Array.from(raw).slice(0, 512).join('')
+  if (!validText(value) || !quote.includes(value)) return null
+  return { subject: '本人', slot: '原话', value, unit: '', polarity: 'positive' }
+}
+
 type Parsed = Field & Window & { exactSpan: Span, additive: boolean }
 export function extract(source: Source, mark: Mark, term?: Term, base?: Fact): Parsed | null {
   const exactSpan = uniqueSpan(source, mark.quote)
@@ -75,7 +83,7 @@ export function extract(source: Source, mark: Mark, term?: Term, base?: Fact): P
     const result = expand(base, value, window)
     return result && { ...result, exactSpan, additive: true }
   }
-  const field = label ?? basic(clause)
+  const field = label ?? basic(clause) ?? freeText(clause, mark.quote)
   if (!field || !mark.quote.includes(field.value)) return null
   return { ...field, ...window, exactSpan, additive: false }
 }

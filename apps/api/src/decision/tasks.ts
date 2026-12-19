@@ -304,7 +304,7 @@ export function tasks(env:NodeJS.ProcessEnv,options:Options) {
           case 'research': {
             const approved=requireState(approval)
             const worst = costMicroCny(priceFor(env),{inputMissTokens:8000,inputHitTokens:0,outputTokens:2000})
-            await withResearch({ctx:{...ctx,reserve},signal,run,runs,current,providers:options.providers,approval:approved,keep:worst*roles.length},
+            await withResearch({ctx:{...ctx,reserve},signal,run,runs,current,providers:options.providers,env,webSearch:options.webSearch,approval:approved,keep:worst*roles.length},
               (read,verify)=>{
                 if (blocked && !read.some(x=>x.original)) throw blocked
                 for (const x of read) if (x.expiresAt) expiry.set(x.source.id,x.expiresAt)
