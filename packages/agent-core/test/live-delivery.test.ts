@@ -153,3 +153,67 @@ test('补答审核看得到近期已处理的本人原话，当前条件与旧�
   assert.equal(f.out.source,'program')
   assert.equal(f.displayed,'')
 })
+
+test('旁路漏提本人二选一时补两项，保留原话和待确认状态，不替用户表态',async()=>{
+  for (const [text,labels] of [
+    ['我纠结要不要申请调岗。',['申请调岗','暂不申请调岗']],
+    ['直接告诉我，现在出发还是等明天？',['现在出发','等明天']],
+    ['别人问我，要不要申请调岗？',[]],
+    ['你要不要帮我查资料？',[]],
+  ] as const) {
+    const f = await play([message(text)],[answer('先核对条件。')],{input})
+    const ops = (await f.runs.chatHistory(rows[0].scope))[0].ops
+    assert.deepEqual(ops.map(o=>o.args.label),labels)
+    assert.ok(ops.every(o=>o.op==='add_route' && o.effects[0].mode==='confirm' && text.includes(o.source!.quote)))
+  }
+})
+
+test('倾向用冻结路线代号，未知代号不写入，没有倾向可明确记录',async()=>{
+  const route = {...rows[0],id:'route-id',kind:'route' as const,text:'甲班',pending:true}
+  for (const ref of ['r1','甲班']) {
+    const f = await play([route,message('我倾向甲班。')],[answer('收到。')],{input,
+      side:side({},[{op:'set_lean',route:ref,from:from('我倾向甲班')}])})
+    const ops = (await f.runs.chatHistory(route.scope))[0].ops
+    assert.deepEqual(ops.map(o=>o.args.route),ref==='r1'?['route-id']:[])
+    assert.equal(JSON.parse(f.sent.side[0].messages[0].content).need_routes,true)
+  }
+  const none=await play([message('目前没有倾向。')],[answer('知道了。')],{input,
+    side:side({},[{op:'mark',slot:'lean',status:'none',from:from('没有倾向')}])})
+  assert.equal((await none.runs.chatHistory(route.scope))[0].ops[0].args.status,'none')
+})
+
+const searchRequest = tools(call('request_permission',{request:{purpose:'search',reason:'用户希望核实当地价格。',
+  search:{queries:['当地价格'],platforms:['web']}}}))
+const searchInput = {...input,webSearch:true,independent:false}
+test('明确联网优先申请许可，固定说明被误判为事实时不借用用户引文',async()=>{
+  const f=await play([message('帮我查一下当地价格')],[searchRequest],{input:searchInput,guard:verdict(v=>{v.s[0].f=1})})
+  assert.deepEqual(f.sent.body[0].toolChoice,{type:'function',function:{name:'request_permission'}})
+  assert.equal('reply' in f.out && f.out.reply.name,'request_permission')
+  assert.equal(f.displayed,'')
+  assert.equal(f.final.status,'done')
+  const g=await play([message('不要联网查价格。')],[answer('先看手头的报价。')],{input:{...searchInput,independent:true}})
+  assert.equal(g.sent.body[0].toolChoice,'auto')
+})
+
+test('拒谈或旧值拦截授权卡后只改写普通答复并独立复审，不能给出卡片',async()=>{
+  const f=await play([message('请联网查一下当地价格')],[searchRequest],{input:searchInput,
+    guard:verdict((v,_,n)=>{if(n===1) Object.assign(v.s[0],stale)}),
+    rewrite:json({segments:[seg('尚未联网，可经授权后再查。')]})})
+  assert.equal(f.guards.length,2)
+  assert.equal(f.body,'尚未联网，可经授权后再查。')
+  assert.equal(f.final.status,'done')
+  const g=await play([message('帮我查一下报价')],[searchRequest,plain('尚未联网。')],{
+    input:{...searchInput,validSearchQueries:()=>false}})
+  assert.equal(g.body,'尚未联网。')
+})
+
+test('问号只在给第三方拟写的完整示例里时，仍经语义审核，外部追问照常拦截',async()=>{
+  const draft='可以问店主：“何时补货？”'
+  const f=await play(rows,[answer(draft)],{input})
+  assert.equal(f.body,draft)
+  assert.equal(f.guards.length,1)
+  for (const s of [draft+'你呢？','可以问你：“考虑好了吗？”']) {
+    const g=await play(rows,[answer(s)],{input})
+    assert.equal(g.displayed,'')
+  }
+})
