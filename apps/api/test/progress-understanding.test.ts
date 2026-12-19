@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import type { Model } from '@prism/model'
 import { fixture, first } from '../testing/wiring.ts'
+import { answer, from, play, side } from '../../../packages/agent-core/test/chat-fixture.ts'
+import { message, row } from '../../../packages/agent-core/test/turn-fixture.ts'
 import { foldLedger } from '../src/routes/ledger.ts'
 
 test('普通笔记不消除路线缺口，直录理由的归属仍须确认', () => {
@@ -103,4 +105,68 @@ test('快照进度按六维度汇总：已说倾向计入，同义路线不重�
     text: '我在北京做运营。' })
   const edited = await f.snapshot()
   assert.ok(edited.progress.understanding < curve.at(-1)!, edited.progress.understanding + ' < ' + curve.at(-1))
+})
+
+test('倾向改口能唯一对应路线时挂到该路线，对不上时只留待确认文字', () => {
+  const scope = {userId:'owner',matterId:'test',topicRevision:1}
+  const messages = ['报班还是暂不报班', '我倾向报班', '改主意了，暂不报班'].map((text,i) => ({id:String(i), version:1, text}))
+  const source = (i:number) => ({id:String(i), version:1, quote:messages[i].text, start:0, end:messages[i].text.length})
+  const step = (runId:string, ops:unknown[]) => ({runId, stepNo:101, result:JSON.stringify({ops})})
+  const start = step('start', ['报班','暂不报班'].map(label => ({op:'add_route',args:{label},source:source(0),effects:[{part:'content',mode:'confirm'}]})))
+  const [yes] = foldLedger(scope,messages,[],{},[start]).ledger.routes
+  const steps = [start, step('lean', [{op:'set_lean',args:{route:yes.id},source:source(1),effects:[{part:'content',mode:'direct'}]}])]
+  for (const [value,lean] of [['暂不报班',[false,true]],['再看看',[false,false]]] as const) {
+    const {ledger} = foldLedger(scope,messages,[],{},[...steps, step('fix', [{op:'record_correction',
+      args:{subject:'倾向',slot:'lean',old_value:'报班',new_value:value},source:source(2),effects:[{part:'content',mode:'direct'}]}])])
+    assert.deepEqual(ledger.routes.map(r => r.lean),lean)
+    const fact = ledger.facts.find(f => f.slot === 'lean')!
+    assert.equal(fact.text,value)
+    assert.equal(fact.status,lean.some(Boolean) ? 'confirmed' : 'pending')
+  }
+})
+
+test('单独提到路线的未归属理由不提高就绪度，不能关闭路线缺口',()=>{
+  const scope = {userId:'owner',matterId:'test',topicRevision:1}
+  const messages = ['骑车还是坐地铁','同事说骑车省钱'].map((text,i)=>({id:String(i),version:1,text}))
+  const source = (i:number) => ({...messages[i],quote:messages[i].text,start:0,end:messages[i].text.length})
+  const step = (runId:string,ops:unknown[])=>({runId,stepNo:101,result:JSON.stringify({ops})})
+  const start = step('start',['骑车','坐地铁'].map(label=>({op:'add_route',args:{label},source:source(0),effects:[{part:'content',mode:'confirm'}]})))
+  const before = foldLedger(scope,messages,[],{},[start])
+  const after = foldLedger(scope,messages,[],{},[start,step('reply',[{op:'add_reason',args:{text:'骑车省钱'},source:source(1),
+    effects:[{part:'content',mode:'confirm'}]}])])
+  assert.equal(after.progress.readiness,before.progress.readiness)
+  assert.equal(after.ledger.reasons[0].routeId,undefined)
+  assert.deepEqual(after.known,before.known)
+})
+
+test('新增另一条路线时，错误的表态、未定标记和更正不能覆盖原倾向', async () => {
+  const messages = ['我在想今年报名在职研究生，还是先不报。','我倾向今年就报名，前提是主管同意我周末固定休息。',
+    '另一个选择是先考公司内部的研发助理，不读研。'].map((text,i)=>({...message(text),id:'msg'+i}))
+  const steps: {runId:string,stepNo:number,result:string}[] = []
+  let database: Awaited<ReturnType<typeof play>>['database'] | undefined
+  const snapshot = () => foldLedger(row.scope,messages,[],{},steps).ledger
+  // 和 live chat 一样，只将上一轮投影中的有效路线以冻结代号提供给旁路。
+  for (const [i,current] of messages.entries()) {
+    const routes = snapshot().routes.map(r => ({...row,kind:'route' as const,id:r.id,text:r.label,pending:true}))
+    const quote = (q:string) => from(q,'m'+(i+1))
+    const added = quote('另一个选择是先考公司内部的研发助理')
+    const script = i===0 ? side({},['今年报名在职研究生','先不报'].map(label=>({op:'add_route',label,from:quote(label)})))
+      : i===1 ? side({},[{op:'set_lean',route:'r1',from:quote('我倾向今年就报名')}])
+      : side({corrections:[{subject:'倾向',slot:'lean',old:'今年报名在职研究生',new:'先不报',from:added}]},
+        [{op:'set_lean',route:'r2',from:added},{op:'mark',slot:'lean',status:'unsure',from:quote('不读研')},
+         {op:'add_route',label:'先考公司内部的研发助理',from:added}])
+    const f = await play([...routes,...messages.slice(0,i+1)],[answer('先核对安排。')],
+      {database,input:{riskStreaming:true,currentId:current.id},side:script})
+    database=f.database
+    assert.equal(f.out.source,'model')
+    const entry=(await f.runs.chatHistory(row.scope)).at(-1)!
+    steps.push({runId:'run'+i,stepNo:101,result:JSON.stringify(entry)})
+    const ledger=snapshot()
+    if (i) assert.deepEqual(ledger.routes.filter(r=>r.lean).map(r=>r.label),['今年报名在职研究生'])
+    if (i===2) {
+      assert.equal(ledger.routes.length,3)
+      assert.equal(ledger.corrections.length,0)
+      assert.equal(ledger.facts.find(f=>f.slot==='lean')?.source?.messageId,messages[1].id)
+    }
+  }
 })

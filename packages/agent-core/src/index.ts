@@ -10,6 +10,7 @@ export * from './context.ts'
 export * from './check-actions.ts'
 export * from './run-chat.ts'
 export * from './guard-client.ts'
+export { routeNamed } from './stance.ts'
 export {
   hasInvalidQuote, nativeBody, quotations, reasonFor, stripMessageRefs,
   type ClaimChecker, type DeliveryCut, type DeliveryStats, type Removal, type TextViolation,
