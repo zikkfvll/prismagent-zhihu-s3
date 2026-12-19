@@ -10,7 +10,9 @@ import { betaEvents, type BetaEvent } from '../ui/betaStore.ts'
 import { notifyBetaAccessCheck } from '../ui/betaAccess.ts'
 import { uid } from '@prism/shared/domain/id'
 import { scenarioGuides } from '@prism/shared/domain/scenarios'
-import { profileConfig, profileDraft, type ProfileInput } from './p1Profile.ts'
+import { profileConfig, profileEnough, profileDraft, type ProfileInput } from './p1Profile.ts'
+import type { Board, Config as DecisionConfig } from '@prism/contracts/decision'
+import { blankLocal, boardClues, dropLocal, readLocal, reduceGeo, writeLocal, type BoardLocal } from './p1Board.ts'
 import type { Config as P1DecisionConfig, LabVariable as P1LabVariable, Scenario as P1ContractScenario } from '@prism/contracts/decision'
 import {
   addCustomVariable, applyRouteCommand, buildDecisionConfig, buildLabV2State,
@@ -159,7 +161,7 @@ export interface P1Progress {
   missing: string[]
   reason?: string
   /** T2c：六个理解维度（决策问题与选项、约束与资源、在意/担心、倾向及理由、关键前提、不确定与盲区）。字段以后端为准，缺省时不展示。 */
-  dimensions?: { key: string; label: string; score: number; level: number; evidence: number; points: string[] }[]
+  dimensions?: { key: string; label: string; score: number; level: number; evidence: number; points: string[]; quotes?: string[] }[]
 }
 
 export interface P1DecisionRoute {
@@ -215,7 +217,9 @@ export interface P1DecisionVersion {
 export interface P1DecisionExtension {
   initialQuestionId?: string
   draft?: { stance: string; reason: string; next: string }
-  gate?: { stale: boolean }
+  gate?: { stale: boolean; ready?: boolean; progress?: number; blockers?: string[]; missing?: string[] }
+  board?: Board
+  task?: { runId: string; purpose: string; status?: string; steps?: number; missing?: string[] } | null
   enabled: boolean
   config?: {
     routes: P1DecisionRoute[]
@@ -478,6 +482,9 @@ export function snapshotToMatter(
     scenario?: Scenario
     pending?: PendingChat
     interrupted?: InterruptedTurn
+    board?: BoardLocal
+    /** 本页发起的剖面生成：running 时叠等待层，failed 时给重试。 */
+    generating?: 'running' | 'failed'
     updatedAt?: number
     topic?: string
     stagedRoutes?: LedgerRoute[]
@@ -652,6 +659,18 @@ export function snapshotToMatter(
   const labV2 = buildLabV2State(decConfig?.variables)
   const flags = getBetaFlags()
   const understanding = snap.progress?.understanding ?? 0
+  const boardTask = dec?.task?.purpose === 'profile' ? dec.task : undefined
+  const boardRunning = options.generating === 'running' || (!dec?.board && boardTask?.status === 'running')
+  const clues = dec?.board && dec.config ? boardClues(dec.board, dec.config as unknown as DecisionConfig, {
+    sources: snap.answers.flatMap(x => x.search?.state === 'done' ? x.search.sources : [])
+      .filter((x, i, all) => !x.revoked && all.findIndex(y => y.url === x.url) === i),
+    materials: snap.materials, messages: snap.messages,
+  }, options.board ?? blankLocal()) : []
+  // 等待层按原站三步显示：材料在对话里已经查过；先整理主张与假设，再由独立反方核对。
+  const step = boardRunning && boardTask?.status === 'running' && (dec?.board || (boardTask.steps ?? 0) >= 1)
+  const generation = boardRunning ? { A3_1: step ? 'completed' : 'running', A3_2: step ? 'completed' : 'running', A2: step ? 'running' : 'pending' }
+    : options.generating === 'failed' && !dec?.board ? { A3_1: 'failed', A3_2: 'failed', A2: 'failed' }
+      : dec?.board ? { A3_1: 'completed', A3_2: 'completed', A2: 'completed' } : undefined
 
   return {
     id: snap.matterId,
@@ -677,10 +696,11 @@ export function snapshotToMatter(
     understandingEnough: flags.board ? Boolean(snap.progress?.ready) : false,
     allowance: 20,
     loss: '',
-    clues: [],
-    cursor: 0,
-    generating: false,
-    status: '',
+    clues,
+    cursor: clues.length,
+    generating: boardRunning,
+    status: boardRunning ? '正在整理你的主张、前提和盲区…' : dec?.board ? '剖面已生成，逐层往下看。' : '',
+    geoV2: options.board?.geo,
     routes,
     conditions,
     facts,
@@ -703,8 +723,7 @@ export function snapshotToMatter(
       ...routes.map(r => ({ kind: 'route' as const, id: r.id, text: r.text })),
       ...conditions.map(c => ({ kind: 'condition' as const, id: c.id, text: c.label, valueA: c.values[0], valueB: c.values[1] })),
     ],
-    // 新后端没有旧版认知剖面；generation 留空，界面不会误报「剖面已生成」。
-    generation: undefined,
+    generation: generation as OnlineMatter['generation'],
 
     p1Decision: dec,
     p1Progress: snap.progress,
@@ -793,9 +812,12 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     stagedRoutes: stagedRoutes.get(matterId),
     failures: turnFailures.get(matterId),
     ephemeral: ephemeralAnswers.get(matterId),
+    board: readLocal(matterId, snapshots.get(matterId)?.extensions?.decision?.board?.id),
+    generating: boardRuns.get(matterId),
   })
   const optimisticMatters = new Map<string, { title: string; updatedAt: number }>()
   const localLabs = new Map<string, LocalLabDraft>()
+  const boardRuns = new Map<string, 'running' | 'failed'>()
   const stagedRoutes = new Map<string, LedgerRoute[]>()
   const writeQueues = new Map<string, Promise<unknown>>()
   const watchTriggers = new Map<string, Set<() => void>>()
@@ -1390,6 +1412,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
           throw new ApiError(422, { code: 'RULE_VIOLATION', message: '非隔离开发模式暂不支持删除事项。' })
         }
         await deleteMatter(command.id)
+        dropLocal(command.id)
         notice = '已删除该事项'
         break
       }
@@ -1724,8 +1747,88 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
         break
       }
       case 'board': {
-        // 五层剖面在剖面页里由本人确认后再生成（decision_run），这里只负责进入剖面页。
+        if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
         if (!getBetaFlags().board) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '认知剖面暂未开放。' })
+        if (boardRuns.get(matterId) === 'running') break
+        const snap = await fetchSnapshot(matterId)
+        const dec = snap.extensions?.decision
+        if (dec?.board && !dec.gate?.stale) break
+        if (!snap.progress?.ready) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '再聊几句，认知完成度到 60% 就能生成剖面。' })
+        const draft = profileDraft(snap.ledger, dec?.config as never, snap.progress.dimensions)
+        if (draft.routes.length < 2) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '先在对话里说说你在考虑哪两个选择，再生成剖面。' })
+        if (!profileEnough(profileConfig(draft, {}, uid))) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '先在对话里说一句你为什么倾向某个选择，再生成剖面。' })
+        // 生成约十秒。先进剖面页看等待画面，完成后由快照刷新，不把页面按住。
+        boardRuns.set(matterId, 'running')
+        const id = matterId
+        void (async () => {
+          let state: 'failed' | undefined
+          try {
+            if (!dec?.gate?.ready || dec.gate.stale) await beta.prepareProfile(id)
+            await beta.runProfile(id)
+            if (!(await fetchSnapshot(id)).extensions?.decision?.board) state = 'failed'
+          } catch { state = 'failed' }
+          if (state) boardRuns.set(id, state)
+          else boardRuns.delete(id)
+          await fetchSnapshot(id).catch(() => {})
+          triggerWatch(id)
+          triggerWorkspace()
+        })()
+        mutatedMatter = true
+        triggerWatch(id)
+        break
+      }
+      case 'condition': {
+        // 候选变量页编辑或删除一项条件：改的是本人确认的决策配置，实验室随之更新。
+        if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
+        const { id, op, label, values } = command as { id: string; op: string; label?: string; values?: [string, string] }
+        await sendDecisionCommand(matterId, snap => {
+          const prev = snap.extensions?.decision?.config as P1DecisionConfig | undefined
+          if (!prev?.conditions.some(c => c.id === id)) throw new ApiError(404, { code: 'NOT_FOUND', message: '这项条件已更新，请刷新后再试。' })
+          const conditions = op === 'edit' ? prev.conditions.map(c => c.id === id ? { ...c, ...(label && { label }), ...(values && { options: values }) } : c)
+            : prev.conditions.filter(c => c.id !== id)
+          return { kind: 'decision_configure', config: { ...prev, conditions, basis: latestBasis(snap) } }
+        })
+        mutatedMatter = true
+        break
+      }
+      case 'geoBegin':
+      case 'geoVisit':
+      case 'geoAnnotate': {
+        if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
+        const local = readLocal(matterId)
+        writeLocal(matterId, { ...local, geo: reduceGeo(local.geo, command as never) })
+        mutatedMatter = true
+        triggerWatch(matterId)
+        break
+      }
+      case 'clue': {
+        if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
+        const { id, op, text } = command as { id: string; op: string; text?: string }
+        const snap = snapshots.get(matterId) ?? await fetchSnapshot(matterId)
+        const board = snap.extensions?.decision?.board
+        const node = board?.layers.flatMap(l => l.nodes).find(n => n.id === id)
+        if (!board || !node) throw new ApiError(404, { code: 'NOT_FOUND', message: '这条内容已更新，请刷新后再试。' })
+        const local = readLocal(matterId)
+        if (op === 'pick') {
+          const picked = local.picked.includes(id)
+          if (!picked && node.selectable && !node.selected) await beta.nodeAction(matterId, board.id, id, 'select')
+          writeLocal(matterId, { ...local, picked: picked ? local.picked.filter(x => x !== id) : [...local.picked, id] })
+        } else if (op === 'edit' && text?.trim()) {
+          if (!node.choice) await beta.nodeAction(matterId, board.id, id, 'supplement', text.trim().slice(0, 300))
+          writeLocal(matterId, { ...local, edited: { ...local.edited, [id]: text.trim().slice(0, 300) } })
+        } else if (op === 'accept' || op === 'reject') {
+          if (!node.choice) await beta.nodeAction(matterId, board.id, id, op)
+        } else throw new ApiError(422, { code: 'RULE_VIOLATION', message: '这个操作暂未开放。' })
+        mutatedMatter = true
+        triggerWatch(matterId)
+        break
+      }
+      case 'assist': {
+        // 剖面页的勘探助手沿用同一段对话：发一句话，回答在右侧和完整对话里都能看到。
+        if (!matterId) throw new ApiError(400, { code: 'INVALID_ARGUMENT', message: '缺少事项 ID' })
+        const { text } = command as { text: string }
+        await launchChat(matterId, text.trim(), false)
+        mutatedMatter = true
         break
       }
       case 'profileAppearance': {
@@ -2209,7 +2312,7 @@ export function createP1AdapterClient(options: P1AdapterOptions = {}) {
     /** 从对话账本整理出剖面需要的路线、理由、倾向与前提，写成决策配置（本人点按钮才写）。 */
     prepareProfile: (matterId: string, input: ProfileInput = {}) => sendDecisionCommand(matterId, snap => {
       const prev = snap.extensions?.decision?.config as P1DecisionConfig | undefined
-      const draft = profileDraft(snap.ledger, prev)
+      const draft = profileDraft(snap.ledger, prev, snap.progress?.dimensions)
       if (draft.routes.length < 2) throw new ApiError(422, { code: 'RULE_VIOLATION', message: '还没有两条可比较的路线，请先在对话里说说你在考虑哪些选择。' })
       const next = profileConfig(draft, input, uid)
       const base = buildDecisionConfig({

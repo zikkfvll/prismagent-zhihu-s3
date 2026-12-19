@@ -124,8 +124,19 @@ test('只靠对话原话就能凑出最小结构：缺倾向、前提和另一�
   await createP1AdapterClient({ fetch: s.fetch }).beta.prepareProfile('m1', {})
   const { config } = parseDecision(s.calls.find(c => c.body?.kind === 'decision_configure').body)
   assert.deepEqual(config.reasons.map(r => [r.routeId, r.text]), [['bbbb2222', '怕孩子在北京上学太折腾']])
-  assert.equal(config.conditions[0].label, '「家庭年收入会降到20万」')
+  assert.equal(config.conditions[0].label, '家庭年收入会降到20万')
   assert.equal(config.lean, null)
   assert.equal(profileReady(config, gate(scope, config, latest), true), true)
   assert.equal(profileEnough(profileConfig(profileDraft({ ...said, reasons: [] }, null), {}, () => 'n')), false)
+})
+
+test('剖面条件优先用本人说过的前提和没把握的事，最多补到三个；换了说法才重复', () => {
+  const said = [{ key: 'assumptions', quotes: ['我爱人也能在石家庄找到合适的工作'] }, { key: 'unknowns', quotes: ['入学政策我也没弄清楚'] }]
+  const base = { ...ledger, facts: [...ledger.facts, { id: 'f-limit', slot: 'limit', text: '年收入45万', status: 'confirmed' }, { id: 'f-d', slot: 'deadline', text: '明年三月', status: 'confirmed' }] }
+  let n = 0
+  const draft = profileDraft(base, null, said), config = profileConfig(draft, {}, () => 'n' + n++)
+  assert.equal(config.assumption, '我爱人也能在石家庄找到合适的工作')
+  assert.deepEqual(config.conditions.map(c => c.label), ['我爱人也能在石家庄找到合适的工作', '入学政策我也没弄清楚', '年收入45万'])
+  const again = profileConfig(profileDraft(base, { ...config, routes: config.routes }, said), {}, () => 'n' + n++)
+  assert.equal(again.conditions.length, 3)
 })

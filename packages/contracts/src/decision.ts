@@ -40,6 +40,8 @@ export interface Node {
   basisKind?:'message'|'assumption'|'reason'|'source'|'node'
   seen?:boolean, choice?:'accept'|'reject'|'supplement', supplement?:string, selected?:boolean
   claimCheck?:NodeClaimCheck
+  /** origin=ai 是系统按原话推断的，quote 是它依据的那句本人原话。why 说明为什么影响判断，verify 说明怎么核实。 */
+  origin?:'ai', why?:string, verify?:string, quote?:string
 }
 export interface Board {
   id:string, runId:string, readOnly?:boolean

@@ -32,8 +32,8 @@ export interface ProfileDraft {
   /** 对话里说过的倾向原文，及按路线名匹配到的路线（只作为预选，由本人确认）。 */
   leanHint?: { text: string; routeId?: string }
   assumption: string
-  /** 本人说过的限制、期限和经历，没有现成条件时用来挂理由。 */
-  facts: string[]
+  /** 本人说过的前提、没把握的事和硬条件，按这个顺序补成剖面里可以改变判断的条件。 */
+  open: { text: string; options: [string, string] }[]
   conditions: Config['conditions']
   /** 对话账本里的条件所涉及的路线：理由补上后按路线关联。 */
   conditionRoutes: Record<string, string[]>
@@ -58,7 +58,10 @@ export function matchRoute(text: string, routes: { id: string; label: string }[]
   return scored[0].id
 }
 
-export function profileDraft(ledger: LedgerLike | undefined, prev: PrevConfig | null | undefined): ProfileDraft {
+type Said = { key: string; quotes?: string[] }[] | undefined
+
+export function profileDraft(ledger: LedgerLike | undefined, prev: PrevConfig | null | undefined, said?: Said): ProfileDraft {
+  const quotes = (key: string) => said?.find(d => d.key === key)?.quotes ?? []
   const prevRoutes = (prev?.routes ?? []).filter(r => r.accepted)
   const routes = (prevRoutes.length >= 2 ? prevRoutes : (ledger?.routes ?? []))
     .map(r => ({ id: r.id, label: r.label })).slice(0, 3)
@@ -75,6 +78,9 @@ export function profileDraft(ledger: LedgerLike | undefined, prev: PrevConfig | 
   for (const r of prev?.reasons ?? []) add(r)
   for (const r of ledger?.reasons ?? []) if (r.routeId) add({ id: safe(r.id, 'r_'), routeId: r.routeId, text: r.text })
   const looseReasons = (ledger?.reasons ?? []).filter(r => !has(r.routeId)).map(r => ({ id: r.id, text: r.text }))
+  // 账本没记成理由时，用本人说倾向和在意的原话顶上。
+  for (const [i, text] of [...quotes('lean'), ...quotes('values')].entries())
+    if (!looseReasons.some(r => norm(r.text).includes(norm(text)) || norm(text).includes(norm(r.text)))) looseReasons.push({ id: 'said-' + i, text })
 
   const leanFact = ledger?.facts?.find(f => f.slot === 'lean')
   const prevLean = prev?.lean && (special.includes(prev.lean) || has(prev.lean)) ? prev.lean : null
@@ -82,8 +88,9 @@ export function profileDraft(ledger: LedgerLike | undefined, prev: PrevConfig | 
     ?? (leanFact?.status === 'confirmed' && has(leanFact.routeId) ? leanFact.routeId : undefined)
     ?? (leanFact?.status === 'none' ? 'none' : undefined)
   const lean = prevLean ?? ledgerLean ?? null
-  const leanHint = !lean && leanFact?.text
-    ? { text: leanFact.text, routeId: has(leanFact.routeId) ? leanFact.routeId : matchRoute(leanFact.text, routes) }
+  const leanText = leanFact?.text ?? quotes('lean').at(-1)
+  const leanHint = !lean && leanText
+    ? { text: leanText, routeId: has(leanFact?.routeId) ? leanFact!.routeId : matchRoute(leanText, routes) }
     : undefined
 
   const conditions: Config['conditions'] = []
@@ -106,10 +113,14 @@ export function profileDraft(ledger: LedgerLike | undefined, prev: PrevConfig | 
       reasonIds: routeReasons(conditionRoutes[id]) })
   }
 
-  const assumption = (prev?.assumption ?? '').trim()
+  const assumption = (prev?.assumption?.trim() || quotes('assumptions').at(-1) || '').slice(0, 300)
+  const limits = (ledger?.facts ?? []).filter(f => ['limit', 'deadline', 'experience'].includes(f.slot) && f.status !== 'none' && f.status !== 'unsure' && f.text.trim()).map(f => f.text.trim())
   return {
     routes, reasons, looseReasons, lean, leanHint, assumption,
-    facts: (ledger?.facts ?? []).filter(f => ['limit', 'deadline', 'experience'].includes(f.slot) && f.status !== 'none' && f.status !== 'unsure' && f.text.trim()).map(f => f.text.trim()), conditions, conditionRoutes,
+    conditions, conditionRoutes,
+    open: [...quotes('assumptions').map(text => ({ text, options: ['成立', '不成立'] as [string, string] })),
+      ...quotes('unknowns').map(text => ({ text, options: ['核实后没问题', '核实后有问题'] as [string, string] })),
+      ...limits.slice(0, 1).map(text => ({ text, options: ['保持不变', '发生变化'] as [string, string] }))],
     needs: {
       lean: !lean,
       reasons: routes.filter(r => !reasons.some(x => x.routeId === r.id)).map(r => r.id),
@@ -142,9 +153,11 @@ export function profileConfig(draft: ProfileDraft, input: ProfileInput, newId: (
     conditions.push({ id: safe(newId(), 'c_'), label: text, options: ['成立', '不成立'],
       reasonIds: (leaning.length ? leaning : reasons).map(r => r.id).slice(0, 24) })
   }
-  const given = (input.assumption?.trim() || draft.assumption || draft.facts[0] || '').slice(0, 90)
-  if (given && reasons.length && !conditions.some(c => c.reasonIds.length) && conditions.length < 8) {
-    conditions.push({ id: safe(newId(), 'c_'), label: '「' + given + '」', options: ['保持不变', '发生变化'], reasonIds: reasons.map(r => r.id).slice(0, 24) })
+  const open = [...(input.assumption?.trim() ? [{ text: input.assumption.trim(), options: ['成立', '不成立'] as [string, string] }] : []), ...draft.open]
+  for (const { text: raw, options } of reasons.length ? open : []) {
+    if (conditions.filter(c => c.reasonIds.length).length >= 3 || conditions.length >= 8) break
+    const label = raw.slice(0, 90)
+    if (!conditions.some(c => norm(c.label).includes(norm(raw.slice(0, 90))))) conditions.push({ id: safe(newId(), 'c_'), label, options: [...options], reasonIds: reasons.map(r => r.id).slice(0, 24) })
   }
   return {
     routes: draft.routes.map(r => ({ id: r.id, label: r.label, accepted: true, lean: r.id === lean })),

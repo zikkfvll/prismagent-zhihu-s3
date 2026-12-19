@@ -54,7 +54,7 @@ for (const x of scenarios) {
     const paused=await m.view()
     assert.ok(paused.gate.progress>=60)
     assert.deepEqual(paused.board?.layers.map(x=>x.kind),['claim','assumption','evidence','blind','variable'])
-    assert.equal(paused.board?.layers[0].nodes[0].text,x.text)
+    assert.match(paused.board!.layers[0].nodes[0].text,/^在「.+」和「.+」之间选择/)
     assert.equal(paused.research?.[0].status,'expired')
     assert.equal(paused.research?.[0].quote,undefined)
     assert.equal(paused.research?.[2].quote,first.sources![2].quote)

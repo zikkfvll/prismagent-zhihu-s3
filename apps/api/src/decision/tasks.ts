@@ -83,17 +83,18 @@ export interface Work {
   run:RunRecord, roles:Role[], approval?:Research, pause?:boolean
 }
 // 在当前事务内投影本人对话，不能用配置的结构分代替理解度。
+const understood = (ctx:TaskContext, repo:DecisionRepository, env:NodeJS.ProcessEnv) => repo.read(async db => {
+  const local = {db, session:ctx.session, scope:ctx.scope}
+  const matter = await readMatter(local)
+  const {dialogue} = await history(local, matter, features(env), env.FEATURE_CLAIM_CHECK === 'true')
+  return {progress:(await projectLedger(local, matter, dialogue)).progress, said:matter.messages.slice(-12).map(m=>m.text.slice(0,300))}
+})
 async function canGenerateProfile(ctx:TaskContext, repo:DecisionRepository, env:NodeJS.ProcessEnv) {
   const config = repo.state?.config ?? null
   if (!config?.basis) return false
   const status = gate(ctx.scope, config, repo.latest)
   if (status.stale) return false
-  const {progress} = await repo.read(async db => {
-    const local = {db, session:ctx.session, scope:ctx.scope}
-    const matter = await readMatter(local)
-    const {dialogue} = await history(local, matter, features(env), env.FEATURE_CLAIM_CHECK === 'true')
-    return projectLedger(local, matter, dialogue)
-  })
+  const {progress} = await understood(ctx,repo,env)
   return profileReady(config, status, progress.ready)
 }
 
@@ -316,7 +317,8 @@ export function tasks(env:NodeJS.ProcessEnv,options:Options) {
     try {
       while (run.status==='running') {
         const role=roles[run.step-1]
-        const {s,claim}=await withDecision(db,session,scope,options,async repo=>({s:await accepted(repo,run,approval),claim:repo.latest?.text}))
+        const {s,claim,said}=await withDecision(db,session,scope,options,async repo=>({s:await accepted(repo,run,approval),claim:repo.latest?.text,
+          said:role==='profile' ? (await understood(ctx,repo,env)).said : []}))
         check()
         ctx.publish({type:'decision_progress',runId,requestId,step:run.step,stage:labels[role]})
         switch (role) {
@@ -331,7 +333,7 @@ export function tasks(env:NodeJS.ProcessEnv,options:Options) {
               })
             break
           }
-          case 'profile': await delegate(profile(requireState(s.config),runId,requireState(claim),temporarySources(sources ?? [],expiry).sources)); break
+          case 'profile': await delegate(profile(requireState(s.config),runId,requireState(claim),temporarySources(sources ?? [],expiry).sources,said)); break
           case 'review': await delegate(review(requireState(s.config),requireState(s.board))); break
           case 'experiment': await delegate(experiment(requireState(s.scenarios.find(x=>x.id===s.job?.targetId)))); break
           case 'changes': await delegate(changes(requireState(s.comparison).diffs)); break

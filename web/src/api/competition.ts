@@ -25,17 +25,15 @@ export { boardLimitText, filterQuestionOptions, missingCoreSlots, progress } fro
 import { hasCurrentBoard as hasCurrentBoardRule } from '@prism/shared/domain/rules'
 /** 内测后端的剖面放在决策包 board 里；有 board 就算已生成，回到剖面不再重新生成。 */
 export function hasCurrentBoard(matter: Parameters<typeof hasCurrentBoardRule>[0] & { p1Decision?: { board?: unknown } }) {
-  if (isP1Backend()) return !!matter.p1Decision?.board
+  if (isP1Backend()) return !!matter.p1Decision?.board || !!matter.generation
   return hasCurrentBoardRule(matter)
 }
-/** 剖面页能否打开：内测后端的剖面页自带「生成前的准备」，开关开着就能进；旧后端仍要已有剖面。 */
-export function canOpenBoard(matter: Parameters<typeof hasCurrentBoard>[0]) {
-  if (isP1Backend()) return getBetaFlags().board || hasCurrentBoard(matter)
-  return hasCurrentBoardRule(matter)
-}
+/** 剖面页能否打开：要已有剖面或正在生成，否则回到对话继续勘探（与原站一致）。 */
+export const canOpenBoard = hasCurrentBoard
 /** 内测后端还没有真实剖面专家：开关关着时不出现「生成认知剖面」入口，其余判定照旧。 */
 export function canGenerateBoard(matter: Parameters<typeof canGenerateBoardRule>[0]) {
   if (isP1Backend() && !getBetaFlags().board) return false
+  if (isP1Backend()) return !!(matter as { p1Progress?: { ready?: boolean } }).p1Progress?.ready
   return canGenerateBoardRule(matter)
 }
 export { EVIDENCE_FOLD, evidenceLimitation, evidenceRelation } from './evidence'
@@ -149,7 +147,6 @@ export async function waitForMatterSeq(getCurrent: () => Matter | undefined, id:
 export { BetaDecision } from '../ui/betaDecision'
 export { BetaAccessGate } from '../ui/betaAccess'
 export { BetaComposerTools, BetaDockStatus, BetaMemoryPanel } from '../ui/betaFeatures'
-export { BetaProfile } from '../ui/betaProfile'
 export { BetaProgress, BetaMemoryHint } from '../ui/betaProgress'
 import { MemoryWhereNote } from '../ui/betaProgress'
 export { getBetaFlags, isP1Backend, subscribeBetaFlags }

@@ -168,25 +168,10 @@ test('收口功能全开：材料、记忆、任务、剖面、三路线实验�
       await task.waitFor()
       await shot('task-card')
 
-      // 五层认知剖面：未达门槛时给出准备卡，说清还缺什么。
+      // 认知剖面沿用原站：没生成过时直接打开地址会回到对话，不出现另做的准备页。
       const matterId = /#\/m\/([^/]+)/.exec(page.url())[1]
       await page.goto(p.origin + '/#/m/' + matterId + '/board')
-      await page.getByRole('heading', { name: '五层认知剖面' }).waitFor()
-      await page.getByText('生成前的准备').waitFor()
-      await shot('profile-prepare')
-      // T5b：门槛还挡着时就地补齐倾向、每条路线一句理由和一个条件（前提可选），整理后能生成剖面。
-      const prep = page.getByRole('region', { name: '生成前的准备' })
-      assert.equal(await button('生成认知剖面').isDisabled(), true)
-      await prep.getByRole('radio', { name: '读研' }).check()
-      for (const box of await prep.locator('.prism-field input').all()) if (!await box.inputValue()) await box.fill('补一句：家里能支持两年')
-      const bar = prep.getByRole('progressbar')
-      const initialScore = Number(await bar.getAttribute('aria-valuenow'))
-      assert.ok(initialScore < 60)
-      await button('从对话整理路线与理由').click()
-      await prep.getByText(/^已整理的路线：/).waitFor()
-      assert.equal(Number(await bar.getAttribute('aria-valuenow')), initialScore)
-      assert.ok(await button('生成认知剖面').isDisabled())
-      await button('← 回认知勘探').click()
+      await input.and(page.locator(':enabled')).waitFor()
       for (const text of [
         '读研还是直接工作，预算只有三万元，我看重学习机会。我更倾向读研，前提是有奖学金，不确定能否录取。',
         '先就业还是继续读研，每月生活费两千元，我也在意独立生活。我还是想先读研，家里能支持两年，导师名额还没定。',
@@ -211,14 +196,29 @@ test('收口功能全开：材料、记忆、任务、剖面、三路线实验�
       assert.ok((await guide.locator('.prism-dimension-head small').allInnerTexts()).every(s => parseInt(s, 10) >= 60))
       await shot('progress-ready')
       await guide.getByRole('button', { name: '生成认知剖面' }).click()
-      await prep.getByRole('button', { name: '生成认知剖面' }).and(page.locator(':enabled')).waitFor()
-      assert.equal(Number(await bar.getAttribute('aria-valuenow')), reached)
-      await shot('profile-prepared')
-      const beforeRun = commands.length
-      await button('生成认知剖面').click()
-      await page.getByRole('navigation', { name: '剖面五层' }).waitFor({ timeout: 60000 })
-      assert.deepEqual(commands.slice(beforeRun).filter(kind => kind.startsWith('decision_')), ['decision_configure', 'decision_run'])
+      // 点一下就进原站剖面页：先看等待画面，再出立体地层图和五层进度。
+      await page.getByRole('heading', { name: '认知剖面', exact: true }).waitFor()
+      const rail = page.getByRole('region', { name: '勘探进度' })
+      await page.locator('main.phase3-board .primary').filter({ hasText: /开始勘探|继续下一层/ }).first().and(page.locator(':not([aria-disabled="true"])')).waitFor({ timeout: 60000 })
+      assert.deepEqual(commands.filter(kind => /^decision_(configure|run)$/.test(kind)), ['decision_configure', 'decision_run'])
+      await page.waitForTimeout(6000)
       await shot('profile-board')
+      const next = () => page.locator('.review-layer .layer-continue').first()
+      for (const [index, title] of ['原始主张', '证据', '隐含假设', '盲区', '候选变量'].entries()) {
+        if (!index) await rail.getByRole('button', { name: title }).click()
+        await page.locator('.review-layer').waitFor()
+        await page.waitForTimeout(700)
+        await shot('profile-layer-' + (index + 1))
+        if (index === 4) break
+        await next().click()
+        await page.waitForTimeout(500)
+      }
+      const variables = page.locator('.phase3-candidates .review-list > li')
+      assert.ok(await variables.count() >= 2)
+      // 勘探进度刷新后还在。
+      await page.reload()
+      await page.locator('.review-layer').waitFor()
+      assert.equal(await page.locator('.review-layer .review-step[data-done="true"]').count(), 4)
 
       // 实验室：三条路线全部进入比较，长路线名不截断；只填变量名 + 选方案即可添加。
       await page.goto(p.origin + '/#/')

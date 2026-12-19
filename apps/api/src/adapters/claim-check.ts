@@ -209,6 +209,8 @@ export function checkBoardClaims(
   const out = structuredClone(board)
   for (const layer of out.layers) {
     for (const node of layer.nodes) {
+      // 主张层是本人要做的选择和倾向，不是需要外部证据的事实。
+      if (layer.kind === 'claim') { node.claimCheck = { verdict: 'preference', reason: 'user_decision' }; continue }
       const cites: { ref: string; quote: string }[] = []
       const collect = (kind: string | undefined, ids: readonly string[], depth = 0) => {
         if (!kind || depth > 2) return

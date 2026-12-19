@@ -5,7 +5,7 @@ import type { createElement } from 'react'
 import type { P1OnlineMatter, P1Progress } from '../api/p1Adapter.ts'
 
 type R = { useState: <T>(v: T | (() => T)) => [T, (v: T | ((p: T) => T)) => void] }
-type Props = { React: R; H: typeof createElement; matter: P1OnlineMatter; score?: number; go?: (page: 'chat' | 'board' | 'lab') => void; close?: () => void }
+type Props = { React: R; H: typeof createElement; matter: P1OnlineMatter; score?: number; go?: (page: 'chat' | 'board' | 'lab') => void; run?: (command: { type: string }) => Promise<unknown>; close?: () => void }
 
 export const PROFILE_THRESHOLD = 60
 
@@ -45,12 +45,13 @@ export function progressDimensions(progress: P1Progress | undefined) {
   }))
 }
 
-export function BetaProgress({ H, matter, score, go, close }: Props) {
+export function BetaProgress({ H, matter, score, go, run, close }: Props) {
   const progress = matter.p1Progress
   const { ready } = profileProgress(progress, score ?? matter.understanding)
   const dims = progressDimensions(progress)
   const hints = progressHints(progress)
-  const toBoard = () => { close?.(); go?.('board') }
+  const board = matter.p1Decision?.board, stale = !!matter.p1Decision?.gate?.stale
+  const toBoard = async () => { if ((!board || stale) && run && !await run({ type: 'board' })) return; close?.(); go?.('board') }
   const focusInput = () => {
     close?.()
     requestAnimationFrame(() => (document.querySelector('textarea[aria-label="自己的回答"], .answer-paper textarea') as HTMLTextAreaElement | null)?.focus())
@@ -59,7 +60,7 @@ export function BetaProgress({ H, matter, score, go, close }: Props) {
     ready
       ? H('div', { className: 'prism-progress-ready' },
         H('p', null, H('strong', null, '已经大致了解你了'), '，继续补充会让剖面更完整。'),
-        go && H('button', { type: 'button', className: 'primary sm', onClick: toBoard }, '生成认知剖面'))
+        go && H('button', { type: 'button', className: 'primary sm', onClick: toBoard }, board ? stale ? '按新内容重新生成剖面' : '查看认知剖面' : '生成认知剖面'))
       : H('p', { className: 'prism-progress-note' }, '聊到 ' + PROFILE_THRESHOLD + '% 就能生成认知剖面，还没聊到的部分会在剖面里标「待补充」。'),
     dims.length > 0 && H('ul', { className: 'prism-dimension-list', 'aria-label': '各方面的了解程度' }, dims.map(d =>
         H('li', { key: d.key },
@@ -71,7 +72,7 @@ export function BetaProgress({ H, matter, score, go, close }: Props) {
         H('ul', null, hints.slice(0, 4).map(text => H('li', { key: text }, text)))),
     !ready && H('div', { className: 'prism-row' },
       H('button', { type: 'button', className: 'ghost sm', onClick: focusInput }, '去补充'),
-      go && H('button', { type: 'button', className: 'ghost sm', onClick: toBoard }, '先看看剖面页')))
+      board && go && H('button', { type: 'button', className: 'ghost sm', onClick: () => { close?.(); go('board') } }, '查看认知剖面')))
 }
 
 const HINT_KEY = 'prism.hint.memory-location'

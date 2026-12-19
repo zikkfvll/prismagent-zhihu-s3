@@ -46,10 +46,11 @@ export function dimensionOf(v: unknown): Dimension | undefined {
 /** 证据等级对应的证据量 e。 */
 export const EVIDENCE: Record<CoverageLevel, number> = { 0: 0, 1: 0.3, 2: 0.7, 3: 1 }
 /**
- * 饱和系数 λ。来源：12/19 校准集（6 个模拟用户场景各 8 轮真实 DeepSeek 对话的落库证据），
- * 取使到达 60% 的轮次中位数最接近第 6 轮的网格值；验证集另行报告，见 T2c 报告「算法说明」。
+ * 饱和系数 λ。来源：12/19 两组各 6 个场景、每场景 8 轮真实 DeepSeek 对话的落库证据离线重算。
+ * 0.75 时第二组最新一批 6/6 在第 5–8 轮到 60%（中位第 6 轮），第一组中位第 5 轮；0.6 时前者有 1 个场景到不了。
+ * 两组都参与了这次选值，不能再当独立验证集，独立验证以之后的线上新对话为准。
  */
-export const LAMBDA = 0.6
+export const LAMBDA = 0.75
 /** 覆盖度与决策就绪度的混合权重（zly 12/19 定稿 B 方案）。 */
 export const COVERAGE_WEIGHT = 0.7
 export const READINESS_WEIGHT = 0.3
@@ -86,6 +87,8 @@ export interface DimensionView {
   /** 覆盖 c_d = 1 − exp(−λ·E_d)，0–1。 */
   score: number
   points: string[]
+  /** 已核对的本人原话，最近的在后，供剖面直接带入前提和待核实项。 */
+  quotes: string[]
 }
 export interface Understanding {
   /** 0–100 */
@@ -186,7 +189,8 @@ export function understand(turns: readonly TurnEvidence[], messages: readonly Me
   const dimensions = DIMENSIONS.map(d => {
     const evidence = Math.round(evidenceOf(d.key) * 100) / 100
     return { key: d.key, label: d.label, level: levels.get(d.key) ?? 0, evidence,
-      score: Math.round(saturate(evidence) * 1000) / 1000, points: points.get(d.key) ?? [] }
+      score: Math.round(saturate(evidence) * 1000) / 1000, points: points.get(d.key) ?? [],
+      quotes: (spans.get(d.key) ?? []).filter(s => s.e >= EVIDENCE[2] && s.quote.trim().length >= 4 && s.quote.length <= 90).map(s => s.quote.trim()).slice(-4) }
   })
   const hasProblem = (levels.get('problem') ?? 0) > 0
   const missing = dimensions.filter(d => d.level < 2)

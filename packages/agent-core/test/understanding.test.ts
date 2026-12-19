@@ -128,7 +128,7 @@ const route = (id: string, text: string): ContextRow => ({ ...row, id, kind: 'ro
 const dims = (evidence: Partial<Record<DimensionKey, number>>, initialValue: number | null = 3) => ({ initialValue,
   dimensions: DIMENSIONS.map(d => {
     const e = evidence[d.key] ?? 0
-    return { key: d.key, label: d.label, level: (e >= 0.7 ? 2 : e ? 1 : 0) as 0 | 1 | 2, evidence: e, score: saturate(e), points: [] }
+    return { key: d.key, label: d.label, level: (e >= 0.7 ? 2 : e ? 1 : 0) as 0 | 1 | 2, evidence: e, score: saturate(e), points: [], quotes: [] }
   }) })
 
 test('维度缺口进入选问：倾向已讲清时不再问倾向，规则问题问完后仍瞄准低分维度', () => {
