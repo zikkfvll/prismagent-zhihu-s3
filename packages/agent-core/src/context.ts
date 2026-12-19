@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { ModelMessage, ToolSpec } from '@prism/model'
 import type { ReadPort, ResolvedSource, Scope, ScopedReader, SourceRef } from './ports.ts'
 import type { Criterion, Effect } from './decision.ts'
-import { chatReview, chatSystem, type ChatPrompt } from './chat-context.ts'
+import { chatFocus, chatReview, chatSystem, type ChatPrompt } from './chat-context.ts'
 import { assess, statedSlots, type GapRecord } from './gaps.ts'
 
 export interface RowBase {
@@ -26,7 +26,7 @@ export interface FactRow extends RowBase {
 type Impact = Omit<Criterion, 'id' | 'effects'> & { effects: Record<string, readonly [Effect, Effect]> }
 export type ContextRow = FactRow | GapRecord | RowBase & (
   | { kind: 'message', role: 'user' | 'assistant', correction?: boolean, negation?: boolean, material?: boolean, askedKey?: string }
-  | { kind: 'route', base?: number }
+  | { kind: 'route', base?: number, pending?: boolean }
   | { kind: 'reason', routeId?: string, specific: boolean, important?: boolean }
   | { kind: 'condition', reasonIds: readonly string[], criterion?: Impact }
   | { kind: 'assumption' | 'note' }
@@ -198,6 +198,7 @@ export async function buildContext(read: ContextRead, input: ContextInput) {
   const review = chat?.review ?? assess([...fixed, ...notes], reviewOptions)
   const gaps = review.open.map((gap, i) => ({ ref: 'g' + (i + 1), gap }))
   const askable = gaps.filter(g => review.askable.includes(g.gap)).map(g => g.ref)
+  if (input.chat && !input.chat.choice) input.chat.focus ??= chatFocus(current.text,input.chat)
   const system = input.chat && chat ? chatSystem(input.chat, input.capability, review, chat.ask, gaps.find(g => g.gap.key === chat.ask?.key)?.ref)
     : rules + '\n' + input.capability
   const tail = input.tail ?? []
@@ -243,7 +244,7 @@ export async function buildContext(read: ContextRead, input: ContextInput) {
       const relation = 'routeId' in r && r.routeId ? [refOf(r.routeId)]
         : r.kind === 'condition' ? r.reasonIds.map(refOf) : r.kind === 'gap' ? r.about.map(refOf) : []
       const status = r.kind === 'fact' ? [r.slot, r.state, ...(r.carried ? ['来自旧题'] : [])]
-        : r.kind === 'candidate' ? ['待确认'] : r.kind === 'gap' ? [r.status] : []
+        : r.kind === 'candidate' || r.kind === 'route' && r.pending ? ['待确认'] : r.kind === 'gap' ? [r.status] : []
       return [refOf(r.id), r.kind, ...status, ...relation, r.text]
     })
     const checklist = {
@@ -255,7 +256,7 @@ export async function buildContext(read: ContextRead, input: ContextInput) {
       账本: summary.map(([ref, kind, ...fields]) => (kind === 'condition' && !citations.has(String(ref))) || kind === 'gap'
         ? [kind, fields.at(-1)] : [ref, kind, ...fields]),
       已更正: changes, 拒谈记录: chat.state.refusals.map(r => r.topic),
-      本轮提问事项: input.chat?.choice?.target,
+      当前用户消息: refOf(current!.id), 仅回答此问: input.chat?.focus === 'materials' ? current!.text.slice(0,256) : undefined, 本轮提问事项: input.chat?.direct ? undefined : input.chat?.choice?.target,
     } : checklist
     const tag = chat ? 'turn_state' : 'ledger'
     const material = (r: ContextRow) => '<source id="' + refOf(r.id) + '" kind="' + r.kind +

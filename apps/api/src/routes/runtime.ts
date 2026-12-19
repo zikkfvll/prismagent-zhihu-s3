@@ -12,8 +12,9 @@ import { liveBilling, liveModel, liveModelId, liveQuote, liveTokenCount } from '
 import { localModel } from '../adapters/local-model.ts'
 import { listMaterials, readMaterial, withMaterials, type Materials, type Original } from '../adapters/materials.ts'
 import { memoryBinding, memoryOrigins, purpose } from '../adapters/memory.ts'
+import { projectLedger } from './ledger.ts'
 import { history, publicAnswer } from './history.ts'
-import { withProvenance } from '../adapters/search.ts'
+import { cleanQueries, searchConfig, searchEnabled, withProvenance } from '../adapters/search.ts'
 import { grantVersion, read } from './store.ts'
 import { features, type ApiOptions, type Context, type Event, type Features, type Reserve } from './types.ts'
 import { randomUUID } from 'node:crypto'
@@ -126,6 +127,11 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
     if (!current || matter.version !== run.matterVersion || matter.topic !== scope.topicRevision) throw new DataError('conflict')
     const {dialogue} = await history(ctx,matter,flags)
     const liveMode = isLive()
+    // 旁路 set_lean 只能绑定本题仍有效的路线 ID。待确认路线不作为事实引文。
+    if (liveMode && start === 'chat' && matter.messages.length > 1) {
+      const {ledger} = await projectLedger(ctx,matter,dialogue)
+      for (const r of ledger.routes) dialogue.push({scope,id:r.id,version:1,kind:'route',text:r.label,pending:r.status==='pending'})
+    }
     const input = inputFor(current.id,liveMode,profile.funding === 'personal' ? scope.userId : undefined)
     if (profile.mode === 'chat') {
       const today = new Date(clock.now() + 8 * 3_600_000).toISOString().slice(0, 10)
@@ -238,7 +244,9 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
       const checker = options.claimChecker
         ? (options.claimChecker === rawClaimChecker ? deliveryClaimChecker() : options.claimChecker)
         : claimCheckEnabled ? deliveryClaimChecker() : undefined
-      const result = await runChat(run,ports,{...input,signal,batchDelivery:liveMode,materialCount:materials?.count,taskMode:flags.taskMode,
+      const result = await runChat(run,ports,{...input,signal,riskStreaming:liveMode,materialCount:materials?.count,taskMode:flags.taskMode,
+        validSearchQueries:queries => !!cleanQueries(queries,searchConfig(env,options.webSearch).maxQueries),
+        webSearch:searchEnabled(env) && settings.originals === undefined, searchResults:settings.originals !== undefined,
         claimChecker:checker,publish:event,countTokens:liveMode ? liveTokenCount : s => Buffer.byteLength(s)})
       if (denied) throw denied
       if (!('reply' in result)) return {requestId,runId,source:result.source}

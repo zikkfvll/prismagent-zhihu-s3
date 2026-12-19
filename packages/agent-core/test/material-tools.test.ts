@@ -58,3 +58,23 @@ test('同轮重复检索不再派发；核查器在出段前仅取得所引片�
   assert.equal(denied.out.source,'program')
   assert.equal(denied.final.status,'failed')
 })
+
+test('材料问题不追问路线，丢失出处只重答一次，强制使用已获准的结果',async()=>{
+  const source = {...message('保险费用每月两百元'),kind:'source' as const,id:'file',allowed:true,purpose:'decision',
+    evidence:{kind:'source' as const,id:'file',version:1,start:0,end:9,quote:'保险费用每月两百元'}}
+  const f=await play([message('按上传的计划，保险费用多少？'),source],[
+    search('保险费用'),answer('漏引。'),answer(seg('每月两百元。','s1')),
+  ],{input:{riskStreaming:true,materialCount:1,independent:false},setup(h){
+    h.access.tools=[{name:'search_materials',kind:'read'}]
+    h.access.allowedTools=['search_materials']
+    const read=h.ports.read
+    h.ports.read={scoped(s){return {...read.scoped(s),async searchMaterials(){
+      return {hits:[{ref:'s1',kind:'material',excerpt:source.text,start:0,end:9,score:1}],rerank:'off' as const}
+    }}}}
+  }})
+  assert.deepEqual(f.sent.body[0].toolChoice,{type:'function',function:{name:'search_materials'}})
+  assert.equal(f.sent.body.length,3)
+  assert.deepEqual(f.sent.body[2].tools.map(t=>t.function.name),['answer'])
+  assert.equal(f.displayed,'每月两百元。',JSON.stringify(f.trace))
+  assert.equal(f.guards.length,1)
+})

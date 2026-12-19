@@ -33,3 +33,22 @@ test('本地关键字只读授权材料，撤掉一份保留另一份，临时�
   assert.equal(await readMaterial(db,scope,'first',1),null)
   assert.equal(await readMaterial(db,scope,'second',1),'桥梁维修通知。')
 })
+
+test('单份短材料补全不含概括词的相邻条款，引用保留原文偏移，删除后失效',async t=>{
+  const db=connect()
+  t.after(()=>db.destroy())
+  await migrateRetrieval(db)
+  const scope={userId:randomUUID(),matterId:'terms',topicRevision:1}
+  const text='项目备忘\n租金每月600元\n营收目标每月9000元\n连续半年少于40单即停止续约\n保险费用每月200元'
+  await materialCommand(db,scope,{kind:'material_add',requestId:'terms',text},async()=>{})
+  await withMaterials(db,scope,new AbortController().signal,[],async m=>{
+    const result=await m.searchMaterials('退出条件 保险费用')
+    const hit=result.hits.find(h=>h.excerpt.includes('停止续约'))!
+    assert.ok(hit)
+    assert.equal(text.slice(hit.start,hit.end),hit.excerpt)
+    const evidence=m.rows.map(r=>r.evidence!)
+    assert.equal(await m.verify(db,evidence),true)
+    await materialCommand(db,scope,{kind:'material_delete',id:'terms'},async()=>{})
+    assert.equal(await m.verify(db,evidence),false)
+  })
+})

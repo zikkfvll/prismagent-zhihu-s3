@@ -6,6 +6,7 @@ const NON_NEG_MASK_RE = new RegExp(
   [
     '(?:不得超过|不可超过|不能超过|不得少于|不得低于|不能少于|不能低于|不超过|不少于|不低于|不多于|不高于|不小于|不大于|不足|不满|未满|不到|未达)',
     '(?:并非不|并非没|并非无|并非未|不是不|不是没|不能不|不得不|不可不|无不|无一不|没有不|不会不)',
+    '(?:要不要|能不能|可不可以|会不会|需不需要|用不用)',
     '(?:不仅|不只|不但|不止|不过|不限|不错|不同|不等|不定|不便|不难|不至于|不太|不用担心|不必担心|不妨|无条件|无论|无限|无缝|无上限|无门槛)',
   ].join('|'),
   'g',
@@ -71,6 +72,13 @@ export function checkNegation(
     const cPol = analyzePolarity(cc.text, cc.start)
     const ePol = analyzePolarity(best.item.seg.text, best.item.seg.start)
 
+    // 正反问既不是否定，也不能为已作决定的陈述背书。
+    if (/(?:要不要|能不能|可不可以|会不会|需不需要|用不用)/.test(best.item.seg.text) &&
+      !/(?:是否|要不要|能不能|可不可以|会不会|需不需要|用不用|纠结|考虑|权衡|犹豫)/.test(cc.text)) {
+      findings.push({code:'unanchored_claim',verdict:'insufficient',
+        claimSpan:{start:cc.start,end:cc.end,text:cc.text},evidenceSpan:toEvSpan(best.item.ev,best.item.seg)})
+      continue
+    }
     const polarityFlip = cPol.negative !== ePol.negative
     const feeFlip = (cPol.free && ePol.paid) || (cPol.paid && ePol.free)
 
