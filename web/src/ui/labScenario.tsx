@@ -4,6 +4,7 @@ import type { FrozenVariable, PlanReview, RuleMatter } from '../domain/types'
 import { labRouteContext } from '@prism/shared/domain/lab'
 import type { Command } from '../api/client'
 import './labScenario.css'
+import { basisSentence } from './labText.ts'
 
 type WorkspaceProps = {
   matter: Pick<RuleMatter, 'topic' | 'known' | 'knownNotes' | 'profiles' | 'clues' | 'reasons' | 'messages' | 'conditions' | 'geoV2'>
@@ -136,7 +137,7 @@ export function LabScenarioWorkspace({ matter, plan, plans, changed, controls, o
   const mainRisk = risks[0]
   function consequence(text: string, risk = false) {
     const reason = plan.reasons.find(row => row.text === text)
-    const basis = reason?.context && !impactParts(text) ? `这一判断依赖本次设定的${reason.context.replaceAll(' · ', '为').replaceAll(' / ', '，以及')}。` : ''
+    const basis = reason?.context && !impactParts(text) ? basisSentence(reason.context) : ''
     return describeImpact(text) + basis + (risk && deadline
       ? '考虑到你有明确的时间要求，需要确认这个问题能否在期限内处理。' : '')
   }
