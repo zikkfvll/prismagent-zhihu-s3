@@ -48,6 +48,16 @@ export function gate(scope:Scope, c:Config|null, message?:{id:string,version:num
   return {ready:ready && !missing.length && progress >= 60,progress,blockers,missing,stale}
 }
 
+export function profileReady(c:Config|null, status:Decision['gate']) {
+  if (!c || status.stale || status.progress < 60 || status.blockers.length) return false
+  const accepted = c.routes.filter(r => r.accepted)
+  if (accepted.length < 2) return false
+  const reasons = c.reasons.filter(r => accepted.some(route => route.id === r.routeId))
+  if (accepted.some(route => !reasons.some(reason => reason.routeId === route.id && reason.text.trim()))) return false
+  // 剖面可以缺少前提，但至少要有一条能落到理由的条件，才能生成可核查的后三层。
+  return c.conditions.some(condition => condition.reasonIds.some(id => reasons.some(reason => reason.id === id)))
+}
+
 // 试算不把 null 变成 0，也不将没有登记的影响当成“无影响”。
 export function calculate(c:Config, values:Value[]):Result[] {
   const accepted = c.routes.filter(r => r.accepted)
