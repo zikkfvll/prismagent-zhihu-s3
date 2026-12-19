@@ -314,7 +314,8 @@ export async function buildContext(read: ContextRead, input: ContextInput) {
     if (chat) chat.state.originals.push(...[...citations.values()].flatMap(x => x.kind ? [x.quote] : []))
     return { system, messages, inputTokens, reader, refs, citations, sources: readable, dependencies, gaps, askable, review, tools,
       boundaries: chat?.state,
-      reviewOptions: { ...reviewOptions, counters: undefined },
+      // 旁路重排也要沿用对话冷却项，否则新操作会把问过的问题重新挤回候选。
+      reviewOptions: { ...(reviewOptions.understanding && chat ? chat.reviewOptions : reviewOptions), counters: undefined },
       scope: { ...scope }, purpose, grantVersion, invocation }
   }
 }

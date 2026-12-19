@@ -75,7 +75,10 @@ export function chatReview(data: readonly ContextRow[], fixed: ContextRow[], opt
   }
   for (const r of fixed) if (r.kind === 'gap' && r.status === 'declined' && !locks.has(r.key)) locks.set(r.key,{topic:r.text,original:r.text,turn:0})
   const refusals = [...locks].flatMap(([id,r]) => r.topic ? [{ id, topic:r.topic, turn:r.turn }] : [])
-  const state = { proposedRoutes, completed, superseded, originals: users.map(u => u.text), corrections: [...corrections.values()], refusals, turn, recent,
+  // 仅紧邻的上一问可消解省略的路线；不能跨过一次未交付的回答或改答。
+  const previous = dialogue.at(-2)
+  const replyTo = previous?.role === 'assistant' ? previous.askedKey : undefined
+  const state = { proposedRoutes, completed, superseded, replyTo, originals: users.map(u => u.text), corrections: [...corrections.values()], refusals, turn, recent,
     unchecked: users.filter(u => checked.get(u.id) !== u.version), last: dialogue.findLast(m => m.role === 'assistant')?.text }
   const paused = new Set([...statedSlots(users), ...(options?.suppressed ?? [])])
   const rows = fixed.filter(r => !state.corrections.some(c => c.target === r.id || r.kind === 'fact' && c.slot === r.slot))
@@ -98,10 +101,11 @@ export function chatReview(data: readonly ContextRow[], fixed: ContextRow[], opt
     const val = observed(m.text, reply.text)
     if (val !== undefined) rows[idx] = { ...target, criterion: { ...target.criterion, observed: val } }
   }
-  const review = assess(rows, { ...options, suppressed: [...paused] })
+  const reviewOptions = { ...options, suppressed: [...paused] }
+  const review = assess(rows, reviewOptions)
   const next = review.next
   const ask = !review.stop && next && next.action === 'ask' && !paused.has(next.key) ? next : undefined
-  return { state, review, ask }
+  return { state, review, ask, reviewOptions }
 }
 
 // 仅检查本轮本人请求。匹配只改变选问和工具偏好，不授予任何外发权限。

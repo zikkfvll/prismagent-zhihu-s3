@@ -3,6 +3,25 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import type { Model } from '@prism/model'
 import { fixture, first } from '../testing/wiring.ts'
+import { foldLedger } from '../src/routes/ledger.ts'
+
+test('普通笔记不消除路线缺口，直录理由的归属仍须确认', () => {
+  const scope = {userId:'owner',matterId:'test',topicRevision:1}
+  const messages = ['买房还是租房', '买房要查政策', '方便以后换城市'].map((text,i) => ({id:String(i), version:1, text}))
+  const source = (i:number) => ({id:String(i), version:1, quote:messages[i].text, start:0, end:messages[i].text.length})
+  const step = (runId:string, ops:unknown[]) => ({runId, stepNo:101, result:JSON.stringify({ops})})
+  const steps = [step('start', ['买房','租房'].map(label => ({op:'add_route',args:{label},source:source(0),effects:[{part:'content',mode:'confirm'}]}))),
+    step('note', [{op:'add_note',args:{text:messages[1].text},source:source(1),effects:[{part:'content',mode:'direct'}]}])]
+  const before = foldLedger(scope,messages,[],{},steps)
+  assert.equal(before.progress.readiness,0)
+  const route = before.ledger.routes[1].id
+  const result = foldLedger(scope,messages,[],{},[...steps,step('reply', [{op:'add_reason',args:{text:messages[2].text,route},
+    source:source(2),effects:[{part:'content',mode:'direct'},{part:'assignment',mode:'confirm'}]}])])
+  assert.equal(result.progress.readiness,0.333)
+  assert.equal(result.ledger.reasons[1].status,'pending')
+  assert.ok(result.known.includes('reason:' + route))
+  assert.equal(result.progress.ready,false)
+})
 
 type SideOut = { ops: unknown[], cov: unknown[] }
 type Payload = { user_messages: { ref: string, text: string }[] }

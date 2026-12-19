@@ -98,9 +98,13 @@ export function projection(ctx: Context) {
       }
       case 'set_lean': {
         const r = resolve(value.route, 'route')
-        const preference = /(?:倾向|偏好|想选|偏向|更喜欢)(?:于|选择|做|走|选)?[「“\s]*(.*)/.exec(q)
+        // 必须看原消息里的主语，不能靠截掉「别人」或「也许」得到直接确认。
+        const preference = /倾向|偏好|想选|偏向|更喜欢|宁可|宁愿|更愿意/.exec(q)
+        const prefix = text.slice(0, (source?.start ?? 0) + (preference?.index ?? 0))
+        const self = /(?:^|[，,。；;！!\n])\s*(?:我|本人)?(?:目前|现在|暂时|其实|还是|个人|确实|更|比较|有点)*$/.test(prefix)
+        const rest = preference ? q.slice(preference.index + preference[0].length).trimStart() : ''
         const direct = fact('lean', { text: r.text, state: 'known', routeId: r.id },
-          directText(r.text) && !!preference && (preference[1].startsWith(r.text) || q.endsWith('倾向' + r.text)))
+          directText(r.text) && !!preference && self && (rest.startsWith(r.text) || rest.replace(/^(?:于|选择|做|走|选)[「“\s]*/, '').startsWith(r.text)))
         return wrap({ route: r.id }, direct)
       }
       case 'set_fact': {
