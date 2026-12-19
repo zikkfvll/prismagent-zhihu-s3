@@ -215,3 +215,30 @@ test('理由内容长于引文时只接受能覆盖原引文的连续原话，�
     assert.equal(r.effects.at(-1)?.mode,'confirm')
   }
 })
+
+test('上一问只补省略的主语，不能覆盖本轮明确点名的路线简称',async()=>{
+  const bot={...row,id:'bot',kind:'message' as const,role:'assistant' as const,text:'坐大巴有什么好处？',askedKey:'reason:r-0'}
+  for (const [text,third,proposed,expected] of [
+    ['高铁的理由是时间短。','夜间轮渡',undefined,'r-1'],
+    ['高铁的理由是时间短。','夜间高铁',undefined,undefined],
+    ['高铁的理由是时间短。','夜间轮渡','r1',undefined],
+    ['飞机的优势是时间短。','夜间轮渡',undefined,undefined],
+    ['时间短。','夜间轮渡',undefined,'r-0'],
+  ] as const) {
+    const routes=['坐长途大巴','乘坐高铁',third].map((text,i)=>({...row,id:'r-'+i,kind:'route' as const,text,pending:true}))
+    const f=await play([...routes,bot,message(text)],[answer('先核对班次。')],{input:{riskStreaming:true},
+      side:side({},[{op:'add_reason',text:'时间短',from:from('时间短','m2'),...(proposed && {route:proposed})}])})
+    const [entry]=await f.runs.chatHistory(row.scope)
+    assert.deepEqual(entry.ops.map(o=>o.args.route),[expected],text)
+    assert.equal(entry.ops[0].effects.at(-1)?.mode,'confirm')
+  }
+})
+
+test('表态引文包含句末标点时同句理由仍然归属，下一句不能借用表态',async()=>{
+  for(const [text,expected] of [['我倾向乙班，因为下课早。','r-1'],['我倾向乙班。下课早。',undefined]] as const) {
+    const ops=await ledger(text,[{op:'set_lean',route:'r2',from:from(text)},
+      {op:'add_reason',text:'下课早',route:'r2',from:from('下课早')}])
+    assert.deepEqual(ops.map(o=>[o.op,o.args.route]),[['set_lean','r-1'],['add_reason',expected]])
+    assert.equal(ops[1].effects.at(-1)?.mode,'confirm')
+  }
+})

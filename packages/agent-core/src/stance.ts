@@ -107,6 +107,10 @@ export function objection(text: string, start: number, end: number) {
   return question || objectionWords.test(part) || /^(?:我)?怕|两边|两者|两条都|都一样|假如/.test(part)
 }
 
+export function reasonSubject(text: string, start: number) {
+  return /^([^，,。？?]{1,20}?)(?:的)?(?:好处|优势|优点|理由|吸引我的地方)/.exec(context(text,start).body)?.[1]
+}
+
 /** 只看同句点名的路线，或紧连表态的原因。上一问的省略回复由调用方单独检查。 */
 export function reasonRoute(text: string, reason: Span, routes: readonly Route[], lean?: Lean, proposed?: string) {
   if (reported(text,reason.start,reason.end) || objection(text,reason.start,reason.end)) return
@@ -123,7 +127,7 @@ export function reasonRoute(text: string, reason: Span, routes: readonly Route[]
   if (!lean) {
     if (contrast.test(body) || /如果|假如|(?<!主)要是|假设|两者|两边|两个方案/.test(body)) return
     if (named.length && !negative(named[0].label) && body.includes('不' + named[0].label)) return
-    const subject = /^([^，,。？?]{1,20}?)(?:的)?(?:好处|优势|优点|理由|吸引我的地方)/.exec(body)?.[1]
+    const subject = reasonSubject(text,reason.start)
     const explicit = subject && routeNamed(subject,routes)
     if (explicit && (!named.length || named[0].ref === explicit.ref)) return explicit.ref
     // 口语常省去路线前面的修饰。仅在模型也指定该路线、主语是唯一同向简称时保留待确认归属。
@@ -135,7 +139,8 @@ export function reasonRoute(text: string, reason: Span, routes: readonly Route[]
     return named[0]?.ref
   }
   const from = Math.min(lean.start,reason.start), to = Math.max(lean.end,reason.end)
-  const between = text.slice(from,to)
+  // 表态引文可包含整句。只去掉末尾的句界，保留表态和理由之间的句界。
+  const between = text.slice(from,to).trimEnd().replace(/[。；;！!]$/,'')
   const linked = between.replace(/[。；;]\s*(?:原因是|理由是|主要是|因为)/,'')
   if (contrast.test(linked) || /[。；;！!\n]/.test(linked)) return
   if (reason.end <= lean.start && !/因为|所以|原因|为了/.test(between)) return
