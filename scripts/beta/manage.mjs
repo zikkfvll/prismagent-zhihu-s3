@@ -62,7 +62,7 @@ if (import.meta.main) {
       site(env)
       providerConfig(env)
       if (!env.P1_DB_PASSWORD || env.P1_DB_NAME !== 'prism_p1_beta' || env.P1_DB_PORT !== '33306' ||
-          env.P1_API_PORT !== '8790' || env.P2_MAX_ACTIVE_CHATS !== '1' || env.P2_TRUSTED_PROXY !== '127.0.0.1') {
+          env.P1_API_PORT !== '8790' || !/^[1-4]$/.test(env.P2_MAX_ACTIVE_CHATS ?? '') || env.P2_TRUSTED_PROXY !== '127.0.0.1') {
         throw Error('missing password or invalid production settings')
       }
       createPublicKey(env.P1_DB_PUBLIC_KEY)
