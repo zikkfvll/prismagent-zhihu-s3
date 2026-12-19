@@ -67,6 +67,13 @@ export function deliveryClaimChecker(): ClaimChecker {
 
 export { rawClaimChecker }
 
+// 对话中的行动建议和追问没有要核实的事实。混合数字、因果或断言的句子仍须核对。
+function conversational(text:string) {
+  if (/[0-9%％]|因为|由于|据说|数据显示|已经|一定|必然|保证|事实是|意味着|显示|规定|为期/.test(text)) return false
+  return /^(?:我建议|建议|不妨|可以先|你可以|可先|最好先|试着|请先|先把|先算|先列|先看|先确认|先核对|先比较|先了解|先记账|我的判断是|我认为|我会优先)/.test(text) ||
+    /^[^。；！]*[?？]$/.test(text)
+}
+
 export function checkAnswerClaims(text: string, citations: readonly ResolvedSource[]): ClaimCheckSummary {
   const sentences = text
     .split(/(?<=[。！？；\n])/u)
@@ -90,6 +97,7 @@ export function checkAnswerClaims(text: string, citations: readonly ResolvedSour
   })
 
   const claims: ClaimCheckItem[] = sentences.map((sentence, idx) => {
+    if (conversational(sentence)) return {text:sentence,verdict:'preference',reason:'advice_or_question'}
     const res = verifyClaim({ id: `s${idx + 1}`, text: sentence, cites }, snapshot)
     const verdict = mapVerdict(res.verdict)
     const flaggedSpans = res.findings.flatMap(f => f.claimSpan ? [{ start: f.claimSpan.start, end: f.claimSpan.end }] : [])

@@ -115,9 +115,21 @@ export async function withMaterials<T>(db:Db,scope:Scope,signal:AbortSignal,orig
         async searchMaterials(query) {
           ensure()
           const opts = {mode:'keyword' as const,perSource:2,limit:5}
-          const [local, live] = await Promise.all([listed.length ? index.search(s,query,opts) : {hits:[]},
+          const [local, live] = await Promise.all([listed.length ? index.search(s,query,opts) : {hits:[] as Hit[]},
             originals.length ? temp.search(s,query,opts) : {hits:[]}])
           ensure()
+          // 短备忘按换行分块，概括词可能只命中相邻条款。仅在单份本地材料命中时
+          // 补齐其余短段，仍由原索引定位、逐段校验版本、哈希与唯一引文。
+          if (listed.length === 1 && !originals.length && local.hits.length) {
+            const {id,version} = listed[0]
+            const body = await readMaterial(db,scope,id,version)
+            if (body && body.length <= 256 && body.includes('\n')) {
+              const more = await index.search(s,body,{...opts,perSource:5})
+              ensure()
+              for (const h of more.hits) if (h.id === id && h.version === version &&
+                !local.hits.some(x => x.start === h.start && x.end === h.end)) local.hits.push(h)
+            }
+          }
           const result:Awaited<ReturnType<Materials['searchMaterials']>> = {hits:[],rerank:'off'}
           // 两套分数不可直接比较。交错取各自排序靠前的原文，保持本轮短代号不变。
           for (const i of [0,1,2,3,4]) for (const temporary of [false,true]) {
