@@ -7,7 +7,7 @@ import type { ChatPrompt } from './chat-context.ts'
 import { sameScope, type ContextRow } from './context.ts'
 import { continuation } from './continuation.ts'
 import { checkClaims, type ClaimChecker, closedSegments, hasInvalidQuote, quotations, quotedSourcesMatch, reasonFor, stripMessageRefs, type DeliveryCut, type DeliveryStats, type Removal } from './delivery.ts'
-import { GUARD_SYSTEM, parseGuardOutput, parseJSON, REWRITE_SYSTEM, sideInput, SIDE_SYSTEM } from './guard-client.ts'
+import { guardForDelivery, GUARD_SYSTEM, parseGuardOutput, parseJSON, REWRITE_SYSTEM, sideInput, SIDE_SYSTEM } from './guard-client.ts'
 import { checkTool } from './policy.ts'
 import type { AttemptKey, ChargeReason, ChatCommit, RunRecord, ResolvedSource } from './ports.ts'
 import { UnboundReference } from './project.ts'
@@ -24,6 +24,8 @@ type Outcome = ChatReply & { delivery: DeliveryStats } | { source: 'cancelled' |
 export interface ChatInput extends LoopInput {
   /** 内测整批审核，防止尾段失败时只显示未落库的首段。 */
   batchDelivery?: boolean
+  /** 普通建议按完整段预览，风险段与问句审后交付。 */
+  riskStreaming?: boolean
   claimChecker?: ClaimChecker, materialCount?:number, taskMode?:boolean
   limits?: Partial<typeof chatLimits>, sideDeadlineMs?: number, independent?: boolean, forceToolChoice?: boolean
   publish?(event: ChatEvent): void, removed?(text: string, reason: Removal): void, onCut?(cut: DeliveryCut): void
@@ -40,6 +42,7 @@ function sourcesFor(turn: BoundTurn, segments: Segment[]) {
 
 export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatInput): Promise<Outcome> {
   if (initial.budget.profile.mode !== 'chat') throw new Error('invalid_mode')
+  const live = !!input.riskStreaming, batch = live || !!input.batchDelivery
   const limits = { ...chatLimits, ...input.limits }, { clock,runs } = ports
   for (const k of Object.keys(limits) as (keyof typeof limits)[]) if (!Number.isSafeInteger(limits[k]) || limits[k] < 1 || limits[k] > chatLimits[k]) throw new Error('invalid_chat_limits')
   const start = clock.now() - initial.activeMs, until = start + limits.totalMs, elapsed = () => clock.now() - start, left = () => until - clock.now()
@@ -56,6 +59,7 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
   const tail: ModelMessage[] = [], tailSources: ContextRow[] = [], previous: ToolIdentity[] = []
   let run = initial, calls = run.budget.calls, extra = false, shown = '', missing = false, fatal = ''
   let sideJob: Promise<Side | undefined> | undefined, preview = Promise.resolve(), openBody: Started | undefined
+  const callTimeout = () => Math.max(1, Math.min(left(),live ? 6500 : limits.totalMs))
   const remainingCalls = () => effectiveCallCap(run.budget.profile,run.step-1) - calls
   const firstLate = () => stats.firstMs === null && sentAt !== undefined && (!!first?.signal.aborted || clock.now() - sentAt >= limits.firstMs)
   const interruption = () => input.signal?.aborted ? 'cancelled' : timer.signal.aborted || left() <= 0 || firstLate() ? 'timeout' : fatal
@@ -128,19 +132,19 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
       const d = await dispatchAttempt({run, step, attempt:1, ports, input, model:client, inputLimit, minimum,
         signal:drain ? drain.signal : timer.signal, beforeDispatch:() => check(turn),
         req:{ system:step === 101 ? SIDE_SYSTEM : step === 103 ? REWRITE_SYSTEM : GUARD_SYSTEM,
-          ...(input.batchDelivery && lane === 'guard' && {jsonObject:true}),
-          messages:[{role:'user',content:JSON.stringify(content)}], tools:[],toolChoice:'none',maxTokens,effort:'low',timeoutMs:Math.max(1,left()) }})
+          ...((live || input.batchDelivery && lane === 'guard') && {jsonObject:true}),
+          messages:[{role:'user',content:JSON.stringify(content)}], tools:[],toolChoice:'none',maxTokens,effort:'low',timeoutMs:callTimeout() }})
       if (!d.started) { if (staleStep(d.code)) fatal = d.code; return }
       calls++
       started?.()
       let value: T | undefined, seal: string | undefined
       try {
         if (!d.failure && d.result?.stop === 'stop' && !d.result.calls.length && !interruption() &&
-          (step !== 101 || elapsed() <= (input.sideDeadlineMs ?? 1500))) {
+          (step !== 101 || elapsed() <= (input.sideDeadlineMs ?? (live ? 3500 : 1500)))) {
           value = parse(d.result.text)
           seal = proof?.(value)
         }
-      } catch { value = undefined }
+      } catch (e) { trace(lane + '_invalid',codeOf(e)); value = undefined }
       await close(d,!value ? 'invalid' : step === 101 ? 'side_valid' : step === 103 ? 'rewrite_ready' : seal ? 'guard_pass' : 'guard_reject',seal)
       if (staleStep(d.code)) fatal = d.code
       if (d.receipt && !interruption() && (step === 101 || !missing)) return value
@@ -177,11 +181,16 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
       const raw: Segment[] = [], accepted: Segment[] = []
       const quoteParts = new Map<Segment,Segment[]>()
       let side: Side | undefined, early: Approval | undefined, preflight = false, rejected = false, closed = false
-      let batchOnly = !!input.batchDelivery
+      let batchOnly = batch
       let q = '', fq = '', rewriteProof = '', permission: Extract<Reply,{name:'request_permission'}> | undefined, next: {label:string, command:'open_lab'|'open_board'|'start_task'}[] = []
       const external = [...new Map(ctx.dependencies.flatMap(r => r.evidence?.kind ? [[r.id, r.evidence] as const] : [])).values()]
       const uncertain = ctx.refs.filter(x => x.row.kind === 'memory' && (x.row.field?.conflicts || x.row.memoryValidity === 'uncertain'))
-      const guarded = () => reads > 0 || !!uncertain.length || !side || b.recent || chat.direct || side.stop_asking || !!(side.corrections.length || side.refusals.length || side.reopened.length)
+      // 改答后只剩新版原文，模型未必还会抽到旧值。不能仅依赖旁路报告的更正。
+      const sensitiveHistory = live && (b.refusals.length > 0 || b.corrections.length > 0 ||
+        b.unchecked.some(m => m.version > 1 || m.correction))
+      const guarded = () => reads > 0 || !!uncertain.length || !side || sensitiveHistory || b.recent || chat.direct ||
+        side.stop_asking || !!(side.corrections.length || side.refusals.length || side.reopened.length)
+      const needsReview = (s: Segment) => s.cites.length > 0 || /[0-9?？“”「」『』"'‘’]|是否|能否|可否|吗|呢|请问|告诉我|方便说|想了解/.test(s.text)
       const checked = new Set<string>(), denied = new Set<string>()
       const clean = (s: string) => {
         const parts = splitToolMarkup(s,true)
@@ -228,7 +237,11 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
         mode:light ? 'question' : 'batch', segments:segs.map((s,i) => ({i,...s})), q:question || null, fq:standard || null, target:choice.target,
         corrections:light ? [] : [...b.corrections.map(({subject,old,new:n,pending}) => ({subject,old,new:n,pending})),...side?.corrections ?? []],
         refusals:[...b.refusals,...side?.refusals ?? []], reopens:side?.reopens ?? [], stop_asking:side?.stop_asking,
-        user_turn:b.unchecked.map(m => m.text), ...(early && {prefix:early.segments}),
+        // 补答没有结构化 cites。只给审核器本轮可用的近期本人原话，区分补充条件与更正。
+        ...(live && chat.direct && {prior:ctx.refs.filter(({ref,row}) => row.kind === 'message' && row.role === 'user' &&
+          !row.material && current(ref) && !b.unchecked.some(m => m.id === row.id)).slice(-3)
+          .map(({row}) => row.text).filter(text => text.length <= 200)}),
+        user_turn:b.unchecked.map(m => m.text), ...(early ? {prefix:early.segments} : live && visible.length ? {prefix:visible} : {}),
         ...(external.length && {evidence:ctx.refs.flatMap(({ref,row}) => row.evidence?.kind ?
           [{ ref, quote:row.evidence.quote, pending:uncertain.some(x => x.ref === ref) }] : [])}),
       })
@@ -238,7 +251,8 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
         const payload = auditInput(segs,firstOnly ? '' : q,firstOnly ? '' : fq,light)
         // 给出本次各字段类型，不预填任何判定或理由。审核结果仍按完整合同校验。
         const flags = 'st:0|1,sr:理由,rf:0|1,rr:理由'
-        const request = input.batchDelivery ? { ...payload, output_schema: [
+        const request = batch ? { ...payload, output_schema: [
+          ...(live && chat.direct ? ['prior 是较早的本人原话，以 user_turn 最新条件为准。不同对象或不同属性的数值不可互作新旧值。行动建议本身不算向用户索取信息。'] : []),
           '只返回一个 JSON 对象，包含以下四个字段。所有理由从系统给定的英文枚举中选择，标志必须是数字。',
           `s: 长度 ${segs.length} 的数组，按顺序每项 {i:段序号从0开始,f:0|1,${flags},hq:0|1,hr:理由}`,
           payload.q ? `q: {ot:0|1,na:0|1,qr:理由,${flags}}` : 'q: null',
@@ -246,7 +260,17 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
           payload.reopens.length ? `ro: 长度 ${payload.reopens.length} 的数组，按顺序每项 {id:原编号,ok:0|1,r:理由}` : 'ro: []',
         ].join('\n') } : payload
         const verdict = await aux(step,turn,request, text => {
-          const g = parseGuardOutput(text,segs.length,!!payload.q,!!payload.fq,payload.reopens.map(r => r.id))
+          let g
+          try {
+            g = (live ? guardForDelivery : parseGuardOutput)(text,segs.length,!!payload.q,!!payload.fq,payload.reopens.map(r => r.id))
+          } catch (e) {
+            if (!live || !segs.length) throw e
+            // 审核无法对应原段时不采纳任何判定。整组重写后必须重新审核、独立结算。
+            cut('guard_failed')
+            const bad = segs.map((_,index) => index)
+            stats.replacedSegments!.push(...bad.map(index => ({index,reason:'guard_failed' as const})))
+            return {bad}
+          }
           for (const r of g.ro) {
             if (!r.ok) denied.add(r.id)
             if (denied.has(r.id)) checked.delete(r.id)
@@ -254,24 +278,28 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
           }
           const bad = g.s.flatMap((x,i) => {
             const pending = segs[i].cites.length && segs[i].cites.every(ref => uncertain.some(e => e.ref === ref))
-            const reason: Removal | undefined = x.f && pending ? 'invalid_citation' : x.st ? 'stale_value' : x.rf ? 'refused_topic' : x.hq ? 'hidden_question'
+            const reason: Removal | undefined = live && /[?？]/.test(segs[i].text) && x.hr === 'ok' ? 'hidden_question'
+              : x.f && pending ? 'invalid_citation' : x.st ? 'stale_value' : x.rf ? 'refused_topic' : x.hq ? 'hidden_question'
               : x.f && !segs[i].cites.length && !chat.direct ? 'invalid_citation' : undefined
             if (!reason) return []
             cut(reason,segs[i].text); stats.replacedSegments!.push({index:i+Number(!!early),reason})
             return [i]
           })
-          if (bad.length) return {bad}
+          // 修复后仍有违规时，仅保留独立审核通过且重新核对引文的段。
+          if (bad.length && (!live || step !== 104)) return {bad}
+          const kept = segs.filter((_,i) => !bad.includes(i))
           const ok = g.q && !g.q.rf && !g.q.st && (!p || g.q.ot && g.q.na)
           if (p && g.fq?.rf && !ok) stats.cancelledAfterProjection = true
           const selected = ok ? q : g.fq && !g.fq.st && !g.fq.rf ? fq : ''
           if (g.q && !ok) cut(g.q.rf ? 'refused_topic' : g.q.st ? 'stale_value' : 'off_topic',q,'question')
-          const all = light ? accepted : [...early?.segments ?? [],...segs]
+          const all = light ? accepted : [...early?.segments ?? (live ? visible : []),...kept]
+          if (bad.length && !all.every((s,i) => usable(s,all.slice(0,i),true))) return {bad}
           const result = all.length || selected || permission ? compose(all,selected) : undefined
           return {bad,result}
         }, v => v.result ? digest(step === 104 ? [rewriteProof,v.result.commit] :
           early ? [digest(early.commit),v.result.commit] : v.result.commit) : undefined,firstOnly ? 28400 : 14200, () => { preflight = true })
         if (!verdict) return
-        if (verdict.bad.length && !shown && !extra && !chat.direct && remainingCalls() >= 2 && left() >= 3500 && step === 102) {
+        if (verdict.bad.length && (live || !shown) && !extra && !chat.direct && remainingCalls() >= 2 && left() >= 3500 && step === 102) {
           rejected = true
           return
         }
@@ -281,6 +309,9 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
       let partial = '', tool = '', seen = 0
       const held: Segment[] = []
       function segment(value: unknown, stream = false, hold = false) {
+        if (live && value && typeof value === 'object' && 'text' in value) {
+          value = {text:value.text,cites:'cites' in value ? value.cites : undefined}
+        }
         if (!validSegment.check(value)) invalid('invalid_tool')
         held.push(value)
         const joined = held.map(s => s.text).join('')
@@ -293,7 +324,7 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
         if (parts.length > 1 && seg.cites.length) quoteParts.set(seg, seg.text === joined ? parts :
           parts.map(s => ({...s,text:stripMessageRefs(splitToolMarkup(s.text,true).text,refs)})))
         raw.push(seg)
-        if (!stream || input.batchDelivery) return
+        if (!stream || input.batchDelivery || live && (raw.length !== 1 || needsReview(seg))) return
         preview = preview.then(async () => {
           side = await sideJob
           if (closed || interruption() || missing || !usable(seg,visible,false)) return
@@ -307,7 +338,11 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
         }).catch(e => { fatal = codeOf(e) })
       }
       const {system,messages,tools} = ctx
-      const req:ModelRequest = {system: input.batchDelivery && !chat.direct ? system + '\n先给最有帮助的一点，正文尽量只用一段，控制在 120 字以内。只在 question 内提问。' : system,messages,tools,maxTokens:2000,effort:'low',timeoutMs:Math.max(1,left()),
+      const guidance = live ?
+        '\n必须调用工具，不用纯文本结束。第一段只写一句简短具体的行动建议，不复述个人事实或数字，cites=[]。第二段按来源分析，事实和数字必须标 cites。拒谈时直接转向可谈的建议，别复述被拒话题，每段先给 cites 再给 text。总计120字内。问句只能放 question。' :
+        '\n先给最有帮助的一点，正文尽量只用一段，控制在 120 字以内。只在 question 内提问。'
+      const req:ModelRequest = {system:batch && !chat.direct ? system + guidance : system,
+        messages,tools,maxTokens:2000,effort:'low',timeoutMs:callTimeout(),
         toolChoice:chat.direct ? 'none' : input.forceToolChoice && p && tools.length === 1 ? {type:'function',function:{name:'ask_user'}} : 'auto'}
       const min = chat.direct || attempt === 2 || chat.noReads ? 46200 : reads ? 52200 : 32000
       const relay = new AbortController()
@@ -408,10 +443,11 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
           } else {
             uniqueKeys(c.argsJson)
             const a = JSON.parse(c.argsJson), ask = c.name === 'ask_user'
+            if (live && !ask && a.next === undefined) a.next = []
             if (!['ask_user','answer'].includes(c.name) || a.target !== (p ? choice.ref : undefined) ||
               !Array.isArray(a.segments) || a.segments.length < seen ||
               (ask ? typeof a.question !== 'string' || !a.question.trim() : !a.segments.length || !Array.isArray(a.next)) ||
-              Object.keys(a).some(k => !['segments',ask ? 'question':'next',...(p ? ['target']:[])].includes(k))) invalid('invalid_tool')
+              !live && Object.keys(a).some(k => !['segments',ask ? 'question':'next',...(p ? ['target']:[])].includes(k))) invalid('invalid_tool')
             const groups = fold(a.segments.slice(seen),4-seen)
             for (const g of groups) g.forEach((x,i) => segment(x,false,i < g.length-1))
             if (ask) q = clean(a.question).trim()
@@ -436,10 +472,15 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
         !side?.corrections.some(c => c.slot === choice.key) : choice.mode === 'independent')
       stats.cancelledAfterProjection = p && !canAsk
       if (!canAsk) q = ''
-      if (p && canAsk) fq = clean(choice.target!)
-      const light = !!((q || fq) && (p || stats.hasOlderRefusal)), risk = guarded()
+      if (p && canAsk && !(live && chat.direct)) fq = clean(choice.target!)
+      const light = !!((q || fq) && (live || p || stats.hasOlderRefusal))
+      const risk = guarded() || live && (!!permission || segs.some(needsReview))
       stats.tier = risk ? 'guarded' : 'free'
       const empty = !permission && !segs.length && !q && !fq
+      if (live && !failure && !chat.direct && (empty || raw.length && !segs.length)) {
+        failure = {kind:'validation'}
+        code = empty ? 'missing_end' : 'invalid_citation'
+      }
       const plainOK = !risk && !light && !missing && !failure && !empty
       const free = plainOK ? compose(segs,q) : undefined
       await close(d,failure || interruption() || empty ? 'invalid' : 'body_ready',free ? digest(free.commit) : undefined)
@@ -465,11 +506,11 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
       if (empty) invalid('missing_end')
       let final: Approval | undefined
       if (!risk) {
-        if (!input.batchDelivery) await show(turn,segs.slice(accepted.length))
+        if (!batch) await show(turn,segs.slice(accepted.length))
         accepted.splice(0,accepted.length,...segs)
         final = light ? await review(102,[],false,true) : free
       } else {
-        const all = permission ? [{text:permission.args.reason,cites:[]}] : segs
+        const all = permission ? [{text:permission.args.reason,cites:[]}] : live ? segs.slice(visible.length) : segs
         if (!preflight && !batchOnly && all.length > 1 && !chat.direct && remainingCalls() >= 2) {
           early = await review(102,all.slice(0,1),true)
           if (early) await show(turn,early.segments)
@@ -482,16 +523,24 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
         if (rejected && !permission && !missing) {
           const bad = stats.replacedSegments!.map(r => r.index)
           const rw = await aux(103,turn,{...auditInput(bad.map(i => all[i]),'',''),violations:stats.replacedSegments,cites:[...ctx.citations.keys()]},
-            s => parseJSON(s,chatJSON.rewrite),v => rewriteProof = digest([key,v]),30600)
-          if (rw && rw.segments.length === bad.length && rw.segments.every(s => clean(s.text) === s.text)) {
-            bad.forEach((i,k) => all[i] = rw.segments[k])
-            if (all.every((s,i) => usable(s,all.slice(0,i),true))) final = await review(104,all)
+            s => {
+              if (!live) return parseJSON(s,chatJSON.rewrite)
+              uniqueKeys(s)
+              const {segments,question = null} = JSON.parse(s)
+              return parseJSON(JSON.stringify({segments,question}),chatJSON.rewrite)
+            },v => rewriteProof = digest([key,v]),30600)
+          if (rw) {
+            const aligned = rw.segments.length === bad.length && rw.segments.every(s => clean(s.text) === s.text)
+            // 不猜错位的改写对应哪一段。删去所有原违规段，剩下的上下文再整体复审。
+            const revised = aligned ? all.map((s,i) => bad.includes(i) ? rw.segments[bad.indexOf(i)] : s)
+              : live ? all.filter((_,i) => !bad.includes(i)) : []
+            if (revised.length && revised.every((s,i) => usable(s,[...visible,...revised.slice(0,i)],true))) final = await review(104,revised)
           }
         }
-        if (!input.batchDelivery && final && !permission) await show(turn,final.segments.slice(early ? 1 : 0))
+        if (!batch && final && !permission) await show(turn,final.segments.slice(early ? 1 : 0))
       }
       if (missing || !final || !permission && !final.segments.length && !final.q) invalid(missing ? 'missing_receipt' : 'guard_failed')
-      if (input.batchDelivery && !permission) await show(turn,final.segments)
+      if (batch && !permission) await show(turn,final.segments.slice(visible.length))
       await check(turn)
       if (p) {
         stats.standardQuestion = !!final.q && final.q !== q
@@ -508,6 +557,7 @@ export async function runChat(initial: RunRecord, ports: LoopPorts, input: ChatI
     // 即使投影、授权重验或事件回调抛错，已发出的主路也必须按原尝试结票。
     if (openBody) await close(openBody,'failed')
     const code = interruption() || (missing ? 'missing_receipt' : codeOf(e))
+    trace('delivery_failed',code)
     try {
       if (staleStep(code) || code === 'cancelled') {
         if (!['replay','conflict'].includes(code)) await runs.cancel(guardFor(run))

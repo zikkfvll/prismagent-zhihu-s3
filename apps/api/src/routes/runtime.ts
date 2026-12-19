@@ -227,7 +227,7 @@ export function runtime(env:NodeJS.ProcessEnv,options:ApiOptions,reserve:Reserve
       const checker = options.claimChecker
         ? (options.claimChecker === rawClaimChecker ? deliveryClaimChecker() : options.claimChecker)
         : claimCheckEnabled ? deliveryClaimChecker() : undefined
-      const result = await runChat(run,ports,{...input,signal,batchDelivery:liveMode,materialCount:materials?.count,taskMode:flags.taskMode,
+      const result = await runChat(run,ports,{...input,signal,riskStreaming:liveMode,materialCount:materials?.count,taskMode:flags.taskMode,
         claimChecker:checker,publish:event,countTokens:liveMode ? liveTokenCount : s => Buffer.byteLength(s)})
       if (denied) throw denied
       if (!('reply' in result)) return {requestId,runId,source:result.source}
